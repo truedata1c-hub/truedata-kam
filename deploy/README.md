@@ -35,7 +35,7 @@ docker compose --env-file .env exec -e KAM_PASSWORD='<пароль демо-по
 ## Адреса
 
 - `https://kam.demo.truedata.tech/` — модуль с собственным меню и входом по паролю.
-- `https://kam.demo.truedata.tech/demo-platform` — демо-платформа: модуль во встроенном окне со сквозным входом (пароль из шага 2).
+- `https://kam.demo.truedata.tech/demo-platform` — страница-имитация платформы для разработчика (модуль во встроенном окне со сквозным входом). С v0.7.0 выключена по умолчанию: включается строкой `DEMO_PLATFORM=on` в `.env`.
 
 ## Подключение настоящей платформы
 

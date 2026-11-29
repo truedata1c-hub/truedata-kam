@@ -22,11 +22,12 @@ Docker Compose project `truedata-kam` в каталоге `/opt/truedata/kam`:
 | --- | --- |
 | `POSTGRES_PASSWORD` | Пароль базы |
 | `KAM_HOST`, `APP_URL` | Адрес модуля; `APP_URL` — для ссылок в письмах |
+| `KAM_OMNI_HOST`, `APP_URL_OMNI`, `KAM_HOST_RULE` | Адрес бренда OMNI Digital (§13.3.1): адреса через запятую, адрес для ссылок в письмах компаний этого бренда и правило маршрутизации Traefik для обоих адресов, например ``Host(`kam.demo.truedata.tech`) \|\| Host(`<адрес OMNI>`)``. DNS и сертификат второго адреса настраиваются на сервере; адрес платформы OMNI Digital добавляется в `FRAME_ANCESTORS` |
 | `KAM_DATA_DIR` | Каталог данных: `pgdata`, `files`, `backups` |
 | `SSO_PUBLIC_KEY`, `SSO_ISSUER`, `SSO_AUDIENCE` | Сквозной вход из платформы (открытый ключ Ed25519, издатель и адресат токена) |
 | `FRAME_ANCESTORS` | Адреса платформы, которым разрешено встраивать модуль |
-| `SSO_DEMO_PRIVATE_KEY`, `DEMO_PLATFORM_PASSWORD` | Демо-платформа `/demo-platform` (только стенд) |
-| `KAM_DEMO_PASSWORD`, `DEMO_AUTO_UPGRADE` | Пароль демо-пользователей; при `1` демо-набор пересоздаётся, если в новой версии он изменился (только стенд; у реального клиента — `0`) |
+| `DEMO_PLATFORM`, `SSO_DEMO_PRIVATE_KEY`, `DEMO_PLATFORM_PASSWORD` | Страница-имитация платформы `/demo-platform` — инструмент разработчика. Включается только `DEMO_PLATFORM=on` |
+| `KAM_DEMO_PASSWORD` | Пароль вымышленных сотрудников DEMO при первой загрузке набора. Выпуск новой версии демо-данные не меняет: их наполняет и сбрасывает администратор TrueData в разделе «Компании» |
 | `BACKUP_AT`, `BACKUP_KEEP_DAYS` | Время ежедневной копии (по Москве, по умолчанию `03:15`) и срок хранения дампов (14 дней) |
 | `SETTINGS_KEY` | Ключ шифрования секретов клиента (пароль SMTP): `openssl rand -base64 32`. Хранить только в `.env`; без него пароль SMTP хранится открытым текстом. При смене ключа администратору нужно заново ввести пароль SMTP |
 | `APP_TIMEZONE` | Часовой пояс модуля для «сегодня», сроков, просрочек и замещений (по умолчанию `Europe/Moscow`) |
@@ -125,9 +126,10 @@ docker compose --env-file .env logs --tail 50 backup
 
 ## 8. Обслуживание стенда
 
-- Пересоздать демо-набор: `docker compose --env-file .env exec -e KAM_PASSWORD='<пароль>' api node dist/src/cli.js seed-demo --reset`.
+- Демо-данные наполняет, сбрасывает и сдвигает к сегодняшнему дню администратор TrueData: «TrueData → Компании» → карточка демо-компании → «Демо-данные». Команда `seed-demo --reset` полностью пересоздаёт DEMO вместе с сотрудниками — только для разработки.
+- Администратор TrueData (раздел «Компании», ТЗ §13.2): `docker compose --env-file .env exec api node dist/src/cli.js platform-admin <email> on` (`off` — снять). Учётная запись должна существовать: либо вход из платформы, либо `create-user`.
 - Заблокировать пользователя: `docker compose --env-file .env exec api node dist/src/cli.js disable-user <email>`; сменить пароль: `docker compose --env-file .env exec -e KAM_PASSWORD='<пароль>' api node dist/src/cli.js set-password <email>`.
-- Новый клиент и его первый администратор: `… cli.js create-client <код> <название>`, `KAM_PASSWORD=… create-user <email> <имя>`, `grant-admin <email> <код>`. Дальше всё настраивает администратор в интерфейсе (см. [ADMIN.md](ADMIN.md)).
+- Новую компанию и её первого администратора заводит администратор TrueData в разделе «Компании» (см. [ADMIN.md](ADMIN.md), раздел 0). Команды `create-client` и `grant-admin` остаются для аварийных случаев.
 - Место на диске: база демо — единицы мегабайт; дамп ~0,3 МБ; файлы документов — по объёму загрузок (до 50 МБ на файл).
 
 ## Очистка служебных таблиц

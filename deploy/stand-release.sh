@@ -37,5 +37,7 @@ host=$(grep -E '^KAM_HOST=' .env | cut -d= -f2-)
 echo
 echo "Готово: версия $VERSION"
 echo "  Модуль:          https://$host/"
-echo "  Демо-платформа:  https://$host/demo-platform   пароль: $(grep -E '^DEMO_PLATFORM_PASSWORD=' .env | cut -d= -f2-)"
+if grep -qE '^DEMO_PLATFORM=on' .env; then
+  echo "  Демо-платформа:  https://$host/demo-platform   пароль: $(grep -E '^DEMO_PLATFORM_PASSWORD=' .env | cut -d= -f2-)"
+fi
 echo "  Демо-пользователи: <имя>@demo.truedata.tech     пароль: $(grep -E '^KAM_DEMO_PASSWORD=' .env | cut -d= -f2-)"
