@@ -153,11 +153,14 @@ test('тип кампании: деление периода нельзя мен
 });
 
 test('сброс пароля не даёт доступа к другой компании и не выдаёт пароль пользователю платформы', async () => {
-  // Администратор DEMO приглашает сотрудника другой компании модуля: членство появляется, но пароль чужого сотрудника он не сбросит.
+  // Почту сотрудника другой компании администратор компании пригласить не может (§13.4): её подключает администратор TrueData.
   const invite = await call(`${C(env)}/users`, { as: 'admin', body: { email: 'admin@other.test', display_name: 'Чужой', role_ids: [] } });
-  assert.equal(invite.status, 201, invite.body);
-  assert.equal(invite.json.temporary_password, null);
-  const shared = await call(`${C(env)}/users/${invite.json.id}/password-reset`, { as: 'admin', body: {} });
+  assert.equal(invite.status, 409, invite.body);
+  assert.equal(invite.json.error.code, 'ACCOUNT_IN_USE');
+  // Подключённому администратором TrueData сотруднику другой компании пароль администратор компании не сбросит.
+  const otherId = (await env.db.query<{ id: string }>("select id from kam.app_user where email='admin@other.test'")).rows[0]!.id;
+  await env.db.query('insert into kam.membership(client_id, user_id) values ($1,$2)', [env.demo, otherId]);
+  const shared = await call(`${C(env)}/users/${otherId}/password-reset`, { as: 'admin', body: {} });
   assert.equal(shared.status, 422);
   assert.equal(shared.json.error.code, 'USER_SHARED');
   await env.login('admin@other.test'); // прежний пароль действует

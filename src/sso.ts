@@ -7,6 +7,7 @@ import type { Db } from './db.js';
 import { withTx } from './db.js';
 import { ApiError } from './errors.js';
 import { createSession, type Session } from './auth.js';
+import { BRANDS, type BrandCode } from './brand.js';
 
 export interface SsoConfig {
   issuer: string;
@@ -79,14 +80,18 @@ export function verifyToken(cfg: SsoConfig, token: string, nowS = Math.floor(Dat
 }
 
 /** Проверяет токен, гасит jti, находит или создаёт пользователя и членство; возвращает сессию и клиента. */
-export async function consumeToken(db: Db, cfg: SsoConfig, token: string): Promise<Session & { clientId: string }> {
+export async function consumeToken(db: Db, cfg: SsoConfig, token: string, brand?: BrandCode): Promise<Session & { clientId: string }> {
   const c = verifyToken(cfg, token);
   const result = await withTx(db, async (tx) => {
     const used = await tx.query('insert into kam.sso_token_use(issuer, jti, expires_at) values ($1,$2,to_timestamp($3)) on conflict do nothing',
       [c.iss, c.jti, c.exp]);
     if (!used.rowCount) throw reject('replay');
-    const client = (await tx.query<{ id: string }>('select id from kam.client where code=$1', [c.client])).rows[0];
+    const client = (await tx.query<{ id: string; disabled: boolean; brand: BrandCode }>('select id, disabled, brand from kam.client where code=$1', [c.client])).rows[0];
     if (!client) throw new ApiError(403, 'SSO_UNKNOWN_CLIENT', 'Компания не подключена к модулю переговоров. Обратитесь к администратору.');
+    if (client.disabled) throw new ApiError(403, 'CLIENT_DISABLED', 'Компания отключена. Обратитесь к администратору TrueData.');
+    if (brand && client.brand !== brand) {
+      throw new ApiError(403, 'CLIENT_OTHER_BRAND', `Компания открывается по адресу ${BRANDS[client.brand].company}. Откройте раздел из своей платформы.`);
+    }
     const email = c.email.trim().toLowerCase();
     let userId = (await tx.query<{ user_id: string }>('select user_id from kam.external_identity where issuer=$1 and subject=$2', [c.iss, c.sub])).rows[0]?.user_id;
     if (!userId) {

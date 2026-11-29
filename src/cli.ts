@@ -6,6 +6,7 @@
 //   set-password <email>                      (новый пароль из KAM_PASSWORD; сессии сбрасываются)
 //   disable-user <email> | enable-user <email>
 //   seed-demo [--reset]                       (демо-набор; пароль демо-пользователей из KAM_PASSWORD)
+//   platform-admin <email> on|off             (роль «Администратор TrueData»: раздел «Компании», ТЗ §13.2)
 
 import { randomUUID } from 'node:crypto';
 import { createPool, migrate, type Db } from './db.js';
@@ -85,6 +86,14 @@ async function main() {
         if (!password) throw new Error('usage: KAM_PASSWORD=... seed-demo [--reset]');
         const r = await seedDemo(db, { password, reset: args.includes('--reset'), domain: process.env.DEMO_EMAIL_DOMAIN });
         console.log(`demo client ${r.clientId}: ${r.users} users, ${r.campaigns} campaigns`);
+        break;
+      }
+      case 'platform-admin': {
+        const [email, flag] = args;
+        if (!email || !['on', 'off'].includes(flag ?? '')) throw new Error('usage: platform-admin <email> on|off');
+        const r = await db.query('update kam.app_user set platform_admin=$2 where email=$1 returning id', [email.toLowerCase(), flag === 'on']);
+        if (!r.rowCount) throw new Error('user not found: администратор должен хотя бы раз войти или быть заведён командой create-user');
+        console.log('ok');
         break;
       }
       default:

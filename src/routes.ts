@@ -1,6 +1,7 @@
 // Маршруты согласования (ТЗ §5): конструктор шаблонов, правила выбора, вычисление исполнителей и предпросмотр.
 // Вычисление общее для предпросмотра и отправки: что показал предпросмотр, то и заморозится при отправке.
 
+import { CURRENCY_SIGN, currencyOf, fmtMoney as money } from './money.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, invalid, notFound, required } from './errors.js';
@@ -32,6 +33,8 @@ export interface Dir {
   users: Map<string, Approver>;
   managerOf: Map<string, string>;
   types: Map<string, string>; networks: Map<string, string>; groups: Map<string, string>; brands: Map<string, string>;
+  /** Знак валюты компании для подписей сумм. */
+  sign: string;
 }
 
 export async function directory(q: Q, clientId: string): Promise<Dir> {
@@ -65,6 +68,7 @@ export async function directory(q: Q, clientId: string): Promise<Dir> {
     networks: await named('select id, name from kam.network where client_id=$1'),
     groups: await named('select id, name from kam.network_group where client_id=$1'),
     brands: await named('select id, name from kam.brand where client_id=$1'),
+    sign: CURRENCY_SIGN[await currencyOf(q, clientId)],
   };
 }
 
@@ -135,13 +139,7 @@ export async function normalizeSteps(q: Q, clientId: string, raw: unknown, dir?:
 
 // Подписи -----------------------------------------------------------------------
 
-export function fmtMoney(v: number): string {
-  const f = (x: number, d: number) => x.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
-  if (Math.abs(v) >= 1e9) return `${f(v / 1e9, 1)} млрд ₽`;
-  if (Math.abs(v) >= 1e6) return `${f(v / 1e6, 1)} млн ₽`;
-  if (Math.abs(v) >= 1e3) return `${f(v / 1e3, 0)} тыс. ₽`;
-  return `${f(v, 0)} ₽`;
-}
+export { fmtMoney } from './money.js';
 const names = (ids: string[], m: Map<string, string>) => ids.map((x) => m.get(x) ?? '—').join(', ');
 
 function assigneeText(a: Assignee, d: Dir): string {
@@ -152,7 +150,7 @@ function assigneeText(a: Assignee, d: Dir): string {
 
 function conditionText(c: Condition, d: Dir): string {
   switch (c.kind) {
-    case 'INVESTMENT_GTE': return `инвестиции ≥ ${fmtMoney(c.amount)}`;
+    case 'INVESTMENT_GTE': return `инвестиции ≥ ${money(c.amount, d.sign)}`;
     case 'GROWTH_GTE': return `рост инвестиций к факту прошлого периода ≥ ${c.pct} %`;
     case 'ROI_BELOW_PRIOR': return 'ROI ниже факта прошлого периода';
     case 'TYPE_IN': return `тип: ${names(c.ids, d.types)}`;
@@ -177,7 +175,7 @@ function evaluate(c: Condition, m: VersionMetrics | null, camp: RouteCampaign, d
   switch (c.kind) {
     case 'INVESTMENT_GTE':
       if (!m) return null;
-      return m.investment >= c.amount ? null : `Инвестиции ${fmtMoney(m.investment)} меньше порога ${fmtMoney(c.amount)}.`;
+      return m.investment >= c.amount ? null : `Инвестиции ${money(m.investment, d.sign)} меньше порога ${money(c.amount, d.sign)}.`;
     case 'GROWTH_GTE': {
       if (!m || !m.prior_fact_investment) return null;
       const g = Math.round(((m.investment / m.prior_fact_investment) - 1) * 1000) / 10;

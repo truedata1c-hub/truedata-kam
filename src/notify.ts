@@ -1,6 +1,7 @@
 // Уведомления (ТЗ §8.1): центр уведомлений в системе и почтовый канал с очередью, повтором и журналом.
 // Пока почтовый сервер не подключён, письма копятся со статусом «канал не настроен» и отправляются после подключения.
 
+import { BRANDS, type BrandCode } from './brand.js';
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import type { Db, Tx } from './db.js';
@@ -47,7 +48,12 @@ async function smtpOf(q: Q, clientId: string): Promise<SmtpSettings | null> {
   return { ...s, password };
 }
 
-const appUrl = () => (process.env.APP_URL ?? '').replace(/\/$/, '');
+const appUrl = (brand: BrandCode = 'TRUEDATA') =>
+  ((brand === 'OMNI' ? process.env.APP_URL_OMNI : process.env.APP_URL) ?? '').replace(/\/$/, '');
+/** Бренд компании (§13.3.1): название продукта в письмах и адрес ссылок. */
+async function brandOfClient(q: Q, clientId: string): Promise<BrandCode> {
+  return (await q.query<{ brand: BrandCode }>('select brand from kam.client where id=$1', [clientId])).rows[0]?.brand ?? 'TRUEDATA';
+}
 
 /** Создаёт уведомления (кроме автора действия) и письма по настройкам получателей. Вызывается в транзакции команды. */
 export async function notify(q: Q, clientId: string, n: NotifyInput): Promise<number> {
@@ -59,16 +65,18 @@ export async function notify(q: Q, clientId: string, n: NotifyInput): Promise<nu
        left join kam.notification_pref p on p.client_id = $1 and p.user_id = u.id and p.kind = $3
       where u.id = any($2::uuid[]) and not u.disabled`, [clientId, users, n.kind]);
   const channel = await smtpOf(q, clientId);
-  const link = n.campaignId && appUrl() ? `${appUrl()}/#/campaign/${n.campaignId}` : '';
+  const brand = await brandOfClient(q, clientId);
+  const product = BRANDS[brand].product;
+  const link = n.campaignId && appUrl(brand) ? `${appUrl(brand)}/#/campaign/${n.campaignId}` : '';
   for (const p of people) {
     const id = randomUUID();
     await q.query('insert into kam.notification(client_id, id, user_id, kind, campaign_id, title, body, actor_id) values ($1,$2,$3,$4,$5,$6,$7,$8)',
       [clientId, id, p.id, n.kind, n.campaignId ?? null, n.title.slice(0, 300), (n.body ?? '').slice(0, 2000), n.actorId ?? null]);
     if (p.pref ?? KINDS[n.kind].email) {
-      const text = [n.title, n.body, link ? `Открыть: ${link}` : '', '', 'PharmaCheck · Переговоры. Настроить письма можно в центре уведомлений.'].filter((x) => x !== undefined).join('\n');
+      const text = [n.title, n.body, link ? `Открыть: ${link}` : '', '', `${BRANDS[brand].title}. Настроить письма можно в центре уведомлений.`].filter((x) => x !== undefined).join('\n');
       await q.query(
         `insert into kam.email_outbox(client_id, id, notification_id, user_id, to_email, subject, body, status) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [clientId, randomUUID(), id, p.id, p.email, `PharmaCheck · ${n.title}`.slice(0, 250), text, channel ? 'QUEUED' : 'NO_CHANNEL']);
+        [clientId, randomUUID(), id, p.id, p.email, `${product} · ${n.title}`.slice(0, 250), text, channel ? 'QUEUED' : 'NO_CHANNEL']);
     }
   }
   return people.length;
@@ -227,7 +235,7 @@ export async function testEmail(tx: Tx, ctx: Ctx): Promise<CommandResult> {
   const channel = await smtpOf(tx, ctx.clientId);
   await tx.query(
     `insert into kam.email_outbox(client_id, id, user_id, to_email, subject, body, status) values ($1,$2,$3,$4,$5,$6,$7)`,
-    [ctx.clientId, randomUUID(), ctx.principal.userId, ctx.principal.email, 'PharmaCheck · Проверка почтового канала',
+    [ctx.clientId, randomUUID(), ctx.principal.userId, ctx.principal.email, `${BRANDS[await brandOfClient(tx, ctx.clientId)].product} · Проверка почтового канала`,
       'Это тестовое письмо модуля «Переговоры». Если вы его получили, почтовый канал работает.', channel ? 'QUEUED' : 'NO_CHANNEL']);
   return { status: 201, body: { queued: Boolean(channel) } };
 }

@@ -2,6 +2,7 @@
 // Это не разбор произвольных документов: модуль читает только свои шаблоны и сообщает ошибки по ячейкам.
 
 import ExcelJS from 'exceljs';
+import { CURRENCY_IN, CURRENCY_SIGN, type Currency } from './money.js';
 import type { Period } from './periods.js';
 
 const HEAD = { font: { bold: true, color: { argb: 'FF344054' } }, fill: { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: 'FFF2F4F7' } } };
@@ -24,7 +25,7 @@ function num(v: ExcelJS.CellValue): number | null | 'bad' | 'formula' {
     return num(result as ExcelJS.CellValue);
   }
   if (typeof v === 'string') {
-    const s = v.replace(/[\s ₽]/g, '').replace(',', '.');
+    const s = v.replace(/[\s ₽₸€]/g, '').replace(',', '.');
     if (!s) return null;
     const n = Number(s);
     return Number.isFinite(n) ? n : 'bad';
@@ -42,13 +43,15 @@ const text = (v: ExcelJS.CellValue) => (v === null || v === undefined ? '' : typ
  * Лист «Разбивка»: строка 1 — служебные ключи (скрыта), строка 2 — заголовки. Столбец A — служебный id бренда (скрыт),
  * B — бренд, затем по каждому периоду два столбца: инвестиции и ожидаемый оборот.
  */
-export async function versionTemplate(o: { title: string; periods: Period[]; brands: { id: string; name: string }[]; cells: CellOut[] }): Promise<Buffer> {
+export async function versionTemplate(o: { title: string; periods: Period[]; brands: { id: string; name: string }[]; cells: CellOut[]; currency?: Currency }): Promise<Buffer> {
+  const cur = o.currency ?? 'RUB';
+  const sign = CURRENCY_SIGN[cur];
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'PharmaCheck · Переговоры';
+  wb.creator = 'Переговоры';
   const ws = wb.addWorksheet('Разбивка', { views: [{ state: 'frozen', xSplit: 2, ySplit: 2 }] });
   const keys = ['brand_id', 'brand', ...o.periods.flatMap((p) => [`inv:${p.key}`, `turn:${p.key}`])];
   ws.addRow(keys);
-  ws.addRow(['', 'Бренд', ...o.periods.flatMap((p) => [`${p.label} · инвестиции, ₽`, `${p.label} · оборот, ₽`])]);
+  ws.addRow(['', 'Бренд', ...o.periods.flatMap((p) => [`${p.label} · инвестиции, ${sign}`, `${p.label} · оборот, ${sign}`])]);
   ws.getRow(1).hidden = true;
   ws.getRow(2).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
   ws.getRow(2).height = 32;
@@ -67,7 +70,7 @@ export async function versionTemplate(o: { title: string; periods: Period[]; bra
   for (const line of [
     o.title,
     '',
-    'Заполните суммы инвестиций и ожидаемого оборота в рублях на листе «Разбивка». Пустая ячейка — ноль.',
+    `Заполните суммы инвестиций и ожидаемого оборота ${CURRENCY_IN[cur]} на листе «Разбивка». Пустая ячейка — ноль.`,
     'Бренды без сумм в версию не попадут. Не меняйте скрытые строку 1 и столбец A, не переименовывайте и не переставляйте столбцы.',
     'Загрузите файл в окне новой версии кнопкой «Загрузить из Excel» — проверьте значения и сохраните версию.',
   ]) info.addRow([line]);
@@ -134,14 +137,16 @@ export async function parseVersion(buf: Buffer, periods: Period[], brands: { id:
 
 // Прошлые периоды ----------------------------------------------------------
 
-export const PRIOR_COLUMNS = ['Сеть', 'Бренд', 'Год', 'Квартал', 'План инвестиций, ₽', 'Факт инвестиций, ₽', 'План оборота, ₽', 'Факт оборота, ₽'];
+export const priorColumns = (sign = '₽') => ['Сеть', 'Бренд', 'Год', 'Квартал', `План инвестиций, ${sign}`, `Факт инвестиций, ${sign}`, `План оборота, ${sign}`, `Факт оборота, ${sign}`];
+export const PRIOR_COLUMNS = priorColumns();
 
 export interface PriorRowOut { network: string; brand: string; year: number; quarter: number; plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null; row: number }
 
-export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, 'row'>[]; networks: string[]; brands: string[] }): Promise<Buffer> {
+export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, 'row'>[]; networks: string[]; brands: string[]; currency?: Currency }): Promise<Buffer> {
+  const cur = o.currency ?? 'RUB';
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Прошлый период', { views: [{ state: 'frozen', ySplit: 1 }] });
-  ws.addRow(PRIOR_COLUMNS);
+  ws.addRow(priorColumns(CURRENCY_SIGN[cur]));
   ws.getRow(1).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; });
   [26, 22, 8, 10, 20, 20, 20, 20].forEach((w, i) => { ws.getColumn(i + 1).width = w; if (i >= 4) ws.getColumn(i + 1).numFmt = MONEY; });
   for (const r of o.rows) ws.addRow([r.network, r.brand, r.year, r.quarter, r.plan_investment, r.fact_investment, r.plan_turnover, r.fact_turnover]);
@@ -157,7 +162,7 @@ export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, '
     `План и факт ${o.year} года по сети, бренду и кварталу`,
     '',
     'Одна строка — сеть × бренд × квартал. Названия сетей и брендов — как на листе «Справочники».',
-    'Суммы в рублях; пустая ячейка — данных нет. Загрузка заменяет все данные выбранного года.',
+    `Суммы ${CURRENCY_IN[cur]}; пустая ячейка — данных нет. Загрузка заменяет все данные выбранного года.`,
   ]) info.addRow([line]);
   info.getRow(1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());

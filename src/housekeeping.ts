@@ -24,7 +24,8 @@ export async function housekeeping(db: Pick<Db, 'query'>): Promise<HousekeepingR
   const r = RETENTION;
   return {
     sessions: await del('delete from kam.session where expires_at < now() - make_interval(days => $1)', r.sessionDays),
-    idempotency: await del('delete from kam.idempotency_request where created_at < now() - make_interval(days => $1)', r.idempotencyDays),
+    idempotency: await del('delete from kam.idempotency_request where created_at < now() - make_interval(days => $1)', r.idempotencyDays)
+      + await del('delete from kam.platform_idempotency where created_at < now() - make_interval(days => $1)', r.idempotencyDays),
     loginAttempts: await del('delete from kam.login_attempt where at < now() - make_interval(days => $1)', r.loginAttemptDays),
     ssoTokens: await del('delete from kam.sso_token_use where expires_at < now() - make_interval(days => $1)', r.ssoTokenDays),
     notifications: (await db.query(
