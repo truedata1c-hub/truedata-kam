@@ -41,3 +41,10 @@ create table kam.platform_idempotency (
   created_at     timestamptz not null default now(),
   primary key (actor_id, key)
 );
+
+-- День наполнения текущего DEMO для «Сдвинуть даты»: набор пересоздавался при выпуске, точной даты нет —
+-- берётся последняя смена этапа в наборе (генератор ставит её не позже дня наполнения).
+update kam.client_setting s
+   set settings = (s.settings - 'demo_version') || jsonb_build_object('demo', jsonb_build_object('filled_on',
+         (select coalesce(max(k.stage_changed_at)::date, current_date)::text from kam.campaign k where k.client_id = s.client_id)))
+ where s.client_id in (select id from kam.client where code = 'DEMO') and s.settings ? 'demo_version';
