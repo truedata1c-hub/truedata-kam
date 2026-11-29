@@ -12,7 +12,7 @@
       <div><label class="fieldLabel" for="ml-u">Пользователь</label><q-input for="ml-u" v-model="form.user" outlined dense hide-bottom-space autocomplete="off" aria-label="Пользователь SMTP" /></div>
       <div><label class="fieldLabel" for="ml-pw">Пароль</label><q-input for="ml-pw" v-model="form.password" type="password" outlined dense hide-bottom-space autocomplete="new-password"
         :placeholder="data?.smtp?.has_password ? 'сохранён — оставьте пустым' : ''" aria-label="Пароль SMTP" /></div>
-      <div class="full"><label class="fieldLabel" for="ml-f">Отправитель</label><q-input for="ml-f" v-model="form.from" outlined dense hide-bottom-space placeholder="PharmaCheck <kam@company.ru>" aria-label="Отправитель" :error="err.field === 'from'" /></div>
+      <div class="full"><label class="fieldLabel" for="ml-f">Отправитель</label><q-input for="ml-f" v-model="form.from" outlined dense hide-bottom-space :placeholder="`${cur.product} <kam@company.ru>`" aria-label="Отправитель" :error="err.field === 'from'" /></div>
     </div>
     <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
     <div class="toolbar" style="margin-top: 12px">
@@ -44,6 +44,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { onMounted, reactive, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';

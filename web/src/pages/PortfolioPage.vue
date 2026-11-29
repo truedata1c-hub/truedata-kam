@@ -38,7 +38,7 @@
       <div class="kpi">
         <div class="kpiLabel">Ожидаемый оборот · ROI</div>
         <div class="kpiValue">{{ fmtShort(kpi.turnover) }}</div>
-        <div class="kpiSub">ROI {{ fmtRoi(kpi.roi) }} — оборот на 1 ₽ инвестиций</div>
+        <div class="kpiSub">ROI {{ fmtRoi(kpi.roi) }} — оборот на 1 {{ cur.sign }} инвестиций</div>
       </div>
     </div>
 
@@ -117,6 +117,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';

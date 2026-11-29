@@ -1,0 +1,323 @@
+<template>
+  <div>
+    <div class="pageHead">
+      <div style="flex: 1">
+        <div class="pageTitle">Компании</div>
+        <div class="note">Компании модуля, их администраторы и способ входа. Данные компании видны только сотрудникам с ролью в ней — в том числе администратору TrueData.</div>
+      </div>
+      <button class="tdBtn primary" @click="openNew"><Icon id="plus" :size="15" /><span>Новая компания</span></button>
+    </div>
+
+    <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Компаний нет"
+      @row-click="(_: unknown, r: CompanyRow) => openCard(r)">
+      <template #body-cell-name="p"><q-td :props="p">
+        <span style="font-weight: 500">{{ p.row.name }}</span>
+        <span v-if="p.row.demo" class="pill purple" style="margin-left: 6px">демо</span>
+        <span v-if="p.row.disabled" class="pill red" style="margin-left: 6px">отключена</span>
+        <div class="muted mono">{{ p.row.code }}</div>
+      </q-td></template>
+      <template #body-cell-brand="p"><q-td :props="p">{{ BRAND_LABEL[(p.row as CompanyRow).brand] }}<div class="muted">{{ p.row.seller_entity || 'юрлицо не указано' }}</div></q-td></template>
+      <template #body-cell-country="p"><q-td :props="p">{{ COUNTRY_LABEL[(p.row as CompanyRow).country] }} · {{ p.row.currency }}</q-td></template>
+      <template #body-cell-login="p"><q-td :props="p">{{ LOGIN_LABEL[(p.row as CompanyRow).login_mode] }}</q-td></template>
+      <template #body-cell-admins="p"><q-td :props="p">{{ (p.row as CompanyRow).admins.map((a) => a.email).join(', ') || '—' }}</q-td></template>
+    </q-table>
+
+    <!-- Новая компания -->
+    <q-dialog v-if="creating" :model-value="true" persistent @hide="creating = null">
+      <div class="q-card tdDialog">
+        <div class="dlgHead"><div><div class="dlgTitle">Новая компания</div><div class="dlgSub">Компания получит стартовые роли, типы кампаний и маршрут по умолчанию — без данных.</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <form class="dlgBody" @submit.prevent="create">
+          <div class="formGrid">
+            <div><label class="fieldLabel" for="co-code">Код<span class="req">*</span></label>
+              <q-input for="co-code" v-model="creating.code" outlined dense maxlength="32" aria-label="Код" hide-bottom-space autofocus :error="err.field === 'code'" />
+              <div class="fieldHint">Как код компании в платформе TrueData. После создания не меняется.</div></div>
+            <div><label class="fieldLabel" for="co-name">Название<span class="req">*</span></label>
+              <q-input for="co-name" v-model="creating.name" outlined dense maxlength="250" aria-label="Название" hide-bottom-space :error="err.field === 'name'" /></div>
+            <CompanyFields :form="creating" :sellers="sellers" :err="err" />
+            <div class="full sectionLabel">Первый администратор компании</div>
+            <div><label class="fieldLabel" for="co-ae">Почта<span class="req">*</span></label>
+              <q-input for="co-ae" v-model="creating.admin_email" type="email" outlined dense aria-label="Почта администратора" hide-bottom-space :error="err.field === 'email'" /></div>
+            <div><label class="fieldLabel" for="co-an">Имя</label>
+              <q-input for="co-an" v-model="creating.admin_name" outlined dense maxlength="120" aria-label="Имя администратора" hide-bottom-space :error="err.field === 'display_name'" />
+              <div class="fieldHint">Нужно, если учётной записи ещё нет.</div></div>
+            <div v-if="creating.login_mode === 'PLATFORM_AND_PASSWORD'" class="full"><label class="choice" :class="{ on: creating.temporary_password }"><input v-model="creating.temporary_password" type="checkbox" />
+              <span><b>Выдать временный пароль</b><small>Покажется один раз. Без него администратор войдёт из платформы.</small></span></label></div>
+          </div>
+          <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+          <button type="submit" hidden />
+        </form>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="create">Создать компанию</button></div>
+      </div>
+    </q-dialog>
+
+    <!-- Карточка компании -->
+    <q-dialog v-if="card" :model-value="true" persistent @hide="card = null">
+      <div class="q-card tdDialog wide">
+        <div class="dlgHead"><div><div class="dlgTitle">{{ card.name }} <span class="muted mono">{{ card.code }}</span></div>
+          <div class="dlgSub">{{ card.members }} {{ plural(card.members, 'сотрудник', 'сотрудника', 'сотрудников') }} · {{ card.campaigns }} {{ plural(card.campaigns, 'кампания', 'кампании', 'кампаний') }}{{ card.me_member ? ' · у вас есть роль в компании' : '' }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgBody">
+          <div class="tdTabs" role="tablist" style="margin-bottom: 14px">
+            <button v-for="t in cardTabs" :key="t.key" role="tab" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">{{ t.label }}</button>
+          </div>
+
+          <form v-if="tab === 'main'" @submit.prevent="saveCard">
+            <div class="formGrid">
+              <div class="full"><label class="fieldLabel" for="cc-name">Название<span class="req">*</span></label>
+                <q-input for="cc-name" v-model="form.name" outlined dense maxlength="250" aria-label="Название" hide-bottom-space :error="err.field === 'name'" /></div>
+              <CompanyFields :form="form" :sellers="sellers" :err="err" :locked-currency="card.campaigns > 0" />
+              <div class="full"><label class="choice" :class="{ on: form.disabled }"><input v-model="form.disabled" type="checkbox" />
+                <span><b>Компания отключена</b><small>Сессии сотрудников перестают действовать, вход из платформы отклоняется. Данные сохраняются.</small></span></label></div>
+            </div>
+            <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+            <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy" @click.prevent="saveCard">Сохранить</button></div>
+          </form>
+
+          <div v-else-if="tab === 'admins'">
+            <table class="miniTable" style="width: 100%; margin-bottom: 14px">
+              <thead><tr><th>Администратор</th><th>Почта</th></tr></thead>
+              <tbody>
+                <tr v-for="a in card.admins" :key="a.id"><td>{{ a.display_name }}</td><td class="mono">{{ a.email }}</td></tr>
+                <tr v-if="!card.admins.length"><td colspan="2" class="muted">Администраторов нет.</td></tr>
+              </tbody>
+            </table>
+            <div class="sectionLabel">Подключить учётную запись</div>
+            <div class="note" style="margin-bottom: 8px">Новая учётная запись привяжется по почте при первом входе из платформы. Сотрудника другой компании модуля подключает только администратор TrueData.</div>
+            <div class="formGrid">
+              <div><label class="fieldLabel" for="cm-e">Почта<span class="req">*</span></label><q-input for="cm-e" v-model="member.email" type="email" outlined dense aria-label="Почта" hide-bottom-space :error="err.field === 'email'" /></div>
+              <div><label class="fieldLabel" for="cm-n">Имя</label><q-input for="cm-n" v-model="member.display_name" outlined dense maxlength="120" aria-label="Имя" hide-bottom-space :error="err.field === 'display_name'" /></div>
+              <div class="full"><label class="choice" :class="{ on: member.admin }"><input v-model="member.admin" type="checkbox" /><span><b>Администратор компании</b><small>Без этой отметки — сотрудник без ролей: роли назначает администратор компании.</small></span></label></div>
+              <div v-if="card.login_mode === 'PLATFORM_AND_PASSWORD'" class="full"><label class="choice" :class="{ on: member.temporary_password }"><input v-model="member.temporary_password" type="checkbox" /><span><b>Выдать временный пароль</b><small>Только для новой учётной записи; покажется один раз.</small></span></label></div>
+            </div>
+            <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+            <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || !member.email.trim()" @click="addMember">Подключить</button></div>
+          </div>
+
+          <div v-else-if="tab === 'demo'">
+            <div v-if="card.demo_data" class="banner" style="margin-bottom: 12px">Демо-данные наполнены {{ fmtDate(card.demo_data.filled_on) }}{{ card.demo_data.shifted_days ? `, даты сдвинуты на ${card.demo_data.shifted_days} дн.` : '' }}.</div>
+            <template v-if="!card.campaigns">
+              <div class="sectionLabel">Наполнить демо-данными</div>
+              <div class="note" style="margin-bottom: 8px">Вымышленные сети, бренды, факт прошлого года и около 80 кампаний на всех этапах. Укажите почты учётных записей платформы для ключевых ролей — под ними пройдёт показ. Остальные вымышленные сотрудники входа не имеют.</div>
+              <div v-if="card.country !== 'RU'" class="banner error" style="margin-bottom: 8px">Демо-набор российский: сети с ИНН и суммы в рублях. Для Казахстана набор пока не подготовлен.</div>
+              <div class="formGrid">
+                <div v-for="k in KEY_ROLES" :key="k.key"><label class="fieldLabel" :for="`kr-${k.key}`">{{ k.label }}</label>
+                  <q-input :for="`kr-${k.key}`" v-model="keyEmails[k.key]" type="email" outlined dense :aria-label="k.label" hide-bottom-space placeholder="почта в платформе" :error="err.field === `key_emails.${k.key}`" /></div>
+              </div>
+              <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+              <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || card.country !== 'RU'" @click="fill">Наполнить демо-данными</button></div>
+            </template>
+            <template v-else>
+              <div class="sectionLabel">Сдвинуть даты к сегодняшнему дню</div>
+              <div class="note" style="margin-bottom: 8px">События, сроки шагов, контрольные даты и встречи сдвигаются на одинаковый интервал, чтобы показ не выглядел просроченным. Периоды условий и прошлый год не меняются.</div>
+              <div class="row justify-end" style="margin-bottom: 18px"><button class="tdBtn" :disabled="busy" @click="shift">Сдвинуть даты</button></div>
+              <div class="sectionLabel">Сбросить демо-данные</div>
+              <div class="note" style="margin-bottom: 8px">Удаляет кампании, версии, документы, переписку, уведомления и сети. Компания, её настройки, роли и привязки учётных записей остаются. Для подтверждения введите код компании.</div>
+              <div class="row items-center no-wrap" style="gap: 10px">
+                <q-input v-model="confirmCode" outlined dense :placeholder="card.code" aria-label="Код компании для подтверждения" hide-bottom-space style="width: 200px" :error="err.field === 'confirm_code'" />
+                <button class="tdBtn danger" :disabled="busy || confirmCode !== card.code" @click="reset">Сбросить демо-данные</button>
+              </div>
+              <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+            </template>
+          </div>
+
+          <div v-else-if="tab === 'log'">
+            <table class="miniTable" style="width: 100%">
+              <thead><tr><th style="width: 150px">Когда</th><th>Действие</th><th>Кто</th></tr></thead>
+              <tbody>
+                <tr v-for="e in events" :key="e.id"><td>{{ fmtTime(e.recorded_at) }}</td><td>{{ EVENT_LABEL[e.action] ?? e.action }}{{ eventNote(e) }}</td><td>{{ e.actor_name }}</td></tr>
+                <tr v-if="!events.length"><td colspan="3" class="muted">Записей нет.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">Закрыть</button></div>
+      </div>
+    </q-dialog>
+
+    <!-- Временный пароль показывается один раз -->
+    <q-dialog v-if="shownPassword" :model-value="true" @hide="shownPassword = null">
+      <div class="q-card tdDialog narrow">
+        <div class="dlgHead"><div><div class="dlgTitle">Временный пароль</div><div class="dlgSub">{{ shownPassword.email }} — пароль показывается один раз, при первом входе его нужно сменить.</div></div></div>
+        <div class="dlgBody"><div class="mono" style="font-size: 16px; user-select: all">{{ shownPassword.password }}</div></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn primary">Готово</button></div>
+      </div>
+    </q-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue';
+import { useQuasar } from 'quasar';
+import { api } from '../api';
+import { announceTitle } from '../store';
+import { useCommand } from '../command';
+import { fmtDate, fmtTime, plural } from '../format';
+import Icon from '../components/Icon.vue';
+import TdSelect from '../components/TdSelect.vue';
+
+type Country = 'RU' | 'KZ';
+type Currency = 'RUB' | 'KZT' | 'EUR';
+type BrandCode = 'TRUEDATA' | 'OMNI';
+type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
+interface CompanyRow {
+  id: string; code: string; name: string; country: Country; currency: Currency; seller_entity: string | null; brand: BrandCode;
+  demo: boolean; login_mode: LoginMode; disabled: boolean; members: number; campaigns: number; me_member: boolean;
+  demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
+}
+interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; name: string; disabled?: boolean }
+interface PlatformEvent { id: string; action: string; recorded_at: string; actor_name: string; after: Record<string, unknown> | null }
+
+const BRAND_LABEL: Record<BrandCode, string> = { TRUEDATA: 'TrueData · PharmaCheck', OMNI: 'OMNI Digital · DataTrade' };
+const COUNTRY_LABEL: Record<Country, string> = { RU: 'Россия', KZ: 'Казахстан' };
+const LOGIN_LABEL: Record<LoginMode, string> = { PLATFORM: 'Только через платформу', PLATFORM_AND_PASSWORD: 'Платформа и пароль' };
+const DEFAULT_CURRENCY: Record<Country, Currency> = { RU: 'RUB', KZ: 'KZT' };
+const KEY_ROLES = [
+  { key: 'kam', label: 'КАМ' }, { key: 'head', label: 'Руководитель КАМ' }, { key: 'cfo', label: 'Финансовый директор' },
+  { key: 'brand', label: 'Бренд-менеджер' }, { key: 'admin', label: 'Администратор компании' },
+];
+const EVENT_LABEL: Record<string, string> = {
+  'company.create': 'Компания создана', 'company.update': 'Карточка изменена', 'company.admin': 'Назначен администратор',
+  'company.member': 'Подключена учётная запись', 'demo.fill': 'Наполнены демо-данные', 'demo.reset': 'Сброшены демо-данные', 'demo.shift': 'Сдвинуты даты',
+};
+
+// Общие поля карточки и формы создания: страна, валюта, бренд, юрлицо-продавец, способ входа, демо.
+const CompanyFields = defineComponent({
+  props: { form: { type: Object as PropType<Form>, required: true }, sellers: { type: Array as PropType<{ brand: BrandCode; seller_entity: string }[]>, required: true },
+    err: { type: Object as PropType<{ field: string | null }>, required: true }, lockedCurrency: Boolean },
+  setup(props) {
+    const field = (label: string, control: unknown, hint?: string, req = false) => h('div', [
+      h('label', { class: 'fieldLabel' }, [label, req ? h('span', { class: 'req' }, '*') : null]), control as never, hint ? h('div', { class: 'fieldHint' }, hint) : null]);
+    const sel = (key: keyof Form, options: { value: string; label: string }[], aria: string, onSet?: (v: string) => void) => h(TdSelect, {
+      modelValue: props.form[key], options, style: 'width: 100%', 'aria-label': aria, error: props.err.field === key,
+      'onUpdate:modelValue': (v: unknown) => { (props.form as unknown as Record<string, unknown>)[key] = v; onSet?.(v as string); },
+    });
+    return () => {
+      const f = props.form;
+      const suggestions = [...new Set(props.sellers.filter((s) => s.brand === f.brand).map((s) => s.seller_entity))];
+      return [
+        field('Страна', sel('country', [{ value: 'RU', label: 'Россия — ИНН' }, { value: 'KZ', label: 'Казахстан — БИН' }], 'Страна',
+          (v) => { if (!props.lockedCurrency) f.currency = DEFAULT_CURRENCY[v as Country]; }), 'Задаёт код юрлиц сетей и валюту по умолчанию.', true),
+        field('Валюта', props.lockedCurrency
+          ? h('div', { class: 'note', style: 'padding-top: 6px' }, `${f.currency} — не меняется: в компании есть кампании`)
+          : sel('currency', [{ value: 'RUB', label: 'RUB, ₽' }, { value: 'KZT', label: 'KZT, ₸' }, { value: 'EUR', label: 'EUR, €' }], 'Валюта'), undefined, true),
+        field('Бренд публикации', sel('brand', [{ value: 'TRUEDATA', label: BRAND_LABEL.TRUEDATA }, { value: 'OMNI', label: BRAND_LABEL.OMNI }], 'Бренд публикации'),
+          'Компания открывается только по адресу своего бренда.', true),
+        field('Юрлицо-продавец', h('div', [
+          h('input', { class: 'tdInput', list: 'sellerList', value: f.seller_entity, maxlength: 200, 'aria-label': 'Юрлицо-продавец',
+            'aria-invalid': props.err.field === 'seller_entity', onInput: (e: Event) => { f.seller_entity = (e.target as HTMLInputElement).value; } }),
+          h('datalist', { id: 'sellerList' }, suggestions.map((s) => h('option', { value: s }))),
+        ]), 'Юрлицо TrueData, от имени которого продаём.', true),
+        field('Способ входа', sel('login_mode', [{ value: 'PLATFORM', label: LOGIN_LABEL.PLATFORM }, { value: 'PLATFORM_AND_PASSWORD', label: LOGIN_LABEL.PLATFORM_AND_PASSWORD }], 'Способ входа'),
+          f.login_mode === 'PLATFORM' ? 'Пароль модуля не открывает компанию; временные пароли не выдаются.' : 'Для демо, внутренних проверок и клиентов без платформы.'),
+        field('Демо', h('label', { class: ['choice', { on: f.demo }] }, [
+          h('input', { type: 'checkbox', checked: f.demo, onChange: (e: Event) => { f.demo = (e.target as HTMLInputElement).checked; } }),
+          h('span', [h('b', 'Демонстрационная компания'), h('small', 'Доступны наполнение и сброс демо-данных.')]),
+        ])),
+      ];
+    };
+  },
+});
+
+const $q = useQuasar();
+const rows = ref<CompanyRow[]>([]);
+const sellers = ref<{ brand: BrandCode; seller_entity: string }[]>([]);
+const { err, busy, run } = useCommand();
+const columns = [
+  { name: 'name', label: 'Компания', field: 'name', align: 'left' as const },
+  { name: 'brand', label: 'Бренд и продавец', field: 'brand', align: 'left' as const },
+  { name: 'country', label: 'Страна', field: 'country', align: 'left' as const },
+  { name: 'login', label: 'Вход', field: 'login_mode', align: 'left' as const },
+  { name: 'admins', label: 'Администраторы', field: 'admins', align: 'left' as const },
+  { name: 'members', label: 'Сотрудники', field: 'members', align: 'right' as const },
+  { name: 'campaigns', label: 'Кампании', field: 'campaigns', align: 'right' as const },
+];
+
+async function load() {
+  const r = await api.get<{ items: CompanyRow[]; sellers: { brand: BrandCode; seller_entity: string }[] }>('/platform/companies');
+  rows.value = r.items;
+  sellers.value = r.sellers;
+  if (card.value) card.value = r.items.find((c) => c.id === card.value!.id) ?? null;
+}
+
+// Создание
+const creating = ref<(Form & { code: string; admin_email: string; admin_name: string; temporary_password: boolean }) | null>(null);
+function openNew() {
+  err.message = '';
+  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', admin_email: '', admin_name: '', temporary_password: false };
+}
+const shownPassword = ref<{ email: string; password: string } | null>(null);
+async function create() {
+  const c = creating.value!;
+  const r = await run(() => api.post<{ id: string; admin: { email: string; temporary_password: string | null } }>('/platform/companies', { ...c, admin_name: c.admin_name || undefined }));
+  if (!r) return;
+  creating.value = null;
+  $q.notify({ type: 'positive', message: 'Компания создана' });
+  if (r.data.admin.temporary_password) shownPassword.value = { email: r.data.admin.email, password: r.data.admin.temporary_password };
+  await load();
+}
+
+// Карточка
+const card = ref<CompanyRow | null>(null);
+const tab = ref<'main' | 'admins' | 'demo' | 'log'>('main');
+const cardTabs = computed(() => [
+  { key: 'main' as const, label: 'Карточка' }, { key: 'admins' as const, label: 'Администраторы' },
+  ...(card.value?.demo ? [{ key: 'demo' as const, label: 'Демо-данные' }] : []), { key: 'log' as const, label: 'Журнал' },
+]);
+const form = reactive<Form>({ name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', disabled: false });
+const member = reactive({ email: '', display_name: '', admin: true, temporary_password: false });
+const keyEmails = reactive<Record<string, string>>({});
+const confirmCode = ref('');
+const events = ref<PlatformEvent[]>([]);
+async function openCard(c: CompanyRow) {
+  err.message = '';
+  card.value = c;
+  tab.value = 'main';
+  Object.assign(form, { name: c.name, country: c.country, currency: c.currency, seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, disabled: c.disabled });
+  Object.assign(member, { email: '', display_name: '', admin: true, temporary_password: false });
+  for (const k of KEY_ROLES) keyEmails[k.key] = '';
+  confirmCode.value = '';
+  events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: c.id })).items;
+}
+async function after(message: string) {
+  $q.notify({ type: 'positive', message });
+  await load();
+  if (card.value) events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: card.value.id })).items;
+}
+async function saveCard() {
+  const c = card.value!;
+  const changed = Object.fromEntries(Object.entries(form).filter(([k, v]) => (c as unknown as Record<string, unknown>)[k] !== v && !(k === 'seller_entity' && !v && !c.seller_entity)));
+  if (!Object.keys(changed).length) return;
+  if (await run(() => api.patch(`/platform/companies/${c.id}`, changed))) await after('Сохранено');
+}
+async function addMember() {
+  const c = card.value!;
+  const r = await run(() => api.post<{ email: string; temporary_password: string | null }>(`/platform/companies/${c.id}/members`, { ...member, display_name: member.display_name || undefined }));
+  if (!r) return;
+  if (r.data.temporary_password) shownPassword.value = { email: r.data.email, password: r.data.temporary_password };
+  Object.assign(member, { email: '', display_name: '', admin: true, temporary_password: false });
+  await after('Учётная запись подключена');
+}
+async function fill() {
+  const c = card.value!;
+  const r = await run(() => api.post<{ campaigns: number }>(`/platform/companies/${c.id}/demo/fill`, { key_emails: keyEmails }));
+  if (r) await after(`Демо-данные наполнены: ${r.data.campaigns} кампаний`);
+}
+async function shift() {
+  const r = await run(() => api.post<{ days: number }>(`/platform/companies/${card.value!.id}/demo/shift-dates`, {}));
+  if (r) await after(r.data.days ? `Даты сдвинуты на ${r.data.days} дн.` : 'Даты уже актуальны');
+}
+async function reset() {
+  const r = await run(() => api.post(`/platform/companies/${card.value!.id}/demo/reset`, { confirm_code: confirmCode.value }));
+  if (r) { confirmCode.value = ''; await after('Демо-данные сброшены'); }
+}
+function eventNote(e: PlatformEvent) {
+  const a = e.after ?? {};
+  if (typeof a.email === 'string') return `: ${a.email}`;
+  if (typeof a.days === 'number') return `: на ${a.days} дн.`;
+  if (typeof a.campaigns === 'number') return `: ${a.campaigns} кампаний`;
+  return '';
+}
+
+onMounted(() => { announceTitle('Компании'); void load(); });
+</script>

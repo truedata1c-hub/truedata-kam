@@ -24,12 +24,12 @@
             <q-input for="ec-control" v-model="form.control_date" type="date" outlined dense aria-label="Контрольная дата" hide-bottom-space :error="err.field === 'control_date'" />
           </div>
           <div class="full">
-            <label class="fieldLabel">Юрлица сети (ИНН)<span class="req">*</span></label>
+            <label class="fieldLabel">Юрлица сети ({{ cur.tax }})<span class="req">*</span></label>
             <div class="checkList">
               <label v-for="e in activeEntities" :key="e.id">
                 <input v-model="selected" type="checkbox" :value="e.id" />
                 <span style="flex: 1">{{ e.name }}</span>
-                <span class="mono sub">ИНН {{ e.inn }}</span>
+                <span class="mono sub">{{ cur.tax }} {{ e.inn }}</span>
               </label>
             </div>
           </div>
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, reactive, ref } from 'vue';
 import { api } from '../api';
 import { base } from '../store';

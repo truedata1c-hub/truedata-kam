@@ -26,6 +26,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { onMounted, ref, watch } from 'vue';
 import { api } from '../api';
 import { base, announceTitle } from '../store';
@@ -44,7 +45,7 @@ function summary(a: Entry): string {
   if (a.entity_type === 'user' && a.before?.display_name && x.display_name) return `${a.before.display_name} → ${x.display_name}`;
   if (x.title) return x.title;
   if (x.name) return x.name;
-  if (x.inn) return `ИНН ${x.inn}`;
+  if (x.inn) return `${cur.value.tax} ${x.inn}`;
   if (x.email) return x.email;
   if (x.stage) return STAGE_LABEL[x.stage] ?? x.stage;
   if (x.file_name) return x.file_name;

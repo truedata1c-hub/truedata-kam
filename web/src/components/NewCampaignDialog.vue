@@ -38,17 +38,17 @@
             <div class="fieldHint">К этой дате условия должны быть согласованы. {{ controlHint }}</div>
           </div>
           <div class="full">
-            <label class="fieldLabel">Юрлица сети (ИНН)<span class="req">*</span></label>
+            <label class="fieldLabel">Юрлица сети ({{ cur.tax }})<span class="req">*</span></label>
             <div v-if="!form.network_id" class="fieldHint">Выберите сеть — появится список её юрлиц.</div>
             <div v-else-if="entities.length" class="checkList">
               <label v-for="e in entities" :key="e.id">
                 <input v-model="selected" type="checkbox" :value="e.id" />
                 <span style="flex: 1">{{ e.name }}</span>
-                <span class="mono sub">ИНН {{ e.inn }}</span>
+                <span class="mono sub">{{ cur.tax }} {{ e.inn }}</span>
               </label>
             </div>
-            <div v-else class="banner error">У сети нет действующих юрлиц. Администратор добавляет ИНН в разделе «Сети и юрлица».</div>
-            <div class="fieldHint">Исполнение условий в PharmaCheck отслеживается по выбранным ИНН.</div>
+            <div v-else class="banner error">У сети нет действующих юрлиц. Администратор добавляет {{ cur.tax }} в разделе «Сети и юрлица».</div>
+            <div class="fieldHint">Исполнение условий в {{ cur.product }} отслеживается по выбранным {{ cur.tax }}.</div>
           </div>
         </div>
         <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -63,6 +63,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../api';
 import { base, state } from '../store';

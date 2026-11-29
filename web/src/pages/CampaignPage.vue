@@ -42,7 +42,7 @@
     <div v-if="version" class="kpiGrid" style="margin-top: 12px">
       <div class="kpi"><div class="kpiLabel">План инвестиций</div><div class="kpiValue">{{ fmtShort(version.totals.investment) }}</div><div class="kpiSub">{{ vsPrior('investment') }}</div></div>
       <div class="kpi"><div class="kpiLabel">Ожидаемый оборот</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}</div><div class="kpiSub">{{ vsPrior('turnover') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>Ожидаемый оборот на 1 ₽ инвестиций; это не окупаемость.</q-tooltip></div><div class="kpiValue">{{ fmtRoi(version.totals.roi) }}</div>
+      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>Ожидаемый оборот на 1 {{ cur.sign }} инвестиций; это не окупаемость.</q-tooltip></div><div class="kpiValue">{{ fmtRoi(version.totals.roi) }}</div>
         <div class="kpiSub">{{ version.totals.prior?.fact_roi ? `факт ${version.prior_label}: ${fmtRoi(version.totals.prior.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
       <div class="kpi"><div class="kpiLabel">Версия предложения</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500"> · не текущая</span></div>
         <div class="kpiSub">{{ version.author }}, {{ fmtDate(version.created_at) }}</div></div>
@@ -67,7 +67,7 @@
                 Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
             </div>
             <template v-else>
-              <div class="note" style="margin-bottom: 8px">Суммы в тыс. ₽. Под суммой периода — факт того же квартала прошлого года.</div>
+              <div class="note" style="margin-bottom: 8px">Суммы в тыс. {{ cur.sign }}. Под суммой периода — факт того же квартала прошлого года.</div>
               <BreakdownTable :version="version" :metric="metric" />
               <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
                 <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
@@ -118,12 +118,12 @@
           <div class="panelHead">
             <div class="panelTitle">Юрлица кампании</div>
             <div class="spacer" />
-            <span class="note">Исполнение в PharmaCheck отслеживается по этим ИНН</span>
+            <span class="note">Исполнение в {{ cur.product }} отслеживается по этим {{ cur.tax }}</span>
           </div>
           <div class="panelBody">
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th>Юрлицо</th><th style="width: 140px">ИНН</th><th style="width: 120px">В кампании</th></tr></thead>
+                <thead><tr><th>Юрлицо</th><th style="width: 140px">{{ cur.tax }}</th><th style="width: 120px">В кампании</th></tr></thead>
                 <tbody>
                   <tr v-for="e in c.legal_entities" :key="e.id" :class="{ inactive: !e.selected }">
                     <td>{{ e.name }}<span v-if="!e.active" class="pill red" style="margin-left: 6px">неактивно</span></td>
@@ -180,6 +180,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, inject, onMounted, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';

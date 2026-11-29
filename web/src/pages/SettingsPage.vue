@@ -20,7 +20,7 @@
         </div>
         <div class="full">
           <label class="choice" :class="{ on: form.roi_below_prior }"><input v-model="form.roi_below_prior" type="checkbox" />
-            <span><b>Подсвечивать ROI ниже факта прошлого периода</b><small>Ожидаемый оборот на 1 ₽ инвестиций меньше фактического прошлого года.</small></span></label>
+            <span><b>Подсвечивать ROI ниже факта прошлого периода</b><small>Ожидаемый оборот на 1 {{ cur.sign }} инвестиций меньше фактического прошлого года.</small></span></label>
         </div>
       </div>
       <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -32,6 +32,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { onMounted, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
