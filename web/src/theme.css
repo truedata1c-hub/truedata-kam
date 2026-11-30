@@ -216,6 +216,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Шапка, вкладки и панель кнопок закреплены; прокручивается только содержимое между ними. */
 .q-dialog__inner > .tdDialog { display: flex; flex-direction: column; max-height: calc(100vh - 48px); max-height: calc(100dvh - 48px); overflow: hidden !important; }
 .tdDialog > .dlgHead, .tdDialog > .subTabs, .tdDialog > .dlgFoot { flex: none; }
+/* Окна прикреплены к верхнему краю, а не к центру экрана: когда содержимое растёт (появилось поле, загрузился список),
+   окно удлиняется вниз, а не прыгает вверх на половину прироста. */
+.q-dialog__inner--minimized:has(> .tdDialog) { align-items: flex-start; padding-top: max(24px, 6vh); }
+.q-dialog__inner--minimized > .tdDialog { max-height: calc(100vh - max(24px, 6vh) - 24px); max-height: calc(100dvh - max(24px, 6vh) - 24px); }
 .dlgBody { padding: 4px 20px 16px; }
 .tdDialog > .dlgBody { flex: 1 1 auto; min-height: 0 !important; overflow-y: auto; overscroll-behavior: contain; }
 .dlgFoot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 18px; border-top: 1px solid var(--line); background: #fff; border-radius: 0 0 12px 12px; }
@@ -278,3 +282,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Окно с вкладками: высота области постоянна, чтобы окно не меняло размер и не прыгало при переключении вкладок.
    На низком экране область сжимается и прокручивается (окно ограничено высотой экрана). */
 .q-dialog__inner > .tdDialog.tabbed > .dlgBody { flex: 0 1 auto; height: 560px; }
+
+/* Место под вертикальную полосу прокрутки зарезервировано: при переходе между короткой и длинной страницей
+   содержимое не сдвигается вбок (на Windows и на Mac с мышью полоса прокрутки занимает место). */
+html { scrollbar-gutter: stable; }

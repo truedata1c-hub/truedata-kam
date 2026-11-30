@@ -16,11 +16,11 @@
           <td class="sticky">
             <div class="brandName">{{ b.name }}</div>
             <div v-if="b.note" class="cellSub" :title="b.note">{{ b.note }}</div>
-            <div v-if="b.previous && metric !== 'roi'" class="cellSub">к v{{ version.number - 1 }}: {{ fmtDelta(deltaPct(val(b.total), val(b.previous))) || '0 %' }}</div>
+            <div v-if="b.previous" class="cellSub">к v{{ version.number - 1 }}: {{ previousText(b.total, b.previous) }}</div>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">
             <div>{{ cellText(b.cells[p.key]) }}</div>
-            <div v-if="b.period_prior?.[p.key] && metric !== 'roi'" class="cellSub" :title="`Факт ${p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1))}`">факт {{ priorCell(b.period_prior[p.key]) }}</div>
+            <div v-if="b.period_prior?.[p.key]" class="cellSub" :title="`Факт ${p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1))}`">факт {{ priorCell(b.period_prior[p.key]) }}</div>
           </td>
           <td class="num total"><b>{{ totalText(b.total) }}</b></td>
           <td class="num">{{ b.prior ? priorText(b.prior) : '—' }}<div v-if="b.prior && metric === 'turnover' && b.prior.execution_pct !== null" class="cellSub">выполнение {{ fmtPct(b.prior.execution_pct) }}</div></td>
@@ -60,6 +60,14 @@ const priorTitle = computed(() => `Факт ${props.version.prior_label || 'пр
 const priorFact = (p: PriorView) => (props.metric === 'roi' ? p.fact_roi : props.metric === 'turnover' ? p.fact_turnover : p.fact_investment);
 const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p)));
 const priorCell = (p: PriorView | null) => (p ? priorText(p) : '—');
+// Подстрочники одинаковы во всех показателях: при переключении «Инвестиции / Оборот / ROI» высота таблицы не меняется.
+function previousText(now: Money, before: Money) {
+  if (props.metric !== 'roi') return fmtDelta(deltaPct(val(now), val(before))) || '0 %';
+  const a = roiOf(now), b = roiOf(before);
+  if (a === null || b === null) return '—';
+  const d = a - b;
+  return d === 0 ? '0' : `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}`;
+}
 function change(b: { total: Money; prior: PriorView | null }) {
   if (!b.prior) return null;
   const base = priorFact(b.prior);

@@ -3,7 +3,7 @@
     <div class="q-card tdDialog wide tabbed">
       <div class="dlgHead">
         <div><div class="dlgTitle">{{ user.display_name }}</div>
-          <div v-if="tab !== 'profile'" class="dlgSub">{{ user.email }}{{ user.sso ? ' · входит из платформы' : '' }}</div>
+          <div class="dlgSub">{{ user.email }}{{ user.sso ? ' · входит из платформы' : '' }}</div>
         </div>
         <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
       </div>
