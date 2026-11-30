@@ -139,3 +139,9 @@ a.tdBtn { text-decoration: none; }
 .tdInput:focus { border-color: var(--purple-line); }
 .tdInput[aria-invalid="true"] { border-color: var(--red); }
 .sectionLabel { font-size: 13px; font-weight: 600; color: var(--ink); margin: 6px 0 4px; }
+
+/* Список компаний помещается без горизонтальной прокрутки: длинные строки переносятся. */
+.companiesTable .q-table td { white-space: normal; vertical-align: top; }
+.companiesTable .q-table th:nth-child(4), .companiesTable .q-table td:nth-child(4) { width: 28%; }
+.companiesTable .nw { white-space: nowrap; }
+.companiesTable .adminEmail { overflow-wrap: anywhere; }

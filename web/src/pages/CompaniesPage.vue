@@ -8,18 +8,25 @@
       <button class="tdBtn primary" @click="openNew"><Icon id="plus" :size="15" /><span>Новая компания</span></button>
     </div>
 
-    <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Компаний нет"
+    <q-table class="tdTable companiesTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Компаний нет"
       @row-click="(_: unknown, r: CompanyRow) => openCard(r)">
       <template #body-cell-name="p"><q-td :props="p">
         <span style="font-weight: 500">{{ p.row.name }}</span>
-        <span v-if="p.row.demo" class="pill purple" style="margin-left: 6px">демо</span>
+        <span v-if="p.row.demo" class="pill purple nw" style="margin-left: 6px">демо</span>
         <span v-if="p.row.disabled" class="pill red" style="margin-left: 6px">отключена</span>
         <div class="muted mono">{{ p.row.code }}</div>
       </q-td></template>
-      <template #body-cell-brand="p"><q-td :props="p">{{ BRAND_LABEL[(p.row as CompanyRow).brand] }}<div class="muted">{{ p.row.seller_entity || 'юрлицо не указано' }}</div></q-td></template>
-      <template #body-cell-country="p"><q-td :props="p">{{ COUNTRY_LABEL[(p.row as CompanyRow).country] }} · {{ p.row.currency }}</q-td></template>
-      <template #body-cell-login="p"><q-td :props="p">{{ LOGIN_LABEL[(p.row as CompanyRow).login_mode] }}</q-td></template>
-      <template #body-cell-admins="p"><q-td :props="p">{{ (p.row as CompanyRow).admins.map((a) => a.email).join(', ') || '—' }}</q-td></template>
+      <template #body-cell-brand="p"><q-td :props="p"><span class="nw">{{ BRAND_LABEL[(p.row as CompanyRow).brand] }}</span><div class="muted">{{ p.row.seller_entity || 'юрлицо не указано' }}</div></q-td></template>
+      <template #body-cell-country="p"><q-td :props="p">{{ COUNTRY_LABEL[(p.row as CompanyRow).country] }} · {{ p.row.currency }}<div class="muted nw">{{ LOGIN_LABEL[(p.row as CompanyRow).login_mode] }}</div></q-td></template>
+      <template #body-cell-admins="p"><q-td :props="p">
+        <div v-for="a in (p.row as CompanyRow).admins.slice(0, 2)" :key="a.id" class="adminEmail" :title="a.display_name">{{ a.email }}</div>
+        <div v-if="(p.row as CompanyRow).admins.length > 2" class="muted">ещё {{ (p.row as CompanyRow).admins.length - 2 }}</div>
+        <span v-if="!(p.row as CompanyRow).admins.length" class="muted">—</span>
+      </q-td></template>
+      <template #body-cell-size="p"><q-td :props="p">
+        <span class="nw">{{ p.row.members }} {{ plural(p.row.members, 'сотрудник', 'сотрудника', 'сотрудников') }}</span>
+        <div class="muted nw">{{ p.row.campaigns }} {{ plural(p.row.campaigns, 'кампания', 'кампании', 'кампаний') }}</div>
+      </q-td></template>
     </q-table>
 
     <!-- Новая компания -->
@@ -53,14 +60,15 @@
 
     <!-- Карточка компании -->
     <q-dialog v-if="card" :model-value="true" persistent @hide="card = null">
-      <div class="q-card tdDialog wide">
+      <div class="q-card tdDialog wide tabbed">
         <div class="dlgHead"><div><div class="dlgTitle">{{ card.name }} <span class="muted mono">{{ card.code }}</span></div>
           <div class="dlgSub">{{ card.members }} {{ plural(card.members, 'сотрудник', 'сотрудника', 'сотрудников') }} · {{ card.campaigns }} {{ plural(card.campaigns, 'кампания', 'кампании', 'кампаний') }}{{ card.me_member ? ' · у вас есть роль в компании' : '' }}</div></div>
           <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
-        <div class="dlgBody">
-          <div class="tdTabs" role="tablist" style="margin-bottom: 14px">
-            <button v-for="t in cardTabs" :key="t.key" role="tab" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">{{ t.label }}</button>
-          </div>
+        <!-- Вкладки над прокручиваемой областью, у области постоянная высота: окно не меняет размер при переключении. -->
+        <div class="subTabs" role="tablist">
+          <button v-for="t in cardTabs" :key="t.key" role="tab" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">{{ t.label }}</button>
+        </div>
+        <div class="dlgBody" style="padding-top: 14px">
 
           <form v-if="tab === 'main'" @submit.prevent="saveCard">
             <div class="formGrid">
@@ -226,11 +234,9 @@ const { err, busy, run } = useCommand();
 const columns = [
   { name: 'name', label: 'Компания', field: 'name', align: 'left' as const },
   { name: 'brand', label: 'Бренд и продавец', field: 'brand', align: 'left' as const },
-  { name: 'country', label: 'Страна', field: 'country', align: 'left' as const },
-  { name: 'login', label: 'Вход', field: 'login_mode', align: 'left' as const },
+  { name: 'country', label: 'Страна и вход', field: 'country', align: 'left' as const },
   { name: 'admins', label: 'Администраторы', field: 'admins', align: 'left' as const },
-  { name: 'members', label: 'Сотрудники', field: 'members', align: 'right' as const },
-  { name: 'campaigns', label: 'Кампании', field: 'campaigns', align: 'right' as const },
+  { name: 'size', label: 'Состав', field: 'campaigns', align: 'right' as const },
 ];
 
 async function load() {

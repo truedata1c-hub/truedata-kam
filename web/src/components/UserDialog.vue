@@ -1,6 +1,6 @@
 <template>
   <q-dialog :model-value="true" @hide="emit('close')">
-    <div class="q-card tdDialog wide">
+    <div class="q-card tdDialog wide tabbed">
       <div class="dlgHead">
         <div><div class="dlgTitle">{{ user.display_name }}</div>
           <div v-if="tab !== 'profile'" class="dlgSub">{{ user.email }}{{ user.sso ? ' · входит из платформы' : '' }}</div>

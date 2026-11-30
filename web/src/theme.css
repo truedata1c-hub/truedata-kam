@@ -274,3 +274,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Черновик изменил коллега: полоса под шапкой с кнопкой обновления. */
 .remoteBanner { display: flex; align-items: center; gap: 10px; margin: 0 32px; padding: 8px 12px; border-radius: 8px; background: #f4f3ff; color: #5925dc; font-size: 12.5px; }
 .remoteBanner span { flex: 1; }
+
+/* Окно с вкладками: высота области постоянна, чтобы окно не меняло размер и не прыгало при переключении вкладок.
+   На низком экране область сжимается и прокручивается (окно ограничено высотой экрана). */
+.q-dialog__inner > .tdDialog.tabbed > .dlgBody { flex: 0 1 auto; height: 560px; }
