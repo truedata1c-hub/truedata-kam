@@ -86,7 +86,7 @@ export async function consumeToken(db: Db, cfg: SsoConfig, token: string, brand?
     const used = await tx.query('insert into kam.sso_token_use(issuer, jti, expires_at) values ($1,$2,to_timestamp($3)) on conflict do nothing',
       [c.iss, c.jti, c.exp]);
     if (!used.rowCount) throw reject('replay');
-    const client = (await tx.query<{ id: string; disabled: boolean; brand: BrandCode }>('select id, disabled, brand from kam.client where code=$1', [c.client])).rows[0];
+    const client = (await tx.query<{ id: string; disabled: boolean; brand: BrandCode }>('select id, disabled, brand from kam.client where upper(code)=upper($1) order by code=$1 desc limit 1', [c.client])).rows[0];
     if (!client) throw new ApiError(403, 'SSO_UNKNOWN_CLIENT', 'Компания не подключена к модулю переговоров. Обратитесь к администратору.');
     if (client.disabled) throw new ApiError(403, 'CLIENT_DISABLED', 'Компания отключена. Обратитесь к администратору TrueData.');
     if (brand && client.brand !== brand) {

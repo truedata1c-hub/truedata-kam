@@ -25,7 +25,7 @@ function num(v: ExcelJS.CellValue): number | null | 'bad' | 'formula' {
     return num(result as ExcelJS.CellValue);
   }
   if (typeof v === 'string') {
-    const s = v.replace(/[\s ₽₸€]/g, '').replace(',', '.');
+    const s = v.replace(/[\s ₽₸€$]/g, '').replace(',', '.');
     if (!s) return null;
     const n = Number(s);
     return Number.isFinite(n) ? n : 'bad';
@@ -78,7 +78,49 @@ export async function versionTemplate(o: { title: string; periods: Period[]; bra
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-export async function parseVersion(buf: Buffer, periods: Period[], brands: { id: string; name: string }[]): Promise<{ cells: CellOut[]; issues: ParseIssue[] }> {
+/**
+ * Файл другой валюты (§13.3): шаблоны подписывают суммы знаком валюты компании. Если в заголовках другой знак,
+ * файл отклоняется до записи — суммы не пересчитываются. Файл без знака валюты принимается.
+ */
+// Признаки валюты в тексте и в формате ячейки: знак, код ISO, слово.
+const CURRENCY_MARKS: Record<Currency, RegExp> = {
+  RUB: /₽|\bRUB\b|\bRUR\b|руб/i,
+  KZT: /₸|\bKZT\b|тенге/i,
+  EUR: /€|\bEUR\b|евро/i,
+  USD: /\$|\bUSD\b|доллар/i,
+};
+function foreignCurrencies(s: string, currency: Currency): Currency[] {
+  return (Object.keys(CURRENCY_MARKS) as Currency[]).filter((c) => c !== currency && CURRENCY_MARKS[c].test(s));
+}
+/** Текст ячейки вместе с форматом числа: в формате тоже бывает знак валюты (например, «# ##0 €»). */
+function cellCurrencyText(c: ExcelJS.Cell): string {
+  // Знак «$» в формате Excel служит и служебным символом ([$-419]): учитываются только знаки и коды валют.
+  const fmt = (c.numFmt ?? '').replace(/\[\$-[0-9A-F]+\]/gi, '').replace(/\[\$([^\]-]*)-?[^\]]*\]/g, '$1');
+  return `${text(c.value)} ${fmt}`;
+}
+
+/**
+ * Файл другой валюты (§13.3): суммы не пересчитываются, поэтому файл, где в заголовках или денежных ячейках есть
+ * знак, код или название другой валюты, отклоняется целиком до записи. Файл без обозначения валюты принимается.
+ */
+function currencyIssue(ws: ExcelJS.Worksheet, currency: Currency, moneyCols: number[], firstDataRow: number): ParseIssue | null {
+  const hits: { row: number; column: string; found: Currency[] }[] = [];
+  ws.eachRow((row, r) => {
+    const cols = r < firstDataRow ? Array.from({ length: row.cellCount }, (_, i) => i + 1) : moneyCols;
+    for (const col of cols) {
+      const cell = row.getCell(col);
+      const found = foreignCurrencies(cellCurrencyText(cell), currency);
+      if (found.length) hits.push({ row: r, column: cell.address.replace(/\d+$/, ''), found });
+    }
+  });
+  if (!hits.length) return null;
+  const all = [...new Set(hits.flatMap((h) => h.found))].join(', ');
+  const where = hits.slice(0, 3).map((h) => `${h.column}${h.row}`).join(', ');
+  return { row: hits[0]!.row, column: hits[0]!.column,
+    message: `В файле суммы в другой валюте (${all}; ячейки ${where}${hits.length > 3 ? ' и другие' : ''}): компания ведёт суммы ${CURRENCY_IN[currency]}. Суммы не пересчитываются — файл не загружен, данные не изменены.` };
+}
+
+export async function parseVersion(buf: Buffer, periods: Period[], brands: { id: string; name: string }[], currency: Currency = 'RUB'): Promise<{ cells: CellOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { cells: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
   const ws = wb.getWorksheet('Разбивка') ?? wb.worksheets[0];
@@ -92,6 +134,8 @@ export async function parseVersion(buf: Buffer, periods: Period[], brands: { id:
     if (m && known.has(m[2]!)) cols.set(col, { kind: m[1] === 'inv' ? 'investment' : 'turnover', period: m[2]! });
   });
   if (!cols.size) return { cells: [], issues: [{ row: 1, column: '', message: 'Это не шаблон этой кампании: не найдены служебные ключи периодов. Скачайте шаблон заново.' }] };
+  const wrong = currencyIssue(ws, currency, [...cols.keys()], 3);
+  if (wrong) return { cells: [], issues: [wrong] };
   const missing = periods.filter((p) => ![...cols.values()].some((c) => c.period === p.key));
   if (missing.length) issues.push({ row: 1, column: '', message: `В файле нет периодов: ${missing.map((p) => p.label).join(', ')}. Шаблон устарел — скачайте его заново.` });
   const byId = new Map(brands.map((b) => [b.id, b]));
@@ -168,15 +212,17 @@ export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, '
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
-export async function parsePrior(buf: Buffer): Promise<{ rows: PriorRowOut[]; issues: ParseIssue[] }> {
+export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promise<{ rows: PriorRowOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
   const ws = wb.getWorksheet('Прошлый период') ?? wb.worksheets[0];
   if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: 'В файле нет листа «Прошлый период».' }] };
   const head = PRIOR_COLUMNS.map((_, i) => text(ws.getRow(1).getCell(i + 1).value).toLowerCase());
   if (head[0] !== 'сеть' || head[1] !== 'бренд' || head[2] !== 'год' || head[3] !== 'квартал') {
-    return { rows: [], issues: [{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: ' + PRIOR_COLUMNS.join(', ') + '.' }] };
+    return { rows: [], issues: [{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: ' + priorColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };
   }
+  const wrong = currencyIssue(ws, currency, [5, 6, 7, 8], 2);
+  if (wrong) return { rows: [], issues: [wrong] };
   const rows: PriorRowOut[] = [];
   const issues: ParseIssue[] = [];
   ws.eachRow((row, r) => {

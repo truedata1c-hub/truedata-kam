@@ -5,7 +5,7 @@ import { api } from './api';
 
 export interface Company {
   id: string; code: string; name: string; display_name: string; roles: string[]; permissions: string[]; scopes: string[];
-  country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
+  country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 }
 export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string }
 export interface Me { user_id: string; email: string; display_name: string; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; platform_admin: boolean; brand: Brand['code']; companies: Company[] }
@@ -39,7 +39,7 @@ export const company = computed(() => state.me?.companies.find((c) => c.id === s
 export const can = (p: string) => Boolean(company.value?.permissions.includes(p));
 export const isAdmin = computed(() => can('ADMIN'));
 export const base = () => `/clients/${state.companyId}`;
-const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€' } as const;
+const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' } as const;
 /** Валюта и код юрлиц текущей компании (§13.3), название продукта — по бренду адреса. */
 export const cur = computed(() => ({
   sign: SIGNS[company.value?.currency ?? 'RUB'],

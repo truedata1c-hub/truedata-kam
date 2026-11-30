@@ -35,6 +35,23 @@ export interface CommandRequest {
  * Повтор принятой команды возвращает сохранённый результат; тот же ключ с иным запросом — 409.
  * Ошибка откатывает и запись ключа, поэтому отклонённую команду можно повторить с тем же ключом.
  */
+/**
+ * Ответ для повтора команды без секретов: временный пароль показывается один раз (§13.4) и в базе не хранится даже
+ * в сохранённом ответе. Повтор той же команды вернёт temporary_password: null и признак temporary_password_issued.
+ */
+export function withoutSecrets(body: unknown): unknown {
+  if (Array.isArray(body)) return body.map(withoutSecrets);
+  if (!body || typeof body !== 'object') return body;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (k === 'temporary_password') {
+      out[k] = null;
+      if (v) out.temporary_password_issued = true;
+    } else out[k] = withoutSecrets(v);
+  }
+  return out;
+}
+
 export async function runCommand(
   ctx: Ctx,
   req: CommandRequest,
@@ -66,7 +83,7 @@ export async function runCommand(
     const result = await fn(tx);
     await tx.query(
       'update kam.idempotency_request set result_status=$4, result_body=$5, result_etag=$6 where client_id=$1 and actor_id=$2 and key=$3',
-      [ctx.clientId, ctx.principal.userId, req.idempotencyKey, result.status, JSON.stringify(result.body ?? null), result.etag ?? null]);
+      [ctx.clientId, ctx.principal.userId, req.idempotencyKey, result.status, JSON.stringify(withoutSecrets(result.body ?? null)), result.etag ?? null]);
     return { ...result, replay: false };
   });
 }

@@ -2,10 +2,10 @@
 
 import type { Tx } from './db.js';
 
-export type Currency = 'RUB' | 'KZT' | 'EUR';
-export const CURRENCY_SIGN: Record<Currency, string> = { RUB: '₽', KZT: '₸', EUR: '€' };
+export type Currency = 'RUB' | 'KZT' | 'EUR' | 'USD';
+export const CURRENCY_SIGN: Record<Currency, string> = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' };
 /** «в рублях», «в тенге», «в евро» — для пояснений в шаблонах. */
-export const CURRENCY_IN: Record<Currency, string> = { RUB: 'в рублях', KZT: 'в тенге', EUR: 'в евро' };
+export const CURRENCY_IN: Record<Currency, string> = { RUB: 'в рублях', KZT: 'в тенге', EUR: 'в евро', USD: 'в долларах США' };
 
 export async function currencyOf(q: Pick<Tx, 'query'>, clientId: string): Promise<Currency> {
   return (await q.query<{ currency: Currency }>('select currency from kam.client where id=$1', [clientId])).rows[0]?.currency ?? 'RUB';

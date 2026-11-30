@@ -276,7 +276,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const buf = await part.toBuffer();
     if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 5 МБ.', {}, 'file');
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [ctx.clientId])).rows;
-    return parseVersion(buf, d.periods, brands);
+    return parseVersion(buf, d.periods, brands, await currencyOf(ctx.db, ctx.clientId));
   });
   app.get(`${C}/campaigns/:id/versions/:number`, async (req) => versions.getVersion(await ctxOf(req), param(req, 'id'), param(req, 'number')));
   app.post(`${C}/campaigns/:id/versions`, command((tx, ctx, req) => versions.createVersion(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));

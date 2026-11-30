@@ -35,8 +35,12 @@ async function main() {
         break;
       }
       case 'create-client': {
-        const [code, ...name] = args;
-        if (!code || !name.length) throw new Error('usage: create-client <code> <name>');
+        const [raw, ...name] = args;
+        if (!raw || !name.length) throw new Error('usage: create-client <code> <name>');
+        // Как в разделе «Компании»: код платформы заглавными, «_» и «-»; совпадение без учёта регистра запрещено.
+        const code = raw.toUpperCase();
+        if (!/^[A-Z0-9_-]{1,32}$/.test(code)) throw new Error('code: латиница, цифры, «_» и «-», до 32 символов');
+        if ((await db.query('select 1 from kam.client where upper(code)=$1', [code])).rowCount) throw new Error(`client exists: ${code}`);
         const id = randomUUID();
         await db.query('insert into kam.client(id, code, name) values ($1,$2,$3)', [id, code, name.join(' ')]);
         await adminRole(db, id);

@@ -54,7 +54,7 @@ export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<Command
   const year = yearOf((part.fields.year as { value?: unknown } | undefined)?.value);
   const buf = await part.toBuffer();
   if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ.', {}, 'file');
-  const { rows, issues } = await parsePrior(buf);
+  const { rows, issues } = await parsePrior(buf, await currencyOf(ctx.db, ctx.clientId));
   const nets = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.network where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
   const brands = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
   const seen = new Set<string>();

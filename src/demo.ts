@@ -157,6 +157,10 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       const keyEmail = keyOf[u.email] ? opts.keyEmails?.[keyOf[u.email]!]?.trim().toLowerCase() : undefined;
       const email = keyEmail || `${u.email}@${domain}`;
       let id = (await tx.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0]?.id;
+      // Вымышленный сотрудник принадлежит одной демо-компании: чужую учётную запись (возможно, с паролем) не подключаем.
+      if (id && !keyEmail && (await tx.query('select 1 from kam.membership where user_id=$1 and client_id<>$2', [id, clientId])).rowCount) {
+        throw new Error(`DEMO_USER_SHARED:${email}`);
+      }
       if (!id) {
         id = randomUUID();
         await tx.query('insert into kam.app_user(id, email, display_name, password_hash) values ($1,$2,$3,$4)', [id, email, u.name, keyEmail ? null : passwordHash]);
@@ -176,8 +180,13 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
           [clientId, randomUUID(), userIds[u.email], userIds[u.manager]]);
       }
     }
-    const groups = { fed: randomUUID(), reg: randomUUID() };
-    await tx.query('insert into kam.network_group(client_id, id, name) values ($1,$2,$3), ($1,$4,$5)', [clientId, groups.fed, 'Федеральные сети', groups.reg, 'Региональные сети']);
+    // Группы сетей — настройки: сброс их сохраняет вместе с правилами маршрутов по группам, повторное наполнение берёт по названию.
+    const groups = { fed: '', reg: '' };
+    for (const [k, name] of [['fed', 'Федеральные сети'], ['reg', 'Региональные сети']] as const) {
+      const found = (await tx.query<{ id: string }>('select id from kam.network_group where client_id=$1 and name=$2', [clientId, name])).rows[0];
+      groups[k] = found?.id ?? randomUUID();
+      if (!found) await tx.query('insert into kam.network_group(client_id, id, name) values ($1,$2,$3)', [clientId, groups[k], name]);
+    }
 
     const nets: { id: string; name: string; kam: string; entities: string[] }[] = [];
     const usedInn = new Set<string>();
@@ -275,7 +284,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     }
     await tx.query('insert into kam.campaign_counter(client_id, last_no) values ($1,$2)', [clientId, number]);
     await seedVersions(tx, { clientId, nets, made, brandIds, userIds, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir() });
-    await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today });
+    await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today, show: Boolean(opts.keyEmails && Object.keys(opts.keyEmails).length) });
     await seedApprovals(tx, { clientId, made, today });
     await seedCommunications(tx, { clientId, made, nets, userIds, today, filesDir: opts.filesDir ?? filesDir() });
     await writeSetting(tx, clientId, 'demo', { filled_on: today });
@@ -296,16 +305,15 @@ async function purgeClient(tx: Tx, clientId: string) {
 }
 
 /** Таблицы демо-данных в порядке удаления (§13.5 «Сбросить демо-данные»): компания, роли, сотрудники, типы и маршруты остаются. */
+// Группы сетей, бренды и бренды сотрудников — настройки: правила маршрутов по группам и область «Свои бренды» сохраняются.
 const DATA_TABLES = ['email_outbox', 'notification', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'substitution',
   'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'campaign_event',
-  'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group', 'user_brand', 'brand', 'idempotency_request'];
+  'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'idempotency_request'];
 
 /** Удаляет демо-данные компании и её файлы; сохраняет компанию, настройки, роли, сотрудников и привязки учётных записей. */
 export async function resetDemoData(tx: Tx, clientId: string, dir = filesDir()): Promise<() => Promise<void>> {
   await tx.query("select set_config('kam.purge', 'on', true)");
   await tx.query('update kam.campaign set confirmation_document_id=null, final_document_id=null, confirmed_version_id=null, final_version_id=null where client_id=$1', [clientId]);
-  // Правила маршрутов по группам сетей ссылаются на удаляемые группы.
-  await tx.query('delete from kam.route_rule where client_id=$1 and network_group_id is not null', [clientId]);
   for (const t of DATA_TABLES) await tx.query(`delete from kam.${t} where client_id = $1`, [clientId]);
   await tx.query(`update kam.client_setting set settings = settings - 'demo' where client_id=$1`, [clientId]);
   // Файлы удаляются после фиксации транзакции: документов компании в базе больше нет.
@@ -314,7 +322,7 @@ export async function resetDemoData(tx: Tx, clientId: string, dir = filesDir()):
 
 /** Колонки дат демо-данных, которые сдвигаются вместе (§13.5). Периоды условий и прошлый год не сдвигаются: они привязаны к кварталам. */
 const SHIFT: Record<string, string[]> = {
-  campaign: ['created_at', 'updated_at', 'stage_changed_at', 'confirmed_at', 'finalized_at', 'control_overdue_notified_at', 'control_date'],
+  campaign: ['created_at', 'updated_at', 'stage_changed_at', 'confirmed_at', 'finalized_at', 'control_overdue_notified_at'],
   campaign_event: ['at'],
   offer_version: ['created_at'],
   document: ['uploaded_at', 'archived_at'],
@@ -337,6 +345,8 @@ export async function shiftDemoDates(tx: Tx, clientId: string, today = todayIso(
     const set = cols.map((c) => `${c} = ${c} + make_interval(days => $2)`).join(', ');
     await tx.query(`update kam.${table} set ${set} where client_id=$1`, [clientId, days]);
   }
+  // Контрольная дата сдвигается, но не позже окончания периода условий: иначе карточку нельзя было бы редактировать.
+  await tx.query('update kam.campaign set control_date = least(control_date + $2::int, period_to) where client_id=$1', [clientId, days]);
   await tx.query(`update kam.substitution set valid = daterange(lower(valid) + $2::int, upper(valid) + $2::int, '[)') where client_id=$1`, [clientId, days]);
   await writeSetting(tx, clientId, 'demo', { filled_on: today, shifted_days: days });
   return days;
@@ -464,7 +474,7 @@ async function seedVersions(tx: Tx, o: {
 
 // Маршруты и согласования демо-набора ------------------------------------------
 
-async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string }) {
+async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string; show?: boolean }) {
   const day = (offset: number) => new Date(Date.parse(o.today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
   const templates = [
     { key: 'annual', name: 'Годовые условия', description: 'Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от 10 млн ₽.', def: false, tolInv: 2, tolTurn: 5,
@@ -481,14 +491,32 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
     { key: 'default', name: 'По умолчанию', description: 'Для типов без отдельного правила: согласует руководитель КАМ.', def: true, tolInv: 0, tolTurn: 0,
       steps: [{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }] },
   ];
+  // Стандартные маршруты в том виде, как их создавал генератор: только такие маршруты наполнение показа переводит
+  // на путь без вымышленных согласующих; изменённые администратором остаются как есть.
+  const standard = new Map(templates.map((t) => [t.name, { description: t.description, titles: t.steps.map((x) => x.title).join('|') }]));
+  // Показ из платформы (§13.5): путь «КАМ → руководитель КАМ → финансовый директор» проходят три учётные записи платформы,
+  // поэтому шагов вымышленных национального руководителя и финансового контролёра в маршрутах нет.
+  if (o.show) {
+    templates[0]!.description = 'Руководитель КАМ → финансовый директор при инвестициях от 10 млн ₽.';
+    templates[0]!.steps = templates[0]!.steps.filter((s) => s.title !== 'Национальный руководитель');
+    templates[1]!.description = 'Руководитель КАМ → финансовый директор при инвестициях от 250 тыс. ₽.';
+    templates[1]!.steps = [templates[1]!.steps[0]!, { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: o.roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: 250_000 }], deadline_days: 3 }];
+  }
   // Маршруты — настройки компании: повторное наполнение после сброса их не дублирует.
   const ids: Record<string, string> = {};
   for (const t of templates) {
-    const found = (await tx.query<{ id: string }>(
-      t.def ? 'select id from kam.route_template where client_id=$1 and is_default and not archived'
-        : 'select id from kam.route_template where client_id=$1 and name=$2 and not archived', t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
+    const found = (await tx.query<{ id: string; description: string | null; steps: { title: string }[] }>(
+      t.def ? 'select id, description, steps from kam.route_template where client_id=$1 and is_default and not archived'
+        : 'select id, description, steps from kam.route_template where client_id=$1 and name=$2 and not archived', t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
     ids[t.key] = found?.id ?? randomUUID();
-    if (found) continue;
+    if (found) {
+      const std = standard.get(t.name);
+      const untouched = std && found.description === std.description && found.steps.map((x) => x.title).join('|') === std.titles;
+      if (o.show && !t.def && untouched && found.description !== t.description) {
+        await tx.query('update kam.route_template set description=$3, steps=$4, revision=revision+1, updated_at=now() where client_id=$1 and id=$2', [o.clientId, found.id, t.description, JSON.stringify(t.steps)]);
+      }
+      continue;
+    }
     await tx.query(
       `insert into kam.route_template(client_id, id, name, description, is_default, steps, tolerance_investment_pct, tolerance_turnover_pct) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [o.clientId, ids[t.key], t.name, t.description, t.def, JSON.stringify(t.steps), t.tolInv, t.tolTurn]);

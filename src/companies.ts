@@ -8,16 +8,16 @@ import { withTx } from './db.js';
 import { ApiError, invalid, notFound, required } from './errors.js';
 import type { Principal } from './auth.js';
 import { hashPassword, temporaryPassword } from './auth.js';
-import { isUuid, stableStringify, type CommandResult } from './commands.js';
+import { isUuid, stableStringify, withoutSecrets, type CommandResult } from './commands.js';
 import { BRAND_CODES, type BrandCode } from './brand.js';
 import { applyStarter } from './starter.js';
-import { fillDemo, KEY_ROLES, resetDemoData, shiftDemoDates, type KeyRole } from './demo.js';
+import { fillDemo, KEY_ROLE_NAMES, KEY_ROLES, resetDemoData, shiftDemoDates, type KeyRole } from './demo.js';
 import { todayIso } from './time.js';
 
 export type Country = 'RU' | 'KZ';
 export const COUNTRIES: Country[] = ['RU', 'KZ'];
-export type Currency = 'RUB' | 'KZT' | 'EUR';
-export const CURRENCIES: Currency[] = ['RUB', 'KZT', 'EUR'];
+export type Currency = 'RUB' | 'KZT' | 'EUR' | 'USD';
+export const CURRENCIES: Currency[] = ['RUB', 'KZT', 'EUR', 'USD'];
 export const DEFAULT_CURRENCY: Record<Country, Currency> = { RU: 'RUB', KZ: 'KZT' };
 export type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 const LOGIN_MODES: LoginMode[] = ['PLATFORM', 'PLATFORM_AND_PASSWORD'];
@@ -72,7 +72,7 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
   }
   if (b.currency !== undefined || !partial) {
     const cur = b.currency ?? (out.country ? DEFAULT_CURRENCY[out.country] : undefined);
-    if (!CURRENCIES.includes(cur as Currency)) throw required('currency', 'Выберите валюту: RUB, KZT или EUR.');
+    if (!CURRENCIES.includes(cur as Currency)) throw required('currency', 'Выберите валюту: RUB, KZT, EUR или USD.');
     out.currency = cur as Currency;
   }
   if (has('seller_entity')) {
@@ -128,7 +128,7 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
     const r = await fn(tx, p);
     after = r.after;
     await tx.query('update kam.platform_idempotency set result_status=$3, result_body=$4 where actor_id=$1 and key=$2',
-      [p.userId, req.idempotencyKey, r.status, JSON.stringify(r.body ?? null)]);
+      [p.userId, req.idempotencyKey, r.status, JSON.stringify(withoutSecrets(r.body ?? null))]);
     return { status: r.status, body: r.body, replay: false };
   });
   if (after) await after();
@@ -143,6 +143,7 @@ export async function listCompanies(db: Db, p: Principal | null) {
     `select ${COLS},
             (select count(*)::int from kam.membership m where m.client_id = c.id and m.active) members,
             (select count(*)::int from kam.campaign k where k.client_id = c.id) campaigns,
+            exists (select 1 from kam.prior_period pp where pp.client_id = c.id) has_prior,
             (select s.settings->'demo' from kam.client_setting s where s.client_id = c.id) demo_data,
             coalesce((select json_agg(json_build_object('id', u.id, 'email', u.email, 'display_name', u.display_name) order by u.email)
                from kam.app_user u where u.id in (
@@ -206,8 +207,10 @@ async function connectAccount(tx: Tx, p: Principal, requestId: string, clientId:
 }
 
 export async function createCompany(tx: Tx, p: Principal, requestId: string, b: Record<string, unknown>): Promise<CommandResult> {
-  const code = clean(b.code);
-  if (!/^[A-Za-z0-9-]{1,32}$/.test(code)) throw invalid('code', 'Код: латиница, цифры и «-», до 32 символов — как код компании в платформе TrueData.');
+  // Код — как в платформе TrueData (например, DEMO_KZ): латиница, цифры, «_» и «-». Хранится в верхнем регистре,
+  // как его передаёт платформа; при входе сравнивается без учёта регистра.
+  const code = clean(b.code).toUpperCase();
+  if (!/^[A-Z0-9_-]{1,32}$/.test(code)) throw invalid('code', 'Код: латиница, цифры, «_» и «-», до 32 символов — как код компании в платформе TrueData.');
   const f = fields(b, false);
   if ((await tx.query('select 1 from kam.client where lower(code)=lower($1)', [code])).rowCount) throw new ApiError(409, 'CLIENT_EXISTS', 'Компания с таким кодом уже есть.', {}, 'code');
   const id = randomUUID();
@@ -230,9 +233,11 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
   if (!cur) throw notFound();
   const f = fields(b, true);
   if (f.country && f.country !== cur.country && b.currency === undefined) f.currency = DEFAULT_CURRENCY[f.country];
-  const campaigns = Number((await tx.query<{ n: number }>('select count(*)::int n from kam.campaign where client_id=$1', [clientId])).rows[0]!.n);
-  if (f.currency && f.currency !== cur.currency && campaigns) {
-    throw new ApiError(422, 'CURRENCY_LOCKED', 'Валюту нельзя сменить: в компании уже есть кампании, а суммы не пересчитываются.', { campaigns }, 'currency');
+  // Валюта меняется, пока в компании нет денежных данных — кампаний и факта прошлых периодов: суммы не пересчитываются.
+  const money = (await tx.query<{ campaigns: number; prior: number }>(
+    'select (select count(*)::int from kam.campaign where client_id=$1) campaigns, (select count(*)::int from kam.prior_period where client_id=$1) prior', [clientId])).rows[0]!;
+  if (f.currency && f.currency !== cur.currency && (money.campaigns || money.prior)) {
+    throw new ApiError(422, 'CURRENCY_LOCKED', 'Валюту нельзя сменить: в компании уже есть суммы (кампании или прошлый период), а они не пересчитываются.', money, 'currency');
   }
   if (f.country && f.country !== cur.country) {
     const n = Number((await tx.query<{ n: number }>('select count(*)::int n from kam.legal_entity where client_id=$1', [clientId])).rows[0]!.n);
@@ -248,8 +253,8 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
 
 async function lockCompany(tx: Tx, clientId: string) {
   if (!isUuid(clientId)) throw notFound();
-  const c = (await tx.query<{ code: string; demo: boolean; login_mode: LoginMode; country: Country }>(
-    'select code, demo, login_mode, country from kam.client where id=$1 for update', [clientId])).rows[0];
+  const c = (await tx.query<{ code: string; demo: boolean; login_mode: LoginMode; country: Country; currency: Currency }>(
+    'select code, demo, login_mode, country, currency from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!c) throw notFound();
   return c;
 }
@@ -268,7 +273,9 @@ const requireDemo = (c: { demo: boolean }) => {
 export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, clientId: string, b: Record<string, unknown>): Promise<CommandResult> {
   const c = await lockCompany(tx, clientId);
   requireDemo(c);
-  if (c.country !== 'RU') throw new ApiError(422, 'DEMO_COUNTRY', 'Демо-набор российский (сети с ИНН, суммы в рублях). Для Казахстана набор пока не подготовлен.');
+  if (c.country !== 'RU' || c.currency !== 'RUB') {
+    throw new ApiError(422, 'DEMO_COUNTRY', 'Демо-набор российский: сети с ИНН и суммы в рублях. Он доступен компании со страной «Россия» и валютой RUB.');
+  }
   if ((await tx.query('select 1 from kam.campaign where client_id=$1 limit 1', [clientId])).rowCount) {
     throw new ApiError(422, 'DEMO_NOT_EMPTY', 'В компании уже есть кампании. Сначала сбросьте демо-данные.');
   }
@@ -277,12 +284,22 @@ export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, c
   if (typeof given !== 'object' || Array.isArray(given)) throw invalid('key_emails', 'Укажите почты для ключевых ролей.');
   for (const k of Object.keys(KEY_ROLES) as KeyRole[]) {
     const e = clean(given[k]).toLowerCase();
-    if (!e) continue;
+    // Показ проходит под учётными записями платформы: без них демо некому открыть (§13.5).
+    if (!e) throw required(`key_emails.${k}`, `Укажите почту учётной записи платформы для роли «${KEY_ROLE_NAMES[k]}».`);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 320) throw invalid(`key_emails.${k}`, 'Укажите почту учётной записи платформы.');
     keyEmails[k] = e;
   }
   if (new Set(Object.values(keyEmails)).size !== Object.values(keyEmails).length) throw invalid('key_emails', 'Одна почта указана для нескольких ролей.');
-  const r = await fillDemo(tx, clientId, { keyEmails, today: todayIso() });
+  // У каждой демо-компании свои вымышленные сотрудники (без входа); у DEMO — прежние адреса.
+  // Адрес строится из кода и начала идентификатора компании: коды FRESH_2026 и FRESH-2026 не совпадут, а повторное
+  // наполнение после сброса найдёт тех же сотрудников.
+  const domain = c.code === 'DEMO' ? 'demo.truedata.tech' : `${c.code.toLowerCase().replace(/_/g, '-')}-${clientId.slice(0, 6)}.demo.truedata.tech`;
+  let r: { users: number; campaigns: number };
+  try { r = await fillDemo(tx, clientId, { keyEmails, today: todayIso(), domain }); } catch (e) {
+    const m = /^DEMO_USER_SHARED:(.+)$/.exec((e as Error).message);
+    if (m) throw new ApiError(409, 'ACCOUNT_IN_USE', `Адрес вымышленного сотрудника ${m[1]} уже занят в другой компании модуля.`);
+    throw e;
+  }
   await companyAudit(tx, p, requestId, clientId, 'demo', null, 'FILL', { key_emails: keyEmails, ...r });
   await platformEvent(tx, p, requestId, clientId, 'demo.fill', null, { key_emails: keyEmails, ...r });
   return { status: 200, body: r };

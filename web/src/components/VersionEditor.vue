@@ -144,7 +144,7 @@ const brandOptions = computed(() => (state.ref?.brands ?? []).filter((b) => !row
 
 /** Число из поля ввода: пробелы и запятая допускаются; пустое — ноль; иначе NaN. */
 const parseNum = (s: string | undefined) => {
-  const t = (s ?? '').replace(/[\s ₽₸€]/g, '').replace(',', '.');
+  const t = (s ?? '').replace(/[\s ₽₸€$]/g, '').replace(',', '.');
   return t === '' ? 0 : Number(t);
 };
 const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });

@@ -125,6 +125,13 @@ test('сценарии 22–24: демо-компания наполняется
   assert.equal(fill.status, 200, fill.body);
   assert.ok(fill.json.campaigns > 50);
   assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: {} })).json.error.code, 'DEMO_NOT_EMPTY');
+  // Вымышленные сотрудники — свои у каждой демо-компании, а не учётные записи DEMO.
+  const shared = (await env.db.query("select 1 from kam.membership m join kam.app_user u on u.id = m.user_id where m.client_id=$1 and u.email like '%@demo.truedata.tech'", [id])).rowCount;
+  assert.equal(shared, 0);
+  const fictional = (await env.db.query<{ email: string; password_hash: string | null }>(
+    "select u.email, u.password_hash from kam.membership m join kam.app_user u on u.id = m.user_id where m.client_id=$1 and u.email like '%@show-%.demo.truedata.tech'", [id])).rows;
+  assert.ok(fictional.length >= 9);
+  assert.ok(fictional.every((u) => u.password_hash === null), 'вымышленные сотрудники входа не имеют');
 
   // Каждая учётная запись платформы открывает демо со своей ролью.
   const open = async (email: string) => {
@@ -147,6 +154,35 @@ test('сценарии 22–24: демо-компания наполняется
   const pending = (await call(`${C(env, id)}/my-decisions/count`, { as: keys.head })).json.pending;
   assert.ok(pending > 0, 'у руководителя КАМ есть шаги на решение');
 
+  // Сквозной показ: КАМ отправляет годовые условия на 20 млн ₽, руководитель КАМ и финансовый директор согласуют.
+  const kamUser = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [keys.kam])).rows[0]!.id;
+  const netId = (await env.db.query<{ network_id: string }>('select network_id from kam.kam_assignment where client_id=$1 and user_id=$2 limit 1', [id, kamUser])).rows[0]!.network_id;
+  const typeId = (await env.db.query<{ id: string }>("select id from kam.campaign_type where client_id=$1 and name='Годовые условия'", [id])).rows[0]!.id;
+  const etag = async (cid: string, as: string) => (await call(`${C(env, id)}/campaigns/${cid}`, { as })).etag!;
+  const made = await call(`${C(env, id)}/campaigns`, { as: keys.kam, body: { network_id: netId, type_id: typeId, title: 'Показ 2029', period_from: '2029-01-01', period_to: '2029-12-31' } });
+  assert.equal(made.status, 201, made.body);
+  const cid = made.json.id;
+  assert.equal((await call(`${C(env, id)}/campaigns/${cid}/transitions`, { as: keys.kam, ifMatch: await etag(cid, keys.kam), body: { action: 'START_NEGOTIATION' } })).status, 200);
+  const draft = (await call(`${C(env, id)}/campaigns/${cid}/versions/draft`, { as: keys.kam })).json;
+  const brandId = (await env.db.query<{ id: string }>("select id from kam.brand where client_id=$1 and name='Кардиовел'", [id])).rows[0]!.id;
+  const per = 20_000_000 / draft.periods.length;
+  const cells = draft.periods.map((p: { key: string }) => ({ brand_id: brandId, period_key: p.key, investment: per, turnover: per * 10 }));
+  assert.equal((await call(`${C(env, id)}/campaigns/${cid}/versions`, { as: keys.kam, ifMatch: await etag(cid, keys.kam), body: { cells, justification: 'Рост сети' } })).status, 201);
+  const sub = await call(`${C(env, id)}/campaigns/${cid}/approval/submit`, { as: keys.kam, ifMatch: await etag(cid, keys.kam), body: {} });
+  assert.equal(sub.status, 201, sub.body);
+  const steps = (await call(`${C(env, id)}/campaigns/${cid}/approval`, { as: keys.kam })).json.current.steps.filter((x: { status: string }) => x.status !== 'SKIPPED');
+  assert.deepEqual(steps.map((x: { title: string }) => x.title), ['Руководитель КАМ', 'Финансовый директор']);
+  const decide = async (as: string) => call(`${C(env, id)}/campaigns/${cid}/approval/decision`, { as, ifMatch: await etag(cid, as), body: { decision: 'APPROVE' } });
+  assert.equal((await decide(keys.head)).json.stage, 'APPROVAL');
+  const last = await decide(keys.cfo);
+  assert.equal(last.status, 200, last.body);
+  assert.equal(last.json.stage, 'APPROVED', 'финансовый директор принимает заключительное решение');
+
+  // Правило маршрута по группе сетей — настройка администратора: сброс его сохраняет.
+  const group = (await env.db.query<{ id: string }>("select id from kam.network_group where client_id=$1 and name='Федеральные сети'", [id])).rows[0]!.id;
+  const tpl = (await env.db.query<{ id: string }>('select id from kam.route_template where client_id=$1 and is_default', [id])).rows[0]!.id;
+  await env.db.query('insert into kam.route_rule(client_id, id, priority, template_id, network_group_id) values ($1,$2,5,$3,$4)', [id, randomUUID(), tpl, group]);
+
   // Сброс: подтверждение кодом, компания, роли и привязки остаются.
   const bad = await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'show' } });
   assert.equal(bad.json.error.code, 'CONFIRMATION_REQUIRED');
@@ -162,6 +198,7 @@ test('сценарии 22–24: демо-компания наполняется
   assert.equal(roles, 7, 'роли не задвоились');
   const templates = (await env.db.query('select 1 from kam.route_template where client_id=$1', [id])).rowCount;
   assert.equal(templates, 3, 'маршруты не задвоились');
+  assert.equal((await env.db.query('select 1 from kam.route_rule where client_id=$1 and network_group_id=$2', [id, group])).rowCount, 1, 'правило по группе сетей сохранилось');
 
   // Даты: сдвиг к сегодняшнему дню переносит события и сроки, периоды условий не трогает.
   await env.db.query(`update kam.client_setting set settings = jsonb_set(settings, '{demo,filled_on}', '"2026-10-01"') where client_id=$1`, [id]);
@@ -172,11 +209,95 @@ test('сценарии 22–24: демо-компания наполняется
   const afterShift = (await env.db.query<{ at: Date; period_from: string }>('select created_at at, period_from from kam.campaign where client_id=$1 order by number limit 1', [id])).rows[0]!;
   assert.equal(Math.round((afterShift.at.getTime() - before.at.getTime()) / 86400_000), shift.json.days);
   assert.equal(afterShift.period_from, before.period_from);
+  // Контрольная дата не уходит за конец периода: карточку по-прежнему можно редактировать.
+  assert.equal((await env.db.query('select 1 from kam.campaign where client_id=$1 and control_date > period_to', [id])).rowCount, 0);
+  const editable = (await env.db.query<{ id: string }>(
+    "select c.id from kam.campaign_with_owner c join kam.app_user u on u.id = c.owner_id where c.client_id=$1 and u.email=$2 and c.stage in ('PREPARATION','NEGOTIATION') order by c.control_date desc limit 1",
+    [id, keys.kam])).rows[0]!;
+  const rename = await call(`${C(env, id)}/campaigns/${editable.id}`, { as: keys.kam, method: 'PATCH', ifMatch: await etag(editable.id, keys.kam), body: { title: 'Переименована после сдвига' } });
+  assert.equal(rename.status, 200, rename.body);
   assert.equal((await call(`${P}/companies/${id}/demo/shift-dates`, { as: ROOT, body: {} })).json.days, 0, 'повторный сдвиг в тот же день ничего не меняет');
+
+  // Без почт ключевых ролей наполнять нельзя; рублёвый набор — только для компании с валютой RUB.
+  const empty = await call(`${P}/companies`, { as: ROOT, body: { code: 'show-eur', name: 'Показ EUR', ...RU, currency: 'EUR', demo: true, login_mode: 'PLATFORM', admin_email: 'show.admin@truedata.test' } });
+  assert.equal(empty.status, 201, empty.body);
+  assert.equal(empty.json.code, 'SHOW-EUR', 'код хранится заглавными');
+  assert.equal((await call(`${P}/companies/${empty.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys } })).json.error.code, 'DEMO_COUNTRY');
+  await call(`${P}/companies/${empty.json.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'RUB' } });
+  const noKeys = await call(`${P}/companies/${empty.json.id}/demo/fill`, { as: ROOT, body: { key_emails: { kam: keys.kam } } });
+  assert.equal(noKeys.json.error.field, 'key_emails.head');
 
   // Наполнять и сбрасывать можно только демо-компанию.
   const test = await company('TEST');
   assert.equal((await call(`${P}/companies/${test.id}/demo/reset`, { as: ROOT, body: { confirm_code: 'TEST' } })).json.error.code, 'NOT_DEMO');
+});
+
+test('переход с v0.7.0: стандартные маршруты показа обновляются миграцией и повторным наполнением, изменённые — нет', async () => {
+  const fs = await import('node:fs/promises');
+  const r = await call(`${P}/companies`, { as: ROOT, body: { code: 'FRESH_2026', name: 'Показ 1', ...RU, demo: true, admin_email: 'f1@truedata.test', admin_name: 'Ф1' } });
+  const r2 = await call(`${P}/companies`, { as: ROOT, body: { code: 'FRESH-2026', name: 'Показ 2', ...RU, demo: true, admin_email: 'f2@truedata.test', admin_name: 'Ф2' } });
+  const keys = (n: string) => ({ kam: `k${n}@truedata.test`, head: `h${n}@truedata.test`, cfo: `c${n}@truedata.test`, brand: `b${n}@truedata.test`, admin: `f${n}@truedata.test` });
+  // Коды, различающиеся только «_» и «-», наполняются независимо.
+  assert.equal((await call(`${P}/companies/${r.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
+  const second = await call(`${P}/companies/${r2.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys('2') } });
+  assert.equal(second.status, 200, second.body);
+  const id = r.json.id;
+  const steps = async (name: string) => (await env.db.query<{ titles: string[] }>(
+    "select array(select s->>'title' from jsonb_array_elements(steps) s) titles from kam.route_template where client_id=$1 and name=$2", [id, name])).rows[0]!.titles;
+  assert.deepEqual(await steps('Годовые условия'), ['Руководитель КАМ', 'Финансовый директор']);
+  // Состояние v0.7.0: стандартные маршруты с вымышленными национальным руководителем и финансовым контролёром.
+  const roles = Object.fromEntries((await env.db.query<{ name: string; id: string }>('select name, id from kam.business_role where client_id=$1', [id])).rows.map((x) => [x.name, x.id]));
+  const v070 = async () => {
+    await env.db.query(`update kam.route_template set description='Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от 10 млн ₽.', steps=$2 where client_id=$1 and name='Годовые условия'`,
+      [id, JSON.stringify([{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }, { title: 'Национальный руководитель', assignee: { kind: 'MANAGER', level: 2 }, conditions: [], deadline_days: 3 },
+        { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: roles['Финансовый директор'], scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: 10_000_000 }], deadline_days: 5 }])]);
+    await env.db.query(`update kam.route_template set description='Руководитель КАМ → финансовый контролёр при инвестициях от 250 тыс. ₽.', steps=$2 where client_id=$1 and name='Разовая акция'`,
+      [id, JSON.stringify([{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 2 },
+        { title: 'Финансовый контролёр', assignee: { kind: 'ROLE', role_id: roles['Финансовый контролёр'], scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: 250_000 }], deadline_days: 3 }])]);
+  };
+  await v070();
+  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
+  assert.deepEqual(await steps('Годовые условия'), ['Руководитель КАМ', 'Финансовый директор']);
+  assert.deepEqual(await steps('Разовая акция'), ['Руководитель КАМ', 'Финансовый директор']);
+  const promoCfo = (await env.db.query<{ r: string }>("select steps->1->'assignee'->>'role_id' r from kam.route_template where client_id=$1 and name='Разовая акция'", [id])).rows[0]!.r;
+  assert.equal(promoCfo, roles['Финансовый директор']);
+  // Повторное наполнение после сброса тоже переводит неизменённый стандартный маршрут.
+  await v070();
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
+  assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
+  assert.deepEqual(await steps('Годовые условия'), ['Руководитель КАМ', 'Финансовый директор']);
+  // Маршрут, изменённый администратором, ни миграция, ни наполнение не трогают.
+  await v070();
+  await env.db.query("update kam.route_template set description='Наш порядок' where client_id=$1 and name='Годовые условия'", [id]);
+  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
+  await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } });
+  assert.deepEqual(await steps('Годовые условия'), ['Руководитель КАМ', 'Национальный руководитель', 'Финансовый директор']);
+});
+
+test('переход с v0.7.0: сохранённые временные пароли и общие вымышленные сотрудники очищаются', async () => {
+  const fs = await import('node:fs/promises');
+  const sql = await fs.readFile('migrations/015_secrets_and_codes.sql', 'utf8');
+  const cleanup = sql.slice(0, sql.indexOf('-- Код компании уникален'));
+  const root = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [ROOT])).rows[0]!.id;
+  await env.db.query(`insert into kam.platform_idempotency(actor_id, key, method, path, body_hash, result_status, result_body) values ($1,$2,'POST','/x','h',201,$3)`,
+    [root, randomUUID(), JSON.stringify({ id: 'c', admin: { email: 'a@b.c', temporary_password: 'Secret123Secret12' } })]);
+  await env.db.query(`insert into kam.idempotency_request(client_id, actor_id, key, method, path, body_hash, result_status, result_body) values ($1,$2,$3,'POST','/y','h',201,$4)`,
+    [env.demo, root, randomUUID(), JSON.stringify({ id: 'u', temporary_password: 'Other456Other4567' })]);
+  // Вымышленный сотрудник DEMO, подключённый v0.7.0 к другой демо-компании.
+  const show = (await env.db.query<{ id: string }>("select id from kam.client where code='SHOW'")).rows[0]!.id;
+  // На стенде вымышленные сотрудники DEMO — с адресами @demo.truedata.tech и паролем.
+  const olga = await createUser(env.db, 'olga.morozova@demo.truedata.tech', 'Ольга Морозова', PASSWORD);
+  await env.db.query('insert into kam.membership(client_id, user_id) values ($1,$2), ($3,$2)', [env.demo, olga, show]);
+  await env.db.query(cleanup);
+  const bodies = [
+    ...(await env.db.query<{ b: string }>('select result_body::text b from kam.platform_idempotency')).rows,
+    ...(await env.db.query<{ b: string }>('select result_body::text b from kam.idempotency_request')).rows,
+  ].map((x) => x.b).join('\n');
+  assert.ok(!bodies.includes('Secret123Secret12') && !bodies.includes('Other456Other4567'));
+  assert.match(bodies, /"temporary_password_issued": true/);
+  assert.equal((await env.db.query('select 1 from kam.membership where client_id=$1 and user_id=$2 and active', [show, olga])).rowCount, 0);
+  assert.equal((await env.db.query("select 1 from kam.membership m join kam.client c on c.id = m.client_id where c.code='DEMO' and m.user_id=$1 and m.active", [olga])).rowCount, 1, 'в DEMO вход сохраняется');
 });
 
 test('сценарий 25: почту сотрудника другой компании подключает только администратор TrueData', async () => {
@@ -205,6 +326,9 @@ test('сценарий 27: казахстанская компания — БИ�
   assert.equal(r.status, 201, r.body);
   assert.equal(r.json.currency, 'KZT');
   assert.match(r.json.admin.temporary_password, /^[A-Za-z0-9]{16}$/, 'при «платформа и пароль» временный пароль выдаётся по запросу');
+  // Пароль показывается один раз: в сохранённом ответе команды его нет.
+  const stored = (await env.db.query<{ body: string }>("select result_body::text body from kam.platform_idempotency where path = '/api/kam/v1/platform/companies'")).rows;
+  assert.ok(stored.every((x) => !x.body.includes(r.json.admin.temporary_password)));
   const id = r.json.id;
   await env.db.query('update kam.app_user set must_change_password=false where email=$1', ['kz.admin@omni.test']);
   const token = (await env.app.inject({ method: 'POST', url: '/api/kam/v1/auth/login', headers: { host: 'kam.omni.test' }, payload: { email: 'kz.admin@omni.test', password: r.json.admin.temporary_password } })).json().token;
@@ -227,6 +351,27 @@ test('сценарий 27: казахстанская компания — БИ�
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(xlsx.rawPayload as unknown as ArrayBuffer);
   assert.equal(String(wb.worksheets[0]!.getRow(1).getCell(5).value), 'План инвестиций, ₸');
+  // Рублёвый файл компания в тенге не принимает: суммы не пересчитываются.
+  const rub = await env.app.inject({ method: 'GET', url: `${C(env)}/prior-periods/template.xlsx?year=2026`, headers: { authorization: `Bearer ${await env.login('admin')}` } });
+  const upload = async (buf: Buffer) => {
+    const boundary = '----kam' + Math.random().toString(16).slice(2);
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="year"\r\n\r\n2026\r\n--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="p.xlsx"\r\nContent-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n`),
+      buf, Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    return env.app.inject({ method: 'POST', url: `${C(env, id)}/prior-periods/import`, payload,
+      headers: { host: 'kam.omni.test', authorization: `Bearer ${token}`, 'content-type': `multipart/form-data; boundary=${boundary}`, 'idempotency-key': randomUUID() } });
+  };
+  const rejected = await upload(rub.rawPayload);
+  assert.match(rejected.body, /другой валюте/, rejected.body);
+  assert.equal((await env.db.query('select 1 from kam.prior_period where client_id=$1', [id])).rowCount, 0);
+});
+
+test('код компании как в платформе: DEMO_KZ, вход из платформы без учёта регистра', async () => {
+  const r = await call(`${P}/companies`, { as: ROOT, body: { code: 'demo_kz', name: 'Демо Казахстан', country: 'KZ', seller_entity: 'ТОО «OMNI Digital»', brand: 'TRUEDATA', demo: true, admin_email: 'kzshow@truedata.test', admin_name: 'Показ КЗ' } });
+  assert.equal(r.status, 201, r.body);
+  assert.equal(r.json.code, 'DEMO_KZ');
+  assert.equal((await sso('DEMO_KZ', 'kzshow@truedata.test', 'p-kzshow')).statusCode, 303);
+  assert.equal((await call(`${P}/companies`, { as: ROOT, body: { code: 'Demo_Kz', name: 'Дубль', ...RU, admin_email: 'x@x.test', admin_name: 'X' } })).json.error.code, 'CLIENT_EXISTS');
 });
 
 test('сценарий 28: компания открывается только по адресу своего бренда', async () => {
@@ -252,10 +397,25 @@ test('сценарий 28: компания открывается только 
 
 test('сценарий 29: валюта меняется, пока нет кампаний', async () => {
   const kz = await company('KZTEST');
+  // Кластер международной компании в СНГ считает в долларах или евро.
+  const toUsd = await call(`${P}/companies/${kz.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'USD' } });
+  assert.equal(toUsd.status, 200, toUsd.body);
+  assert.equal(toUsd.json.currency, 'USD');
+  const ExcelJS = (await import('exceljs')).default;
+  const { versionTemplate } = await import('../src/excel.js');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await versionTemplate({ title: 'Т', periods: [{ key: '2027-Q1', label: 'I кв. 2027', from: '2027-01-01', to: '2027-03-31' }], brands: [], cells: [], currency: 'USD' }) as unknown as ArrayBuffer);
+  assert.match(JSON.stringify(wb.getWorksheet('Разбивка')!.getRow(2).values), /инвестиции, \$/);
   const toEur = await call(`${P}/companies/${kz.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'EUR' } });
   assert.equal(toEur.status, 200, toEur.body);
   assert.equal(toEur.json.currency, 'EUR');
-  const country = await call(`${P}/companies/${kz.id}`, { as: ROOT, method: 'PATCH', body: { country: 'RU' } });
+  // Факт прошлого периода — тоже суммы: после него валюта не меняется.
+  const net = (await env.db.query<{ id: string }>('select id from kam.network where client_id=$1 limit 1', [kz.id])).rows[0]!.id;
+  const brand = randomUUID();
+  await env.db.query("insert into kam.brand(client_id, id, name) values ($1,$2,'Бренд КЗ')", [kz.id, brand]);
+  await env.db.query('insert into kam.prior_period(client_id, network_id, brand_id, year, quarter, fact_investment) values ($1,$2,$3,2026,1,1000)', [kz.id, net, brand]);
+  assert.equal((await call(`${P}/companies/${kz.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'KZT' } })).json.error.code, 'CURRENCY_LOCKED');
+  const country = await call(`${P}/companies/${kz.id}`, { as: ROOT, method: 'PATCH', body: { country: 'RU', currency: 'EUR' } });
   assert.equal(country.json.error.code, 'COUNTRY_LOCKED', 'у сетей уже есть юрлица по БИН');
   const demo = await company('DEMO');
   const locked = await call(`${P}/companies/${demo.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'EUR' } });

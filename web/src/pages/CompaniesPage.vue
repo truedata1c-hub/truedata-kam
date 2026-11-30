@@ -31,7 +31,7 @@
           <div class="formGrid">
             <div><label class="fieldLabel" for="co-code">Код<span class="req">*</span></label>
               <q-input for="co-code" v-model="creating.code" outlined dense maxlength="32" aria-label="Код" hide-bottom-space autofocus :error="err.field === 'code'" />
-              <div class="fieldHint">Как код компании в платформе TrueData. После создания не меняется.</div></div>
+              <div class="fieldHint">Как код компании в платформе TrueData, например DEMO_KZ. Хранится заглавными буквами, после создания не меняется.</div></div>
             <div><label class="fieldLabel" for="co-name">Название<span class="req">*</span></label>
               <q-input for="co-name" v-model="creating.name" outlined dense maxlength="250" aria-label="Название" hide-bottom-space :error="err.field === 'name'" /></div>
             <CompanyFields :form="creating" :sellers="sellers" :err="err" />
@@ -66,7 +66,7 @@
             <div class="formGrid">
               <div class="full"><label class="fieldLabel" for="cc-name">Название<span class="req">*</span></label>
                 <q-input for="cc-name" v-model="form.name" outlined dense maxlength="250" aria-label="Название" hide-bottom-space :error="err.field === 'name'" /></div>
-              <CompanyFields :form="form" :sellers="sellers" :err="err" :locked-currency="card.campaigns > 0" />
+              <CompanyFields :form="form" :sellers="sellers" :err="err" :locked-currency="card.campaigns > 0 || card.has_prior" />
               <div class="full"><label class="choice" :class="{ on: form.disabled }"><input v-model="form.disabled" type="checkbox" />
                 <span><b>Компания отключена</b><small>Сессии сотрудников перестают действовать, вход из платформы отклоняется. Данные сохраняются.</small></span></label></div>
             </div>
@@ -98,14 +98,14 @@
             <div v-if="card.demo_data" class="banner" style="margin-bottom: 12px">Демо-данные наполнены {{ fmtDate(card.demo_data.filled_on) }}{{ card.demo_data.shifted_days ? `, даты сдвинуты на ${card.demo_data.shifted_days} дн.` : '' }}.</div>
             <template v-if="!card.campaigns">
               <div class="sectionLabel">Наполнить демо-данными</div>
-              <div class="note" style="margin-bottom: 8px">Вымышленные сети, бренды, факт прошлого года и около 80 кампаний на всех этапах. Укажите почты учётных записей платформы для ключевых ролей — под ними пройдёт показ. Остальные вымышленные сотрудники входа не имеют.</div>
-              <div v-if="card.country !== 'RU'" class="banner error" style="margin-bottom: 8px">Демо-набор российский: сети с ИНН и суммы в рублях. Для Казахстана набор пока не подготовлен.</div>
+              <div class="note" style="margin-bottom: 8px">Вымышленные сети, бренды, факт прошлого года и около 80 кампаний на всех этапах. Укажите почты учётных записей платформы для всех пяти ключевых ролей — под ними пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.</div>
+              <div v-if="card.country !== 'RU' || card.currency !== 'RUB'" class="banner error" style="margin-bottom: 8px">Демо-набор российский: сети с ИНН и суммы в рублях. Он доступен компании со страной «Россия» и валютой RUB.</div>
               <div class="formGrid">
-                <div v-for="k in KEY_ROLES" :key="k.key"><label class="fieldLabel" :for="`kr-${k.key}`">{{ k.label }}</label>
+                <div v-for="k in KEY_ROLES" :key="k.key"><label class="fieldLabel" :for="`kr-${k.key}`">{{ k.label }}<span class="req">*</span></label>
                   <q-input :for="`kr-${k.key}`" v-model="keyEmails[k.key]" type="email" outlined dense :aria-label="k.label" hide-bottom-space placeholder="почта в платформе" :error="err.field === `key_emails.${k.key}`" /></div>
               </div>
               <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
-              <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || card.country !== 'RU'" @click="fill">Наполнить демо-данными</button></div>
+              <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || card.country !== 'RU' || card.currency !== 'RUB' || KEY_ROLES.some((k) => !keyEmails[k.key]?.trim())" @click="fill">Наполнить демо-данными</button></div>
             </template>
             <template v-else>
               <div class="sectionLabel">Сдвинуть даты к сегодняшнему дню</div>
@@ -157,12 +157,12 @@ import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
 
 type Country = 'RU' | 'KZ';
-type Currency = 'RUB' | 'KZT' | 'EUR';
+type Currency = 'RUB' | 'KZT' | 'EUR' | 'USD';
 type BrandCode = 'TRUEDATA' | 'OMNI';
 type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 interface CompanyRow {
   id: string; code: string; name: string; country: Country; currency: Currency; seller_entity: string | null; brand: BrandCode;
-  demo: boolean; login_mode: LoginMode; disabled: boolean; members: number; campaigns: number; me_member: boolean;
+  demo: boolean; login_mode: LoginMode; disabled: boolean; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
   demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
 }
 interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; name: string; disabled?: boolean }
@@ -199,8 +199,8 @@ const CompanyFields = defineComponent({
         field('Страна', sel('country', [{ value: 'RU', label: 'Россия — ИНН' }, { value: 'KZ', label: 'Казахстан — БИН' }], 'Страна',
           (v) => { if (!props.lockedCurrency) f.currency = DEFAULT_CURRENCY[v as Country]; }), 'Задаёт код юрлиц сетей и валюту по умолчанию.', true),
         field('Валюта', props.lockedCurrency
-          ? h('div', { class: 'note', style: 'padding-top: 6px' }, `${f.currency} — не меняется: в компании есть кампании`)
-          : sel('currency', [{ value: 'RUB', label: 'RUB, ₽' }, { value: 'KZT', label: 'KZT, ₸' }, { value: 'EUR', label: 'EUR, €' }], 'Валюта'), undefined, true),
+          ? h('div', { class: 'note', style: 'padding-top: 6px' }, `${f.currency} — не меняется: в компании уже есть суммы`)
+          : sel('currency', [{ value: 'RUB', label: 'RUB, ₽' }, { value: 'KZT', label: 'KZT, ₸' }, { value: 'EUR', label: 'EUR, €' }, { value: 'USD', label: 'USD, $' }], 'Валюта'), undefined, true),
         field('Бренд публикации', sel('brand', [{ value: 'TRUEDATA', label: BRAND_LABEL.TRUEDATA }, { value: 'OMNI', label: BRAND_LABEL.OMNI }], 'Бренд публикации'),
           'Компания открывается только по адресу своего бренда.', true),
         field('Юрлицо-продавец', h('div', [
