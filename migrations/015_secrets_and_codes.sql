@@ -17,11 +17,14 @@ update kam.membership m set active = false
    and exists (select 1 from kam.membership d join kam.client dc on dc.id = d.client_id where d.user_id = u.id and dc.code = 'DEMO');
 
 -- Код компании уникален без учёта регистра — и для раздела «Компании», и для аварийной команды create-client.
+-- Если коды различаются только регистром, выпуск останавливается с их списком: их нужно развести вручную.
 do $$
+declare dup text;
 begin
-  if not exists (select upper(code) from kam.client group by upper(code) having count(*) > 1) then
-    create unique index client_code_upper_key on kam.client (upper(code));
-  else
-    raise notice 'client codes differ only by case; unique index client_code_upper_key not created';
+  select string_agg(codes, '; ') into dup from (
+    select string_agg(code, ', ' order by code) codes from kam.client group by upper(code) having count(*) > 1) d;
+  if dup is not null then
+    raise exception 'Коды компаний различаются только регистром: %. Переименуйте их и повторите выпуск.', dup;
   end if;
+  create unique index client_code_upper_key on kam.client (upper(code));
 end $$;

@@ -158,7 +158,8 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       const email = keyEmail || `${u.email}@${domain}`;
       let id = (await tx.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0]?.id;
       // Вымышленный сотрудник принадлежит одной демо-компании: чужую учётную запись (возможно, с паролем) не подключаем.
-      if (id && !keyEmail && (await tx.query('select 1 from kam.membership where user_id=$1 and client_id<>$2', [id, clientId])).rowCount) {
+      // Учитываются только действующие членства: отключённые (например, миграцией 015) прав не дают.
+      if (id && !keyEmail && (await tx.query('select 1 from kam.membership where user_id=$1 and client_id<>$2 and active', [id, clientId])).rowCount) {
         throw new Error(`DEMO_USER_SHARED:${email}`);
       }
       if (!id) {
@@ -474,6 +475,13 @@ async function seedVersions(tx: Tx, o: {
 
 // Маршруты и согласования демо-набора ------------------------------------------
 
+/** Каноническая запись JSON (ключи по алфавиту) для сравнения настроек маршрута. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+
 async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string; show?: boolean }) {
   const day = (offset: number) => new Date(Date.parse(o.today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
   const templates = [
@@ -493,7 +501,8 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
   ];
   // Стандартные маршруты в том виде, как их создавал генератор: только такие маршруты наполнение показа переводит
   // на путь без вымышленных согласующих; изменённые администратором остаются как есть.
-  const standard = new Map(templates.map((t) => [t.name, { description: t.description, titles: t.steps.map((x) => x.title).join('|') }]));
+  // Сравнивается полный набор настроек: описание, шаги с исполнителями, условиями и сроками, допуски.
+  const standard = new Map(templates.map((t) => [t.name, { description: t.description, steps: canonical(t.steps), tolInv: t.tolInv, tolTurn: t.tolTurn }]));
   // Показ из платформы (§13.5): путь «КАМ → руководитель КАМ → финансовый директор» проходят три учётные записи платформы,
   // поэтому шагов вымышленных национального руководителя и финансового контролёра в маршрутах нет.
   if (o.show) {
@@ -505,13 +514,14 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
   // Маршруты — настройки компании: повторное наполнение после сброса их не дублирует.
   const ids: Record<string, string> = {};
   for (const t of templates) {
-    const found = (await tx.query<{ id: string; description: string | null; steps: { title: string }[] }>(
-      t.def ? 'select id, description, steps from kam.route_template where client_id=$1 and is_default and not archived'
-        : 'select id, description, steps from kam.route_template where client_id=$1 and name=$2 and not archived', t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
+    const found = (await tx.query<{ id: string; description: string | null; steps: unknown; tol_inv: string; tol_turn: string }>(
+      `select id, description, steps, tolerance_investment_pct tol_inv, tolerance_turnover_pct tol_turn from kam.route_template
+        where client_id=$1 and ${t.def ? 'is_default' : 'name=$2'} and not archived`, t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
     ids[t.key] = found?.id ?? randomUUID();
     if (found) {
       const std = standard.get(t.name);
-      const untouched = std && found.description === std.description && found.steps.map((x) => x.title).join('|') === std.titles;
+      const untouched = std && found.description === std.description && canonical(found.steps) === std.steps
+        && Number(found.tol_inv) === std.tolInv && Number(found.tol_turn) === std.tolTurn;
       if (o.show && !t.def && untouched && found.description !== t.description) {
         await tx.query('update kam.route_template set description=$3, steps=$4, revision=revision+1, updated_at=now() where client_id=$1 and id=$2', [o.clientId, found.id, t.description, JSON.stringify(t.steps)]);
       }

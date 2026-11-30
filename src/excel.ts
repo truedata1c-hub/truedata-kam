@@ -96,7 +96,20 @@ function foreignCurrencies(s: string, currency: Currency): Currency[] {
 function cellCurrencyText(c: ExcelJS.Cell): string {
   // Знак «$» в формате Excel служит и служебным символом ([$-419]): учитываются только знаки и коды валют.
   const fmt = (c.numFmt ?? '').replace(/\[\$-[0-9A-F]+\]/gi, '').replace(/\[\$([^\]-]*)-?[^\]]*\]/g, '$1');
-  return `${text(c.value)} ${fmt}`;
+  return `${valueText(c.value)} ${fmt}`;
+}
+
+/** Текст значения ячейки: для формулы — её сохранённый результат, для форматированного текста — его части. */
+function valueText(v: ExcelJS.CellValue): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v !== 'object' || v instanceof Date) return String(v);
+  if ('formula' in v || 'sharedFormula' in v || 'result' in v) {
+    const r = (v as ExcelJS.CellFormulaValue).result;
+    return r === undefined || r === null || typeof r === 'object' ? '' : String(r);
+  }
+  if ('richText' in v) return (v as ExcelJS.CellRichTextValue).richText.map((x) => x.text).join('');
+  if ('text' in v) return String((v as { text: unknown }).text);
+  return '';
 }
 
 /**

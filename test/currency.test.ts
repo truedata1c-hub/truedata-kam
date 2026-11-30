@@ -55,3 +55,17 @@ test('код валюты в заголовке и знак в формате я
   assert.deepEqual(own.issues, []);
   assert.equal(own.cells.find((c) => c.period_key === '2027-Q1')!.investment, 1250);
 });
+
+test('формула: текстовый результат с другой валютой отклоняется, числовая формула принимается', async () => {
+  const euro = { formula: 'CONCATENATE("1 250"," €")', result: '1 250 €' } as ExcelJS.CellFormulaValue;
+  const v = await parseVersion(await versionFile('USD', (ws) => { ws.getRow(3).getCell(3).value = euro; }), periods, brands, 'USD');
+  assert.equal(v.cells.length, 0);
+  assert.match(v.issues[0]!.message, /EUR; ячейки C3/);
+  const p = await parsePrior(await priorFile('USD', (ws) => { ws.getRow(2).getCell(6).value = euro; }), 'USD');
+  assert.equal(p.rows.length, 0);
+  assert.match(p.issues[0]!.message, /EUR; ячейки F2/);
+  const sum = { formula: '1000+250', result: 1250 } as ExcelJS.CellFormulaValue;
+  const ok = await parseVersion(await versionFile('USD', (ws) => { ws.getRow(3).getCell(3).value = sum; }), periods, brands, 'USD');
+  assert.deepEqual(ok.issues, []);
+  assert.equal(ok.cells.find((c) => c.period_key === '2027-Q1')!.investment, 1250);
+});

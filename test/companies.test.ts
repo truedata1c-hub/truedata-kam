@@ -266,13 +266,82 @@ test('переход с v0.7.0: стандартные маршруты пока
   await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
   assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
   assert.deepEqual(await steps('Годовые условия'), ['Руководитель КАМ', 'Финансовый директор']);
-  // Маршрут, изменённый администратором, ни миграция, ни наполнение не трогают.
+  // Маршрут, где администратор изменил только порог и срок (название и описание прежние), — пользовательский.
+  await v070();
+  await env.db.query(`update kam.route_template set steps = jsonb_set(jsonb_set(steps, '{1,conditions,0,amount}', '750000'), '{1,deadline_days}', '7')
+    where client_id=$1 and name='Разовая акция'`, [id]);
+  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
+  const promo = async () => (await env.db.query<{ s: { title: string; deadline_days: number; conditions: { amount: number }[] }[] }>(
+    "select steps s from kam.route_template where client_id=$1 and name='Разовая акция'", [id])).rows[0]!.s[1]!;
+  const kept = { title: 'Финансовый контролёр', deadline_days: 7, amount: 750000 };
+  const now = async () => { const p = await promo(); return { title: p.title, deadline_days: p.deadline_days, amount: Number(p.conditions[0]!.amount) }; };
+  assert.deepEqual(await now(), kept, 'миграция сохранила порог, срок и исполнителя');
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
+  assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
+  assert.deepEqual(await now(), kept, 'повторное наполнение тоже');
+  // Изменённое описание — тоже пользовательский маршрут.
   await v070();
   await env.db.query("update kam.route_template set description='Наш порядок' where client_id=$1 and name='Годовые условия'", [id]);
   await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
   await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
   await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } });
   assert.deepEqual(await steps('Годовые условия'), ['Руководитель КАМ', 'Национальный руководитель', 'Финансовый директор']);
+
+  // Отключённое членство в другой компании (как после миграции 015) не мешает повторному наполнению,
+  // действующее — по-прежнему не позволяет подключить вымышленного сотрудника.
+  const fict = (await env.db.query<{ id: string }>("select u.id from kam.app_user u join kam.membership m on m.user_id = u.id where m.client_id=$1 and u.email like 'olga.morozova@%'", [id])).rows[0]!.id;
+  const other = r2.json.id;
+  await env.db.query('insert into kam.membership(client_id, user_id, active) values ($1,$2,false)', [other, fict]);
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
+  const refill = await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } });
+  assert.equal(refill.status, 200, refill.body);
+  assert.ok((await env.db.query('select 1 from kam.campaign where client_id=$1', [id])).rowCount! > 50);
+  await env.db.query('update kam.membership set active=true where client_id=$1 and user_id=$2', [other, fict]);
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
+  assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).json.error.code, 'ACCOUNT_IN_USE');
+});
+
+test('переход с v0.7.0: раунд, отправленный до обновления, завершается через замещение национального руководителя', async () => {
+  const fs = await import('node:fs/promises');
+  const id = (await company('FRESH-2026')).id;
+  const k = { kam: 'k2@truedata.test', head: 'h2@truedata.test', cfo: 'c2@truedata.test', admin: 'f2@truedata.test' };
+  for (const e of Object.values(k)) {
+    const res = await sso('FRESH-2026', e, 'p-' + e);
+    assert.equal(res.statusCode, 303, res.body);
+    env.tokens[e] = sessionOf(res)!;
+  }
+  // Маршрут годовых условий в состоянии v0.7.0.
+  const cfo = (await env.db.query<{ id: string }>("select id from kam.business_role where client_id=$1 and name='Финансовый директор'", [id])).rows[0]!.id;
+  await env.db.query(`update kam.route_template set description='Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от 10 млн ₽.', steps=$2 where client_id=$1 and name='Годовые условия'`,
+    [id, JSON.stringify([{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }, { title: 'Национальный руководитель', assignee: { kind: 'MANAGER', level: 2 }, conditions: [], deadline_days: 3 },
+      { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: 10_000_000 }], deadline_days: 5 }])]);
+  const kamUser = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [k.kam])).rows[0]!.id;
+  const netId = (await env.db.query<{ network_id: string }>('select network_id from kam.kam_assignment where client_id=$1 and user_id=$2 limit 1', [id, kamUser])).rows[0]!.network_id;
+  const typeId = (await env.db.query<{ id: string }>("select id from kam.campaign_type where client_id=$1 and name='Годовые условия'", [id])).rows[0]!.id;
+  const etag = async (cid: string, as: string) => (await call(`${C(env, id)}/campaigns/${cid}`, { as })).etag!;
+  const cid = (await call(`${C(env, id)}/campaigns`, { as: k.kam, body: { network_id: netId, type_id: typeId, title: 'До обновления', period_from: '2030-01-01', period_to: '2030-12-31' } })).json.id;
+  await call(`${C(env, id)}/campaigns/${cid}/transitions`, { as: k.kam, ifMatch: await etag(cid, k.kam), body: { action: 'START_NEGOTIATION' } });
+  const draft = (await call(`${C(env, id)}/campaigns/${cid}/versions/draft`, { as: k.kam })).json;
+  const brandId = (await env.db.query<{ id: string }>("select id from kam.brand where client_id=$1 and name='Кардиовел'", [id])).rows[0]!.id;
+  const per = 20_000_000 / draft.periods.length;
+  await call(`${C(env, id)}/campaigns/${cid}/versions`, { as: k.kam, ifMatch: await etag(cid, k.kam),
+    body: { cells: draft.periods.map((p: { key: string }) => ({ brand_id: brandId, period_key: p.key, investment: per, turnover: per * 10 })), justification: 'Рост' } });
+  assert.equal((await call(`${C(env, id)}/campaigns/${cid}/approval/submit`, { as: k.kam, ifMatch: await etag(cid, k.kam), body: {} })).status, 201);
+  const decide = async (as: string) => call(`${C(env, id)}/campaigns/${cid}/approval/decision`, { as, ifMatch: await etag(cid, as), body: { decision: 'APPROVE', comment: 'Ок' } });
+  assert.equal((await decide(k.head)).json.stage, 'APPROVAL');
+  // Обновление: новый маршрут без национального руководителя, а начатый раунд ждёт его.
+  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
+  assert.equal((await decide(k.cfo)).status, 403);
+  // Порядок из docs/OPERATIONS.md: администратор назначает руководителя КАМ заместителем национального руководителя.
+  const national = (await env.db.query<{ manager_id: string }>(
+    "select m.manager_id from kam.user_manager m join kam.app_user u on u.id = m.user_id where m.client_id=$1 and u.email=$2", [id, k.head])).rows[0]!.manager_id;
+  const today = (await env.db.query<{ d: string }>('select current_date::text d')).rows[0]!.d;
+  const sub = await call(`${C(env, id)}/substitutions`, { as: k.admin, body: { user_id: national, deputy_id: (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [k.head])).rows[0]!.id, from: today, to: today, comment: 'Завершение раунда после обновления' } });
+  assert.equal(sub.status, 201, sub.body);
+  const asDeputy = await decide(k.head);
+  assert.equal(asDeputy.status, 200, asDeputy.body);
+  const last = await decide(k.cfo);
+  assert.equal(last.json.stage, 'APPROVED', last.body);
 });
 
 test('переход с v0.7.0: сохранённые временные пароли и общие вымышленные сотрудники очищаются', async () => {
