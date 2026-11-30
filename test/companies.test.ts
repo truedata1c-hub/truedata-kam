@@ -279,6 +279,17 @@ test('переход с v0.7.0: стандартные маршруты пока
   await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
   assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
   assert.deepEqual(await now(), kept, 'повторное наполнение тоже');
+  // Единственное изменение — «Разовая акция» стала маршрутом по умолчанию: это тоже пользовательский маршрут.
+  await v070();
+  await env.db.query('update kam.route_template set is_default = false where client_id=$1 and is_default', [id]);
+  await env.db.query("update kam.route_template set is_default = true where client_id=$1 and name='Разовая акция'", [id]);
+  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
+  assert.equal((await now()).title, 'Финансовый контролёр');
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'FRESH_2026' } });
+  assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
+  assert.deepEqual(await steps('Разовая акция'), ['Руководитель КАМ', 'Финансовый контролёр'], 'после наполнения согласующий тот же');
+  await env.db.query('update kam.route_template set is_default = false where client_id=$1', [id]);
+  await env.db.query("update kam.route_template set is_default = true where client_id=$1 and name = 'По умолчанию'", [id]);
   // Изменённое описание — тоже пользовательский маршрут.
   await v070();
   await env.db.query("update kam.route_template set description='Наш порядок' where client_id=$1 and name='Годовые условия'", [id]);
@@ -301,7 +312,7 @@ test('переход с v0.7.0: стандартные маршруты пока
   assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).json.error.code, 'ACCOUNT_IN_USE');
 });
 
-test('переход с v0.7.0: раунд, отправленный до обновления, завершается через замещение национального руководителя', async () => {
+test('переход с v0.7.0: раунд, ждущий национального руководителя из DEMO, завершают по замещению до обновления', async () => {
   const fs = await import('node:fs/promises');
   const id = (await company('FRESH-2026')).id;
   const k = { kam: 'k2@truedata.test', head: 'h2@truedata.test', cfo: 'c2@truedata.test', admin: 'f2@truedata.test' };
@@ -315,6 +326,12 @@ test('переход с v0.7.0: раунд, отправленный до обн
   await env.db.query(`update kam.route_template set description='Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от 10 млн ₽.', steps=$2 where client_id=$1 and name='Годовые условия'`,
     [id, JSON.stringify([{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }, { title: 'Национальный руководитель', assignee: { kind: 'MANAGER', level: 2 }, conditions: [], deadline_days: 3 },
       { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: 10_000_000 }], deadline_days: 5 }])]);
+  // Как в v0.7.0: национальный руководитель демо-компании показа — вымышленный сотрудник DEMO.
+  const national = await createUser(env.db, 'dmitry.national@demo.truedata.tech', 'Дмитрий Национальный', PASSWORD);
+  await env.db.query('insert into kam.membership(client_id, user_id) values ($1,$2), ($3,$2)', [env.demo, national, id]);
+  await env.db.query("insert into kam.user_business_role(client_id, user_id, role_id) select $1, $2, id from kam.business_role where client_id=$1 and name='Национальный руководитель'", [id, national]);
+  const headId = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [k.head])).rows[0]!.id;
+  await env.db.query('update kam.user_manager set manager_id=$3 where client_id=$1 and user_id=$2', [id, headId, national]);
   const kamUser = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [k.kam])).rows[0]!.id;
   const netId = (await env.db.query<{ network_id: string }>('select network_id from kam.kam_assignment where client_id=$1 and user_id=$2 limit 1', [id, kamUser])).rows[0]!.network_id;
   const typeId = (await env.db.query<{ id: string }>("select id from kam.campaign_type where client_id=$1 and name='Годовые условия'", [id])).rows[0]!.id;
@@ -329,19 +346,30 @@ test('переход с v0.7.0: раунд, отправленный до обн
   assert.equal((await call(`${C(env, id)}/campaigns/${cid}/approval/submit`, { as: k.kam, ifMatch: await etag(cid, k.kam), body: {} })).status, 201);
   const decide = async (as: string) => call(`${C(env, id)}/campaigns/${cid}/approval/decision`, { as, ifMatch: await etag(cid, as), body: { decision: 'APPROVE', comment: 'Ок' } });
   assert.equal((await decide(k.head)).json.stage, 'APPROVAL');
-  // Обновление: новый маршрут без национального руководителя, а начатый раунд ждёт его.
-  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
-  assert.equal((await decide(k.cfo)).status, 403);
-  // Порядок из docs/OPERATIONS.md: администратор назначает руководителя КАМ заместителем национального руководителя.
-  const national = (await env.db.query<{ manager_id: string }>(
-    "select m.manager_id from kam.user_manager m join kam.app_user u on u.id = m.user_id where m.client_id=$1 and u.email=$2", [id, k.head])).rows[0]!.manager_id;
+  assert.equal((await decide(k.cfo)).status, 403, 'финансовый директор ждёт национального руководителя');
+  // Перед выпуском: запрос из docs/OPERATIONS.md находит раунд.
+  const ops = await fs.readFile('docs/OPERATIONS.md', 'utf8');
+  const query = /```sql\n\s*(select c\.code, k\.number[\s\S]*?)```/.exec(ops)![1]!;
+  const found = (await env.db.query<{ code: string; step: string }>(query)).rows;
+  assert.deepEqual(found.map((x) => [x.code, x.step]), [['FRESH-2026', 'Национальный руководитель']]);
+  // Порядок из инструкции: заместитель национального руководителя — руководитель КАМ, затем финансовый директор.
   const today = (await env.db.query<{ d: string }>('select current_date::text d')).rows[0]!.d;
-  const sub = await call(`${C(env, id)}/substitutions`, { as: k.admin, body: { user_id: national, deputy_id: (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [k.head])).rows[0]!.id, from: today, to: today, comment: 'Завершение раунда после обновления' } });
+  const sub = await call(`${C(env, id)}/substitutions`, { as: k.admin, body: { user_id: national, deputy_id: headId, from: today, to: today, comment: 'Завершение раунда перед обновлением' } });
   assert.equal(sub.status, 201, sub.body);
-  const asDeputy = await decide(k.head);
-  assert.equal(asDeputy.status, 200, asDeputy.body);
-  const last = await decide(k.cfo);
-  assert.equal(last.json.stage, 'APPROVED', last.body);
+  assert.equal((await decide(k.head)).status, 200);
+  assert.equal((await decide(k.cfo)).json.stage, 'APPROVED');
+  // Обновление: миграции 014 и 015 не меняют завершённый раунд и его историю.
+  await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
+  const sql = await fs.readFile('migrations/015_secrets_and_codes.sql', 'utf8');
+  await env.db.query(sql.slice(0, sql.indexOf('-- Код компании уникален')));
+  assert.equal((await env.db.query('select 1 from kam.membership where client_id=$1 and user_id=$2 and active', [id, national])).rowCount, 0, 'сотрудник DEMO отключён в демо-компании показа');
+  const history = (await env.db.query<{ title: string; status: string; decided_by: string; decided_for: string | null }>(
+    'select title, status, decided_by, decided_for from kam.approval_step where client_id=$1 and campaign_id=$2 order by position', [id, cid])).rows;
+  assert.deepEqual(history.map((x) => [x.title, x.status]), [['Руководитель КАМ', 'APPROVED'], ['Национальный руководитель', 'APPROVED'], ['Финансовый директор', 'APPROVED']]);
+  assert.equal(history[1]!.decided_by, headId);
+  assert.equal(history[1]!.decided_for, national, 'в истории видно решение по замещению');
+  assert.equal((await call(`${C(env, id)}/campaigns/${cid}`, { as: k.kam })).json.stage, 'APPROVED');
+  assert.deepEqual((await env.db.query(query)).rows, [], 'незавершённых раундов не осталось');
 });
 
 test('переход с v0.7.0: сохранённые временные пароли и общие вымышленные сотрудники очищаются', async () => {

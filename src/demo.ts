@@ -514,13 +514,14 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
   // Маршруты — настройки компании: повторное наполнение после сброса их не дублирует.
   const ids: Record<string, string> = {};
   for (const t of templates) {
-    const found = (await tx.query<{ id: string; description: string | null; steps: unknown; tol_inv: string; tol_turn: string }>(
-      `select id, description, steps, tolerance_investment_pct tol_inv, tolerance_turnover_pct tol_turn from kam.route_template
+    const found = (await tx.query<{ id: string; description: string | null; steps: unknown; tol_inv: string; tol_turn: string; is_default: boolean }>(
+      `select id, description, steps, tolerance_investment_pct tol_inv, tolerance_turnover_pct tol_turn, is_default from kam.route_template
         where client_id=$1 and ${t.def ? 'is_default' : 'name=$2'} and not archived`, t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
     ids[t.key] = found?.id ?? randomUUID();
     if (found) {
       const std = standard.get(t.name);
-      const untouched = std && found.description === std.description && canonical(found.steps) === std.steps
+      // Признак «по умолчанию» — тоже настройка: маршрут, ставший маршрутом по умолчанию, пользовательский.
+      const untouched = std && found.is_default === t.def && found.description === std.description && canonical(found.steps) === std.steps
         && Number(found.tol_inv) === std.tolInv && Number(found.tol_turn) === std.tolTurn;
       if (o.show && !t.def && untouched && found.description !== t.description) {
         await tx.query('update kam.route_template set description=$3, steps=$4, revision=revision+1, updated_at=now() where client_id=$1 and id=$2', [o.clientId, found.id, t.description, JSON.stringify(t.steps)]);
