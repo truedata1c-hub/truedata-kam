@@ -24,21 +24,22 @@
   <div v-else class="appShell" :class="{ collapsed }">
     <aside class="sidebar">
       <div class="sidebarTop">
-        <img v-if="!collapsed" class="logoImg" src="/truedata-logo.png" alt="TrueData" />
-        <img v-else class="logoMark" src="/favicon.png" alt="TrueData" />
+        <img v-if="!collapsed" class="logoImg" :src="state.brand.logo" :alt="state.brand.company" />
+        <img v-else class="logoMark" :src="state.brand.mark" :alt="state.brand.company" />
         <button class="iconBtn collapseBtn" :aria-label="collapsed ? 'Развернуть меню' : 'Свернуть меню'" @click="toggleCollapsed">
           <Icon :id="collapsed ? 'chevron-right' : 'chevron-left'" :size="18" />
         </button>
       </div>
       <div class="productBlock">
-        <div class="productName">PharmaCheck</div>
+        <div class="productName">{{ state.brand.product }}</div>
         <div class="productRule" />
         <Icon id="chevron-down" :size="15" />
       </div>
 
       <nav class="sideNav" aria-label="Разделы">
-        <!-- Блок PharmaCheck основной системы: на демо-стенде активен только раздел «Переговоры». -->
-        <div class="navItem disabled" aria-disabled="true"><Icon id="bar-chart-square-02" :size="15" /><span>Дашборды</span><q-tooltip anchor="center right" self="center left">Раздел основной системы PharmaCheck</q-tooltip></div>
+        <!-- Блок основной системы: на демо-стенде активен только раздел «Переговоры». -->
+        <div class="navItem disabled" aria-disabled="true"><Icon id="bar-chart-square-02" :size="15" /><span>Дашборды</span><q-tooltip anchor="center right" self="center left">Раздел основной системы {{ state.brand.product }}</q-tooltip></div>
+        <template v-if="company">
         <button class="navItem" :class="{ active: state.page === 'portfolio' || state.page === 'campaign' }" @click="go('portfolio')">
           <Icon id="layers-three-01" :size="15" /><span>Переговоры</span>
           <q-tooltip v-if="collapsed" anchor="center right" self="center left">Переговоры</q-tooltip>
@@ -54,9 +55,17 @@
         </button>
         <div v-for="n in platformNav" :key="n.label" class="navItem disabled" aria-disabled="true">
           <Icon :id="n.icon" :size="15" /><span>{{ n.label }}</span>
-          <q-tooltip anchor="center right" self="center left">Раздел основной системы PharmaCheck</q-tooltip>
+          <q-tooltip anchor="center right" self="center left">Раздел основной системы {{ state.brand.product }}</q-tooltip>
         </div>
+        </template>
 
+        <template v-if="state.me.platform_admin">
+          <div class="navSection">TrueData</div>
+          <button class="navItem" :class="{ active: state.page === 'companies' }" :aria-current="state.page === 'companies' ? 'page' : undefined" @click="go('companies')">
+            <Icon id="building-07" :size="15" /><span>Компании</span>
+            <q-tooltip v-if="collapsed" anchor="center right" self="center left">Компании</q-tooltip>
+          </button>
+        </template>
         <template v-if="isAdmin">
           <div class="navSection">Настройки переговоров</div>
           <button v-for="a in adminNav" :key="a.page" class="navItem" :class="{ active: state.page === a.page }" :aria-current="state.page === a.page ? 'page' : undefined" @click="go(a.page)">
@@ -72,7 +81,8 @@
         <div class="crumb">
           <button aria-label="К портфелю" @click="go('portfolio')"><Icon id="home-02" :size="15" /></button>
           <span class="sep">›</span>
-          <template v-if="adminPage"><span class="crumbMid">Настройки переговоров</span><span class="sep crumbMid">›</span><strong>{{ adminTitle }}</strong></template>
+          <template v-if="state.page === 'companies'"><span class="crumbMid">TrueData</span><span class="sep crumbMid">›</span><strong>Компании</strong></template>
+          <template v-else-if="adminPage"><span class="crumbMid">Настройки переговоров</span><span class="sep crumbMid">›</span><strong>{{ adminTitle }}</strong></template>
           <template v-else-if="state.page === 'campaign'">
             <button class="crumbMid" @click="go('portfolio')">Переговоры</button><span class="sep crumbMid">›</span><strong>{{ crumbTitle || 'Кампания' }}</strong>
           </template>
@@ -114,7 +124,7 @@
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, provide } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, setUnauthorizedHandler } from './api';
-import { state, company, embedded, isAdmin, can, loadMe, loadRef, selectCompany, go, readRoute, refreshPending, type Page } from './store';
+import { state, company, embedded, isAdmin, can, loadBrand, loadMe, loadRef, selectCompany, go, readRoute, refreshPending, type Page } from './store';
 import { initials } from './format';
 import LoginPage from './pages/LoginPage.vue';
 import PortfolioPage from './pages/PortfolioPage.vue';
@@ -131,6 +141,7 @@ import MyDecisionsPage from './pages/MyDecisionsPage.vue';
 import AnalyticsPage from './pages/AnalyticsPage.vue';
 import RoutesPage from './pages/RoutesPage.vue';
 import SubstitutionsPage from './pages/SubstitutionsPage.vue';
+import CompaniesPage from './pages/CompaniesPage.vue';
 import PasswordDialog from './components/PasswordDialog.vue';
 import Icon from './components/Icon.vue';
 import TdSelect from './components/TdSelect.vue';
@@ -167,6 +178,7 @@ const embedTabs = computed(() => [
   { page: 'decisions' as Page, label: state.pendingDecisions ? `Мои решения · ${state.pendingDecisions}` : 'Мои решения', active: state.page === 'decisions', disabled: false, hint: '' },
   ...(can('ANALYTICS') ? [{ page: 'analytics' as Page, label: 'Аналитика', active: state.page === 'analytics', disabled: false, hint: '' }] : []),
   ...(isAdmin.value ? [{ page: 'users' as Page, label: 'Настройки', active: adminPage.value, disabled: false, hint: '' }] : []),
+  ...(state.me?.platform_admin ? [{ page: 'companies' as Page, label: 'Компании', active: state.page === 'companies', disabled: false, hint: '' }] : []),
 ]);
 const companyOptions = computed(() => (state.me?.companies ?? []).map((c) => ({ label: c.name, value: c.id })));
 const profileName = computed(() => company.value?.display_name ?? state.me?.display_name ?? '');
@@ -175,6 +187,8 @@ const profileName = computed(() => company.value?.display_name ?? state.me?.disp
 const PageBody = defineComponent({
   setup() {
     return () => {
+      if (state.page === 'companies' && state.me?.platform_admin) return h(CompaniesPage, { key: 'companies' });
+      if (!company.value && state.me?.platform_admin) return h(CompaniesPage, { key: 'companies' });
       if (!company.value) return h('div', { class: 'panel emptyState' }, 'У вашей учётной записи нет доступа ни к одной компании. Обратитесь к администратору.');
       const key = `${state.companyId}:${state.page}:${state.campaignId ?? ''}`;
       const map: Partial<Record<Page, unknown>> = { portfolio: PortfolioPage, campaign: CampaignPage, users: UsersPage, roles: RolesPage, networks: NetworksPage, brands: BrandsPage, types: TypesPage, routes: RoutesPage, substitutions: SubstitutionsPage, decisions: MyDecisionsPage, analytics: AnalyticsPage, prior: PriorPage, settings: SettingsPage, audit: AuditPage };
@@ -196,6 +210,8 @@ async function boot() {
     await loadMe();
     await loadRef();
     readRoute();
+    // Администратор TrueData без роли в компаниях сразу попадает в раздел «Компании».
+    if (!state.companyId && state.me?.platform_admin) go('companies');
     void refreshPending();
   } catch {
     state.me = null;
@@ -231,7 +247,7 @@ function toggleCollapsed() {
 }
 
 const onHash = () => { readRoute(); void refreshPending(); };
-onMounted(() => { window.addEventListener('hashchange', onHash); void boot(); });
+onMounted(() => { window.addEventListener('hashchange', onHash); void loadBrand(); void boot(); });
 onBeforeUnmount(() => window.removeEventListener('hashchange', onHash));
 </script>
 

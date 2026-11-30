@@ -5,7 +5,8 @@ import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor, requirePermission } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
-import { canSee, computeRoute, directory, fmtMoney } from './routes.js';
+import { canSee, computeRoute, directory } from './routes.js';
+import { CURRENCY_SIGN, currencyOf, fmtMoney } from './money.js';
 import { notify } from './notify.js';
 
 type Q = Pick<Tx, 'query'>;
@@ -261,8 +262,10 @@ export async function checkTolerance(q: Q, clientId: string, campaignId: string,
   const invLimit = a.inv * (1 + a.ti / 100);
   const turnLimit = a.turn * (1 - a.tt / 100);
   const issues: string[] = [];
-  if (inv > invLimit + 0.005) issues.push(`инвестиции ${fmtMoney(inv)} больше согласованных ${fmtMoney(a.inv)}${a.ti ? ` с допуском ${a.ti} %` : ''}`);
-  if (turn < turnLimit - 0.005) issues.push(`оборот ${fmtMoney(turn)} меньше согласованного ${fmtMoney(a.turn)}${a.tt ? ` с допуском ${a.tt} %` : ''}`);
+  const sign = CURRENCY_SIGN[await currencyOf(q, clientId)];
+  const fm = (v: number) => fmtMoney(v, sign);
+  if (inv > invLimit + 0.005) issues.push(`инвестиции ${fm(inv)} больше согласованных ${fm(a.inv)}${a.ti ? ` с допуском ${a.ti} %` : ''}`);
+  if (turn < turnLimit - 0.005) issues.push(`оборот ${fm(turn)} меньше согласованного ${fm(a.turn)}${a.tt ? ` с допуском ${a.tt} %` : ''}`);
   return issues.length
     ? { within: false, reason: `Новая версия вне допусков согласования: ${issues.join('; ')}. Нужна повторная отправка.` }
     : { within: true, reason: 'Новая версия в пределах допусков — согласование сохраняется.' };

@@ -3,13 +3,13 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Аптечные сети и юрлица</div>
-        <div class="note">Юрлица (ИНН) сети определяют, по каким организациям PharmaCheck отслеживает исполнение условий. Позже справочник будет приходить из MDM.</div>
+        <div class="note">Юрлица ({{ cur.tax }}) сети определяют, по каким организациям {{ cur.product }} отслеживает исполнение условий. Позже справочник будет приходить из MDM.</div>
       </div>
       <button class="tdBtn" @click="groupDlg = true"><Icon id="plus" :size="15" /><span>Группа сетей</span></button>
       <button class="tdBtn primary" @click="open(null)"><Icon id="plus" :size="15" /><span>Новая сеть</span></button>
     </div>
     <div class="tableTools">
-      <q-input v-model="search" outlined dense clearable placeholder="Сеть, ИНН или регион" class="searchCtl" style="width: 260px" aria-label="Поиск" hide-bottom-space>
+      <q-input v-model="search" outlined dense clearable :placeholder="`Сеть, ${cur.tax} или регион`" class="searchCtl" style="width: 260px" aria-label="Поиск" hide-bottom-space>
         <template #prepend><Icon id="search-sm" :size="15" class="muted" /></template>
       </q-input>
       <TdSelect v-model="groupFilter" clearable :options="groupOptions" placeholder="Все группы" aria-label="Группа" />
@@ -25,7 +25,7 @@
         <q-td :props="p">
           <div v-for="e in p.row.legal_entities.slice(0, 3)" :key="e.id" :class="{ muted: !e.active }"><span class="mono">{{ e.inn }}</span> · {{ e.name }}</div>
           <div v-if="p.row.legal_entities.length > 3" class="cellSub">и ещё {{ p.row.legal_entities.length - 3 }}</div>
-          <span v-if="!p.row.legal_entities.length" class="pill amber">нет ИНН</span>
+          <span v-if="!p.row.legal_entities.length" class="pill amber">нет {{ cur.tax }}</span>
         </q-td>
       </template>
       <template #body-cell-kams="p"><q-td :props="p">{{ (p.row as Network).kams.map((k) => k.name).join(', ') || '—' }}</q-td></template>
@@ -55,18 +55,18 @@
             <div class="panelTitle" style="margin: 18px 0 8px">Юрлица сети</div>
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th style="width: 130px">ИНН</th><th>Наименование</th><th style="width: 130px"></th></tr></thead>
+                <thead><tr><th style="width: 130px">{{ cur.tax }}</th><th>Наименование</th><th style="width: 130px"></th></tr></thead>
                 <tbody>
                   <tr v-for="e in current?.legal_entities ?? []" :key="e.id" :class="{ inactive: !e.active }">
                     <td class="mono">{{ e.inn }}</td><td>{{ e.name }}</td>
                     <td class="actionCell"><button class="linkBtn" :disabled="busy" @click="toggleEntity(e)">{{ e.active ? 'Сделать неактивным' : 'Вернуть' }}</button></td>
                   </tr>
-                  <tr v-if="!current?.legal_entities.length"><td colspan="3" class="muted">Юрлиц нет. Добавьте ИНН — без них кампанию по сети создать нельзя.</td></tr>
+                  <tr v-if="!current?.legal_entities.length"><td colspan="3" class="muted">Юрлиц нет. Добавьте {{ cur.tax }} — без них кампанию по сети создать нельзя.</td></tr>
                 </tbody>
               </table>
             </div>
             <div class="toolbar" style="margin-top: 10px">
-              <q-input v-model="entity.inn" outlined dense maxlength="12" style="width: 140px" placeholder="ИНН" aria-label="ИНН" hide-bottom-space :error="err.field === 'inn'" />
+              <q-input v-model="entity.inn" outlined dense maxlength="12" style="width: 140px" :placeholder="cur.tax" :aria-label="cur.tax" hide-bottom-space :error="err.field === 'inn'" />
               <q-input v-model="entity.name" outlined dense maxlength="250" style="flex: 1; min-width: 220px" placeholder="ООО «…»" aria-label="Наименование" hide-bottom-space />
               <button class="tdBtn accent" :disabled="busy || !entity.inn || !entity.name" @click="addEntity"><Icon id="plus" :size="15" /><span>Добавить</span></button>
             </div>
@@ -75,7 +75,7 @@
         </div>
         <div class="dlgFoot">
           <button v-close-popup class="tdBtn">Закрыть</button>
-          <button class="tdBtn primary" :disabled="busy || !editing.name.trim()" @click="save">{{ editing.id ? 'Сохранить' : 'Создать и добавить ИНН' }}</button>
+          <button class="tdBtn primary" :disabled="busy || !editing.name.trim()" @click="save">{{ editing.id ? 'Сохранить' : `Создать и добавить ${cur.tax}` }}</button>
         </div>
       </div>
     </q-dialog>
@@ -93,6 +93,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -117,7 +118,7 @@ const { err, busy, run } = useCommand();
 const columns = [
   { name: 'name', label: 'Сеть', field: 'name', align: 'left' as const, sortable: true },
   { name: 'group', label: 'Группа', field: (r: Network) => r.group_name ?? '—', align: 'left' as const, sortable: true },
-  { name: 'entities', label: 'Юрлица (ИНН)', field: (r: Network) => r.legal_entities.length, align: 'left' as const },
+  { name: 'entities', label: `Юрлица (${cur.value.tax})`, field: (r: Network) => r.legal_entities.length, align: 'left' as const },
   { name: 'kams', label: 'КАМ', field: (r: Network) => r.kams.map((k) => k.name).join(', '), align: 'left' as const, sortable: true },
   { name: 'campaigns', label: 'Кампаний', field: 'campaigns', align: 'right' as const, sortable: true },
 ];
@@ -148,7 +149,7 @@ async function save() {
   if (!r) return;
   await load();
   void loadRef();
-  if (!e.id) { e.id = (r.data as { id: string }).id; $q.notify({ type: 'positive', message: 'Сеть создана — добавьте ИНН' }); }
+  if (!e.id) { e.id = (r.data as { id: string }).id; $q.notify({ type: 'positive', message: `Сеть создана — добавьте ${cur.value.tax}` }); }
   else { editing.value = null; $q.notify({ type: 'positive', message: 'Сохранено' }); }
 }
 async function addEntity() {

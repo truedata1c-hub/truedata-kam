@@ -133,3 +133,9 @@ a.tdBtn { text-decoration: none; }
 .stageDocs > span { display: inline-flex; gap: 6px; align-items: center; }
 .docLink { color: var(--ink); font-weight: 500; }
 .docLink:hover { color: var(--purple); }
+
+/* Раздел «Компании» */
+.tdInput { width: 100%; height: 36px; border: 1px solid var(--control); border-radius: 8px; padding: 0 12px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; outline: none; }
+.tdInput:focus { border-color: var(--purple-line); }
+.tdInput[aria-invalid="true"] { border-color: var(--red); }
+.sectionLabel { font-size: 13px; font-weight: 600; color: var(--ink); margin: 6px 0 4px; }

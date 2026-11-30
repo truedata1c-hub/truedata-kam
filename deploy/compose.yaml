@@ -36,18 +36,21 @@ services:
       TRUST_PROXY: "1"
       FILES_DIR: /data/files
       APP_URL: ${APP_URL:-https://kam.demo.truedata.tech}
+      # Бренд OMNI Digital (ТЗ §13.3.1): адреса через запятую и адрес для ссылок в письмах компаний этого бренда.
+      KAM_OMNI_HOST: ${KAM_OMNI_HOST:-}
+      APP_URL_OMNI: ${APP_URL_OMNI:-}
       # Сквозной вход: открытый ключ платформы (PEM, переводы строк как \n), издатель и адресат токена.
       SSO_PUBLIC_KEY: ${SSO_PUBLIC_KEY:-}
       SSO_ISSUER: ${SSO_ISSUER:-truedata-platform}
       SSO_AUDIENCE: ${SSO_AUDIENCE:-pharmacheck-kam}
       # Адреса платформы, которым разрешено встраивать модуль.
       FRAME_ANCESTORS: ${FRAME_ANCESTORS:-https://app.truedata.tech}
-      # Демо-платформа стенда: закрытый ключ демо-платформы и пароль страницы /demo-platform.
+      # Страница-имитация платформы /demo-platform — инструмент разработчика, по умолчанию выключена (§13.6): DEMO_PLATFORM=on.
+      DEMO_PLATFORM: ${DEMO_PLATFORM:-off}
       SSO_DEMO_PRIVATE_KEY: ${SSO_DEMO_PRIVATE_KEY:-}
       DEMO_PLATFORM_PASSWORD: ${DEMO_PLATFORM_PASSWORD:-}
-      # Демо-набор пересоздаётся при выпуске, если в версии модуля он изменился.
+      # Пароль вымышленных сотрудников DEMO при первой загрузке набора. Выпуск демо-данные больше не меняет (§13.5).
       KAM_DEMO_PASSWORD: ${KAM_DEMO_PASSWORD:-}
-      DEMO_AUTO_UPGRADE: ${DEMO_AUTO_UPGRADE:-1}
       BACKUP_DIR: /data/backups
       # Ключ шифрования пароля SMTP в базе (openssl rand -base64 32); без него пароль хранится открытым текстом.
       SETTINGS_KEY: ${SETTINGS_KEY:-}
@@ -73,12 +76,13 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
-      traefik.http.routers.kam-app-http.rule: Host(`${KAM_HOST:?set KAM_HOST}`)
+      traefik.http.routers.kam-app-http.rule: ${KAM_HOST_RULE:-Host(`${KAM_HOST:?set KAM_HOST}`)}
       traefik.http.routers.kam-app-http.entrypoints: http
       traefik.http.routers.kam-app-http.middlewares: kam-app-https
       traefik.http.middlewares.kam-app-https.redirectscheme.scheme: https
       traefik.http.middlewares.kam-app-https.redirectscheme.permanent: "true"
-      traefik.http.routers.kam-app.rule: Host(`${KAM_HOST}`)
+      # Второй адрес бренда OMNI Digital (§13.3.1): KAM_HOST_RULE=Host(`kam.demo.truedata.tech`) || Host(`<адрес OMNI>`).
+      traefik.http.routers.kam-app.rule: ${KAM_HOST_RULE:-Host(`${KAM_HOST}`)}
       traefik.http.routers.kam-app.entrypoints: https
       traefik.http.routers.kam-app.tls: "true"
       traefik.http.routers.kam-app.tls.certresolver: letsencrypt

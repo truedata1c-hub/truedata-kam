@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Прошлые периоды</div>
-        <div class="note">План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются версии предложения; согласующий видит отклонения. Позже данные будут приходить из PharmaCheck автоматически.</div>
+        <div class="note">План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются версии предложения; согласующий видит отклонения. Позже данные будут приходить из {{ cur.product }} автоматически.</div>
       </div>
     </div>
     <div class="toolbar" style="margin-bottom: 12px">
@@ -41,6 +41,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';

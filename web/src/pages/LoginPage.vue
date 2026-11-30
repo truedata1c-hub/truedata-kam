@@ -1,8 +1,8 @@
 <template>
   <div class="loginWrap">
     <div class="panel loginCard">
-      <img src="/truedata-logo.png" alt="TrueData" style="height: 34px; display: block; margin-bottom: 22px" />
-      <div class="pageTitle">PharmaCheck · Переговоры</div>
+      <img :src="state.brand.logo" :alt="state.brand.company" style="height: 34px; display: block; margin-bottom: 22px" />
+      <div class="pageTitle">{{ state.brand.title }}</div>
       <div class="note" style="margin-bottom: 20px">Переговорные кампании с аптечными сетями</div>
       <form @submit.prevent="submit">
         <label class="fieldLabel" for="login-email">Электронная почта</label>
@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { api, ApiError } from '../api';
+import { state } from '../store';
 
 const emit = defineEmits<{ 'logged-in': [] }>();
 const email = ref('');

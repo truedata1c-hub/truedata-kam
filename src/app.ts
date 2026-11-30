@@ -24,6 +24,9 @@ import * as notifications from './notify.js';
 import * as network from './network.js';
 import { analytics } from './analytics.js';
 import { backupStatus } from './ops.js';
+import * as companies from './companies.js';
+import { currencyOf } from './money.js';
+import { BRANDS, brandForHost, type BrandCode } from './brand.js';
 import { parseVersion, versionTemplate } from './excel.js';
 import { MAX_FILE_BYTES } from './files.js';
 
@@ -93,6 +96,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     path: '/', httpOnly: true, sameSite: 'lax', secure: opts.secureCookies ?? false, maxAge: SESSION_TTL_HOURS * 3600,
   });
 
+  // Бренд по адресу запроса (§13.3.1): за прокси — исходный адрес из X-Forwarded-Host.
+  const brandOf = (req: FastifyRequest): BrandCode =>
+    brandForHost((opts.trustProxy ? req.headers['x-forwarded-host'] as string | undefined : undefined) ?? req.headers.host);
+
   app.addHook('onRequest', async (req) => {
     if (!req.url.startsWith('/api/')) return;
     // Защита от межсайтовых запросов: при входе по cookie изменяющий запрос обязан нести служебный заголовок,
@@ -103,11 +110,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (unsafe && viaCookie && !req.headers['idempotency-key'] && !req.url.startsWith(`${BASE}/auth/login`)) {
       throw new ApiError(403, 'CSRF_HEADER_REQUIRED', 'Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.');
     }
-    req.principal = await principalFromToken(opts.db, tokenOf(req), (req.params as { clientId?: string }).clientId);
+    req.principal = await principalFromToken(opts.db, tokenOf(req), (req.params as { clientId?: string }).clientId, brandOf(req));
     if (req.principal?.mustChangePassword && req.method !== 'GET' && !req.url.startsWith(`${BASE}/me/password`) && !req.url.startsWith(`${BASE}/auth/`)) {
       throw new ApiError(403, 'PASSWORD_CHANGE_REQUIRED', 'Смените временный пароль, чтобы продолжить работу.');
     }
   });
+
+  app.get(`${BASE}/brand`, async (req) => BRANDS[brandOf(req)]);
 
   app.get('/healthz', async () => {
     await opts.db.query('select 1');
@@ -138,7 +147,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (!opts.sso) return ssoPage(reply, 503, 'Сквозной вход не настроен на этом стенде.');
     if (typeof q.token !== 'string' || !q.token) return ssoPage(reply, 400, 'Нет токена входа. Откройте раздел из платформы заново.');
     try {
-      const s = await consumeToken(opts.db, opts.sso, q.token);
+      const s = await consumeToken(opts.db, opts.sso, q.token, brandOf(req));
       setSession(reply, s.token);
       const target = new URL(next, 'http://x');
       target.searchParams.set('client', s.clientId);
@@ -161,16 +170,17 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const p = me(req);
     const ids = [...p.clientIds];
     const clients = ids.length
-      ? (await opts.db.query<{ id: string; code: string; name: string; display_name: string }>(
-        `select c.id, c.code, c.name, u.display_name from kam.client c join kam.employee_profile u on u.client_id = c.id
+      ? (await opts.db.query<{ id: string; code: string; name: string; display_name: string; country: companies.Country }>(
+        `select c.id, c.code, c.name, u.display_name, c.country, c.currency, c.demo, c.login_mode from kam.client c join kam.employee_profile u on u.client_id = c.id
           where c.id = any($1) and u.id = $2 order by c.name`, [ids, p.userId])).rows
       : [];
-    const companies = [];
+    const list = [];
     for (const c of clients) {
       const a = await loadAccess(opts.db, p, c.id);
-      companies.push({ ...c, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort() });
+      list.push({ ...c, tax_id_label: companies.TAX_ID[c.country].label, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort() });
     }
-    return { user_id: p.userId, email: p.email, display_name: p.displayName, must_change_password: p.mustChangePassword, via: p.via, companies };
+    return { user_id: p.userId, email: p.email, display_name: p.displayName, must_change_password: p.mustChangePassword, via: p.via,
+      platform_admin: p.platformAdmin, brand: brandOf(req), companies: list };
   });
 
   app.post(`${BASE}/me/password`, async (req) => {
@@ -180,6 +190,28 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     await changePassword(opts.db, p.userId, tokenOf(req) ?? null, b.current_password, b.new_password);
     return { ok: true };
   });
+
+  // Раздел «TrueData → Компании» (§13): только администратор TrueData, остальным — 404 --------------------
+
+  const P = `${BASE}/platform`;
+  const platform = (fn: (tx: Tx, p: Principal, req: FastifyRequest) => Promise<CommandResult & { after?: () => Promise<void> }>) =>
+    async (req: FastifyRequest, reply: FastifyReply) => {
+      const r = await companies.runPlatformCommand(opts.db, req.principal,
+        { method: req.method, path: req.url.split('?')[0]!, idempotencyKey: req.headers['idempotency-key'] as string | undefined, body: req.body ?? null },
+        (tx, p) => fn(tx, p, req));
+      if (r.replay) reply.header('idempotent-replay', 'true');
+      return reply.status(r.status).send(r.body);
+    };
+  const pbody = (req: FastifyRequest) => (req.body ?? {}) as Record<string, unknown>;
+  const pparam = (req: FastifyRequest) => (req.params as { companyId: string }).companyId;
+  app.get(`${P}/companies`, async (req) => companies.listCompanies(opts.db, req.principal));
+  app.get(`${P}/events`, async (req) => companies.listEvents(opts.db, req.principal, (req.query as { company?: string }).company));
+  app.post(`${P}/companies`, platform((tx, p, req) => companies.createCompany(tx, p, req.id, pbody(req))));
+  app.patch(`${P}/companies/:companyId`, platform((tx, p, req) => companies.updateCompany(tx, p, req.id, pparam(req), pbody(req))));
+  app.post(`${P}/companies/:companyId/members`, platform((tx, p, req) => companies.addMember(tx, p, req.id, pparam(req), pbody(req))));
+  app.post(`${P}/companies/:companyId/demo/fill`, platform((tx, p, req) => companies.fillDemoCommand(tx, p, req.id, pparam(req), pbody(req))));
+  app.post(`${P}/companies/:companyId/demo/reset`, platform((tx, p, req) => companies.resetDemoCommand(tx, p, req.id, pparam(req), pbody(req))));
+  app.post(`${P}/companies/:companyId/demo/shift-dates`, platform((tx, p, req) => companies.shiftDemoCommand(tx, p, req.id, pparam(req))));
 
   // Маршруты клиента -------------------------------------------------------
 
@@ -229,7 +261,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const d = await versions.versionDraft(ctx, param(req, 'id'));
     const card = await campaigns.getCampaign(ctx, param(req, 'id'));
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived order by name', [ctx.clientId])).rows;
-    const buf = await versionTemplate({ title: `${card.data.network.name} — ${card.data.title}`, periods: d.periods, brands, cells: d.cells });
+    const buf = await versionTemplate({ title: `${card.data.network.name} — ${card.data.title}`, periods: d.periods, brands, cells: d.cells, currency: await currencyOf(ctx.db, ctx.clientId) });
     const name = `Разбивка ${card.data.network.name} ${card.data.title}.xlsx`.replace(/[\\/:*?"<>|]/g, ' ');
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     reply.header('content-disposition', `attachment; filename="template.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`);

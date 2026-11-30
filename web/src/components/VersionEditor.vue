@@ -4,7 +4,7 @@
       <div class="dlgHead">
         <div>
           <div class="dlgTitle">Новая версия предложения · {{ title }}</div>
-          <div class="dlgSub">Инвестиции и ожидаемый оборот по брендам и периодам, в рублях. {{ draft?.base_number ? `Основа — версия ${draft.base_number}; после сохранения версию нельзя изменить.` : 'После сохранения версию нельзя изменить.' }}</div>
+          <div class="dlgSub">Инвестиции и ожидаемый оборот по брендам и периодам, {{ cur.sign }}. {{ draft?.base_number ? `Основа — версия ${draft.base_number}; после сохранения версию нельзя изменить.` : 'После сохранения версию нельзя изменить.' }}</div>
         </div>
         <div class="spacer" />
         <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
@@ -15,14 +15,14 @@
         <div class="kpiGrid" style="grid-template-columns: repeat(4, minmax(0, 1fr))">
           <div class="kpi"><div class="kpiLabel">Инвестиции</div><div class="kpiValue">{{ fmtShort(totals.investment) }}</div><div class="kpiSub">{{ priorSub('investment') }}</div></div>
           <div class="kpi"><div class="kpiLabel">Ожидаемый оборот</div><div class="kpiValue">{{ fmtShort(totals.turnover) }}</div><div class="kpiSub">{{ priorSub('turnover') }}</div></div>
-          <div class="kpi"><div class="kpiLabel">ROI (оборот на 1 ₽ инвестиций)</div><div class="kpiValue">{{ fmtRoi(roi(totals)) }}</div><div class="kpiSub">{{ priorTotal?.fact_roi ? `факт ${draft.prior_label}: ${fmtRoi(priorTotal.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
+          <div class="kpi"><div class="kpiLabel">ROI (оборот на 1 {{ cur.sign }} инвестиций)</div><div class="kpiValue">{{ fmtRoi(roi(totals)) }}</div><div class="kpiSub">{{ priorTotal?.fact_roi ? `факт ${draft.prior_label}: ${fmtRoi(priorTotal.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
           <div class="kpi"><div class="kpiLabel">Брендов в разбивке</div><div class="kpiValue">{{ filledBrands }}</div><div class="kpiSub">бренды без сумм не сохраняются</div></div>
         </div>
 
         <div class="toolbar" style="margin: 14px 0 10px">
           <div class="tdTabs" role="tablist" aria-label="Показатель">
-            <button role="tab" :class="{ active: metric === 'investment' }" @click="metric = 'investment'">Инвестиции, ₽</button>
-            <button role="tab" :class="{ active: metric === 'turnover' }" @click="metric = 'turnover'">Ожидаемый оборот, ₽</button>
+            <button role="tab" :class="{ active: metric === 'investment' }" @click="metric = 'investment'">Инвестиции, {{ cur.sign }}</button>
+            <button role="tab" :class="{ active: metric === 'turnover' }" @click="metric = 'turnover'">Ожидаемый оборот, {{ cur.sign }}</button>
           </div>
           <TdSelect v-model="addBrand" :options="brandOptions" placeholder="Добавить бренд" aria-label="Добавить бренд" style="width: 220px" @update:model-value="onAddBrand" />
           <div class="spacer" />
@@ -109,6 +109,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../api';
 import { base, state } from '../store';
@@ -143,7 +144,7 @@ const brandOptions = computed(() => (state.ref?.brands ?? []).filter((b) => !row
 
 /** Число из поля ввода: пробелы и запятая допускаются; пустое — ноль; иначе NaN. */
 const parseNum = (s: string | undefined) => {
-  const t = (s ?? '').replace(/[\s ₽]/g, '').replace(',', '.');
+  const t = (s ?? '').replace(/[\s ₽₸€]/g, '').replace(',', '.');
   return t === '' ? 0 : Number(t);
 };
 const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });

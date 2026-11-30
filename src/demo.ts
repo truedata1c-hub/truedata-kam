@@ -14,10 +14,11 @@ import { writeSetting } from './settings.js';
 import ExcelJS from 'exceljs';
 import { computeRoute } from './routes.js';
 import { addWorkdays } from './approval.js';
+import { ROLES, ensureRoles, ensureTypes, type RoleKey } from './starter.js';
+import { rm } from 'node:fs/promises';
+import path from 'node:path';
 
 export const DEMO_CODE = 'DEMO';
-/** Версия демо-набора: при её росте стенд пересоздаёт набор при запуске (DEMO_AUTO_UPGRADE). */
-export const DEMO_VERSION = 5;
 
 function rng(seed: number) {
   return () => {
@@ -36,17 +37,8 @@ function inn10(prefix: string, r: () => number): string {
   return d.join('');
 }
 
-const ROLES = [
-  { key: 'kam', name: 'КАМ', description: 'Ведёт переговорные кампании по закреплённым сетям.', permissions: ['CAMPAIGN_EDIT', 'ANALYTICS'], scope: 'OWN' },
-  { key: 'head', name: 'Руководитель КАМ', description: 'Руководит группой КАМ, согласует кампании подчинённых.', permissions: ['CAMPAIGN_EDIT', 'CAMPAIGN_EDIT_SUBORDINATES', 'APPROVE', 'ANALYTICS'], scope: 'SUBORDINATES' },
-  { key: 'national', name: 'Национальный руководитель', description: 'Руководитель направления аптечных сетей.', permissions: ['CAMPAIGN_EDIT_SUBORDINATES', 'APPROVE', 'ANALYTICS'], scope: 'SUBORDINATES' },
-  { key: 'cfo', name: 'Финансовый директор', description: 'Согласует крупные инвестиции в сети.', permissions: ['APPROVE', 'ANALYTICS'], scope: 'ALL' },
-  { key: 'controller', name: 'Финансовый контролёр', description: 'Проверяет экономику разовых акций.', permissions: ['APPROVE', 'ANALYTICS'], scope: 'ALL' },
-  { key: 'brand', name: 'Бренд-менеджер', description: 'Видит затраты и результаты по своим брендам.', permissions: ['ANALYTICS'], scope: 'BRANDS' },
-  { key: 'admin', name: 'Администратор', description: 'Пользователи, роли, справочники и маршруты.', permissions: ['ADMIN'], scope: 'ALL' },
-] as const;
 
-const USERS: { email: string; name: string; roles: string[]; manager?: string; brands?: string[] }[] = [
+const USERS: { email: string; name: string; roles: RoleKey[]; manager?: string; brands?: string[] }[] = [
   { email: 'olga.morozova', name: 'Ольга Морозова', roles: ['national'] },
   { email: 'elena.sokolova', name: 'Елена Соколова', roles: ['head'], manager: 'olga.morozova' },
   { email: 'sergey.volkov', name: 'Сергей Волков', roles: ['head'], manager: 'olga.morozova' },
@@ -62,6 +54,14 @@ const USERS: { email: string; name: string; roles: string[]; manager?: string; b
   { email: 'pavel.zaitsev', name: 'Павел Зайцев', roles: ['brand'], brands: ['Иммунорм', 'Респивент'] },
   { email: 'admin', name: 'Администратор стенда', roles: ['admin'] },
 ];
+
+/**
+ * Ключевые демо-роли (§13.5): администратор TrueData указывает почты учётных записей платформы, и эти учётные записи
+ * занимают место вымышленного сотрудника с такой ролью. Остальные вымышленные сотрудники входа не имеют.
+ */
+export const KEY_ROLES = { kam: 'anna.smirnova', head: 'elena.sokolova', cfo: 'igor.vasiliev', brand: 'ksenia.orlova', admin: 'admin' } as const;
+export type KeyRole = keyof typeof KEY_ROLES;
+export const KEY_ROLE_NAMES: Record<KeyRole, string> = { kam: 'КАМ', head: 'Руководитель КАМ', cfo: 'Финансовый директор', brand: 'Бренд-менеджер', admin: 'Администратор компании' };
 
 // Сеть, регионы, группа, КАМ, префикс ИНН (код региона).
 const NETWORKS: [string, string[], 'fed' | 'reg', string, string][] = [
@@ -102,14 +102,22 @@ const TYPES = [
 
 const ORDER = ['PREPARATION', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'];
 
-export async function seedDemo(db: Db, opts: { password: string; domain?: string; reset?: boolean; today?: string; filesDir?: string }): Promise<{ clientId: string; users: number; campaigns: number }> {
-  const domain = opts.domain ?? 'demo.truedata.tech';
-  const r = rng(20271117);
-  const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
-  const today = opts.today ?? todayIso();
-  const day = (offset: number) => new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
-  const passwordHash = await hashPassword(opts.password);
+export interface FillOptions {
+  /** Домен почты вымышленных сотрудников. */
+  domain?: string;
+  /** Пароль вымышленных сотрудников; без него они входа не имеют (§13.5). */
+  password?: string | null;
+  /** Почты учётных записей платформы для ключевых ролей. */
+  keyEmails?: Partial<Record<KeyRole, string>>;
+  today?: string;
+  filesDir?: string;
+}
 
+/**
+ * Демо-набор для стенда и тестов (команда seed-demo): компания DEMO со способом входа «платформа и пароль»
+ * и паролем у всех вымышленных сотрудников. С reset прежняя компания очищается полностью.
+ */
+export async function seedDemo(db: Db, opts: { password: string; domain?: string; reset?: boolean; today?: string; filesDir?: string }): Promise<{ clientId: string; users: number; campaigns: number }> {
   return withTx(db, async (tx) => {
     const existing = (await tx.query<{ id: string }>('select id from kam.client where code=$1', [DEMO_CODE])).rows[0];
     if (existing) {
@@ -117,43 +125,53 @@ export async function seedDemo(db: Db, opts: { password: string; domain?: string
       await purgeClient(tx, existing.id);
     }
     const clientId = existing?.id ?? randomUUID();
-    if (!existing) await tx.query('insert into kam.client(id, code, name) values ($1,$2,$3)', [clientId, DEMO_CODE, 'Демо-фарм']);
-
-    const roleIds: Record<string, string> = {};
-    for (const role of ROLES) {
-      roleIds[role.key] = randomUUID();
-      await tx.query('insert into kam.business_role(client_id, id, name, description, permissions, scope) values ($1,$2,$3,$4,$5,$6)',
-        [clientId, roleIds[role.key], role.name, role.description, role.permissions, role.scope]);
+    if (!existing) {
+      await tx.query(`insert into kam.client(id, code, name, demo, login_mode, seller_entity) values ($1,$2,$3,true,'PLATFORM_AND_PASSWORD','TrueData')`,
+        [clientId, DEMO_CODE, 'Демо-фарм']);
     }
+    const r = await fillDemo(tx, clientId, { password: opts.password, domain: opts.domain, today: opts.today, filesDir: opts.filesDir });
+    return { clientId, ...r };
+  });
+}
+
+/** Наполняет компанию демо-данными (§13.5). Роли, типы и бренды берутся по названию, если уже есть. Кампаний быть не должно. */
+export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {}): Promise<{ users: number; campaigns: number }> {
+  const domain = opts.domain ?? 'demo.truedata.tech';
+  const r = rng(20271117);
+  const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
+  const today = opts.today ?? todayIso();
+  const day = (offset: number) => new Date(Date.parse(today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
+  const passwordHash = opts.password ? await hashPassword(opts.password) : null;
+  {
+    const roleIds = await ensureRoles(tx, clientId);
     const brandIds: Record<string, string> = {};
     for (const b of BRANDS) {
-      brandIds[b] = randomUUID();
-      await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [clientId, brandIds[b], b]);
+      const found = (await tx.query<{ id: string }>('select id from kam.brand where client_id=$1 and name=$2', [clientId, b])).rows[0];
+      brandIds[b] = found?.id ?? randomUUID();
+      if (!found) await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [clientId, brandIds[b], b]);
     }
-    const typeIds: Record<string, string> = {};
-    let sort = 0;
-    for (const t of TYPES) {
-      typeIds[t.key] = randomUUID();
-      await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order) values ($1,$2,$3,$4,$5,$6)',
-        [clientId, typeIds[t.key], t.name, t.split, t.days, sort++]);
-    }
+    const typeIds = await ensureTypes(tx, clientId, TYPES);
+    const keyOf = Object.fromEntries(Object.entries(KEY_ROLES).map(([k, v]) => [v, k])) as Record<string, KeyRole>;
     const userIds: Record<string, string> = {};
     for (const u of USERS) {
-      const email = `${u.email}@${domain}`;
+      const keyEmail = keyOf[u.email] ? opts.keyEmails?.[keyOf[u.email]!]?.trim().toLowerCase() : undefined;
+      const email = keyEmail || `${u.email}@${domain}`;
       let id = (await tx.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0]?.id;
       if (!id) {
         id = randomUUID();
-        await tx.query('insert into kam.app_user(id, email, display_name, password_hash) values ($1,$2,$3,$4)', [id, email, u.name, passwordHash]);
-      } else {
+        await tx.query('insert into kam.app_user(id, email, display_name, password_hash) values ($1,$2,$3,$4)', [id, email, u.name, keyEmail ? null : passwordHash]);
+      } else if (!keyEmail && passwordHash) {
         await tx.query('update kam.app_user set display_name=$2, password_hash=$3, disabled=false, must_change_password=false where id=$1', [id, u.name, passwordHash]);
       }
       userIds[u.email] = id;
-      await tx.query('insert into kam.membership(client_id, user_id) values ($1,$2)', [clientId, id]);
-      for (const role of u.roles) await tx.query('insert into kam.user_business_role(client_id, user_id, role_id) values ($1,$2,$3)', [clientId, id, roleIds[role]]);
-      for (const b of u.brands ?? []) await tx.query('insert into kam.user_brand(client_id, user_id, brand_id) values ($1,$2,$3)', [clientId, id, brandIds[b]]);
+      await tx.query('insert into kam.membership(client_id, user_id) values ($1,$2) on conflict (client_id, user_id) do update set active=true', [clientId, id]);
+      for (const role of u.roles) await tx.query('insert into kam.user_business_role(client_id, user_id, role_id) values ($1,$2,$3) on conflict do nothing', [clientId, id, roleIds[role]]);
+      for (const b of u.brands ?? []) await tx.query('insert into kam.user_brand(client_id, user_id, brand_id) values ($1,$2,$3) on conflict do nothing', [clientId, id, brandIds[b]]);
     }
     for (const u of USERS) {
-      if (u.manager) {
+      if (!u.manager) continue;
+      const has = (await tx.query('select 1 from kam.user_manager where client_id=$1 and user_id=$2', [clientId, userIds[u.email]])).rowCount;
+      if (!has) {
         await tx.query(`insert into kam.user_manager(client_id, id, user_id, manager_id, valid) values ($1,$2,$3,$4, daterange('2025-01-01', null))`,
           [clientId, randomUUID(), userIds[u.email], userIds[u.manager]]);
       }
@@ -260,9 +278,9 @@ export async function seedDemo(db: Db, opts: { password: string; domain?: string
     await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today });
     await seedApprovals(tx, { clientId, made, today });
     await seedCommunications(tx, { clientId, made, nets, userIds, today, filesDir: opts.filesDir ?? filesDir() });
-    await writeSetting(tx, clientId, 'demo_version', DEMO_VERSION);
-    return { clientId, users: USERS.length, campaigns };
-  });
+    await writeSetting(tx, clientId, 'demo', { filled_on: today });
+    return { users: USERS.length, campaigns };
+  }
 }
 
 /** Полностью удаляет данные клиента (только для пересоздания демо-набора). Журнал обычно неизменяем — триггер временно отключается. */
@@ -275,6 +293,53 @@ async function purgeClient(tx: Tx, clientId: string) {
     await tx.query(`delete from kam.${t} where client_id = $1`, [clientId]);
   }
   await tx.query('alter table kam.audit_event enable trigger audit_event_no_update');
+}
+
+/** Таблицы демо-данных в порядке удаления (§13.5 «Сбросить демо-данные»): компания, роли, сотрудники, типы и маршруты остаются. */
+const DATA_TABLES = ['email_outbox', 'notification', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'substitution',
+  'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'campaign_event',
+  'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group', 'user_brand', 'brand', 'idempotency_request'];
+
+/** Удаляет демо-данные компании и её файлы; сохраняет компанию, настройки, роли, сотрудников и привязки учётных записей. */
+export async function resetDemoData(tx: Tx, clientId: string, dir = filesDir()): Promise<() => Promise<void>> {
+  await tx.query("select set_config('kam.purge', 'on', true)");
+  await tx.query('update kam.campaign set confirmation_document_id=null, final_document_id=null, confirmed_version_id=null, final_version_id=null where client_id=$1', [clientId]);
+  // Правила маршрутов по группам сетей ссылаются на удаляемые группы.
+  await tx.query('delete from kam.route_rule where client_id=$1 and network_group_id is not null', [clientId]);
+  for (const t of DATA_TABLES) await tx.query(`delete from kam.${t} where client_id = $1`, [clientId]);
+  await tx.query(`update kam.client_setting set settings = settings - 'demo' where client_id=$1`, [clientId]);
+  // Файлы удаляются после фиксации транзакции: документов компании в базе больше нет.
+  return () => rm(path.join(dir, clientId), { recursive: true, force: true });
+}
+
+/** Колонки дат демо-данных, которые сдвигаются вместе (§13.5). Периоды условий и прошлый год не сдвигаются: они привязаны к кварталам. */
+const SHIFT: Record<string, string[]> = {
+  campaign: ['created_at', 'updated_at', 'stage_changed_at', 'confirmed_at', 'finalized_at', 'control_overdue_notified_at', 'control_date'],
+  campaign_event: ['at'],
+  offer_version: ['created_at'],
+  document: ['uploaded_at', 'archived_at'],
+  approval: ['submitted_at', 'finished_at'],
+  approval_step: ['activated_at', 'decided_at', 'reminded_at', 'overdue_notified_at', 'due_date'],
+  activity: ['at', 'done_at', 'created_at'],
+  campaign_comment: ['created_at'],
+  network_contact: ['created_at', 'updated_at', 'archived_at'],
+  notification: ['created_at', 'read_at'],
+};
+
+/** Сдвигает даты демо-данных так, чтобы день наполнения стал сегодняшним. Возвращает сдвиг в днях. */
+export async function shiftDemoDates(tx: Tx, clientId: string, today = todayIso()): Promise<number> {
+  const s = (await tx.query<{ d: string | null }>(`select settings->'demo'->>'filled_on' d from kam.client_setting where client_id=$1`, [clientId])).rows[0]?.d;
+  if (!s) throw new Error('NO_DEMO_DATA');
+  const days = Math.round((Date.parse(today) - Date.parse(s)) / 86400_000);
+  if (days <= 0) return 0;
+  await tx.query("select set_config('kam.purge', 'on', true)");
+  for (const [table, cols] of Object.entries(SHIFT)) {
+    const set = cols.map((c) => `${c} = ${c} + make_interval(days => $2)`).join(', ');
+    await tx.query(`update kam.${table} set ${set} where client_id=$1`, [clientId, days]);
+  }
+  await tx.query(`update kam.substitution set valid = daterange(lower(valid) + $2::int, upper(valid) + $2::int, '[)') where client_id=$1`, [clientId, days]);
+  await writeSetting(tx, clientId, 'demo', { filled_on: today, shifted_days: days });
+  return days;
 }
 
 // Версии, прошлый период и документы демо-набора -----------------------------
@@ -397,15 +462,6 @@ async function seedVersions(tx: Tx, o: {
   }
 }
 
-/** Пересоздаёт демо-набор, если сохранённая версия набора устарела. Пароль демо-пользователей не меняется. */
-export async function upgradeDemo(db: Db, password: string, domain?: string): Promise<boolean> {
-  const c = (await db.query<{ id: string; v: number | null }>(
-    `select c.id, (s.settings->>'demo_version')::int v from kam.client c left join kam.client_setting s on s.client_id = c.id where c.code=$1`, [DEMO_CODE])).rows[0];
-  if (!c || (c.v ?? 1) >= DEMO_VERSION) return false;
-  await seedDemo(db, { password, reset: true, domain });
-  return true;
-}
-
 // Маршруты и согласования демо-набора ------------------------------------------
 
 async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string }) {
@@ -425,15 +481,25 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
     { key: 'default', name: 'По умолчанию', description: 'Для типов без отдельного правила: согласует руководитель КАМ.', def: true, tolInv: 0, tolTurn: 0,
       steps: [{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }] },
   ];
+  // Маршруты — настройки компании: повторное наполнение после сброса их не дублирует.
   const ids: Record<string, string> = {};
   for (const t of templates) {
-    ids[t.key] = randomUUID();
+    const found = (await tx.query<{ id: string }>(
+      t.def ? 'select id from kam.route_template where client_id=$1 and is_default and not archived'
+        : 'select id from kam.route_template where client_id=$1 and name=$2 and not archived', t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
+    ids[t.key] = found?.id ?? randomUUID();
+    if (found) continue;
     await tx.query(
       `insert into kam.route_template(client_id, id, name, description, is_default, steps, tolerance_investment_pct, tolerance_turnover_pct) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [o.clientId, ids[t.key], t.name, t.description, t.def, JSON.stringify(t.steps), t.tolInv, t.tolTurn]);
   }
-  await tx.query('insert into kam.route_rule(client_id, id, priority, template_id, campaign_type_id) values ($1,$2,10,$3,$4), ($1,$5,20,$6,$7)',
-    [o.clientId, randomUUID(), ids.annual, o.typeIds.annual, randomUUID(), ids.promo, o.typeIds.promo]);
+  for (const [priority, key] of [[10, 'annual'], [20, 'promo']] as const) {
+    const has = (await tx.query('select 1 from kam.route_rule where client_id=$1 and campaign_type_id=$2', [o.clientId, o.typeIds[key]])).rowCount;
+    if (!has) {
+      await tx.query('insert into kam.route_rule(client_id, id, priority, template_id, campaign_type_id) values ($1,$2,$3,$4,$5)',
+        [o.clientId, randomUUID(), priority, ids[key], o.typeIds[key]]);
+    }
+  }
   // Финансовый директор в отпуске — его шаги решает финансовый контролёр.
   await tx.query(`insert into kam.substitution(client_id, id, user_id, deputy_id, valid, comment, created_by) values ($1,$2,$3,$4, daterange($5::date, $6::date, '[]'), $7, $3)`,
     [o.clientId, randomUUID(), o.userIds['igor.vasiliev'], o.userIds['natalia.popova'], day(-2), day(9), 'Отпуск']);

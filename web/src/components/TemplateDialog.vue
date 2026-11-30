@@ -54,7 +54,7 @@
               <div class="conds">
                 <div v-for="(c, j) in s.conditions" :key="j" class="condRow">
                   <span class="condLabel">{{ COND_LABEL[c.kind] }}</span>
-                  <q-input v-if="c.kind === 'INVESTMENT_GTE'" v-model.number="c.amount" type="number" min="0" outlined dense hide-bottom-space suffix="₽" aria-label="Порог инвестиций" style="width: 180px" />
+                  <q-input v-if="c.kind === 'INVESTMENT_GTE'" v-model.number="c.amount" type="number" min="0" outlined dense hide-bottom-space :suffix="cur.sign" aria-label="Порог инвестиций" style="width: 180px" />
                   <q-input v-else-if="c.kind === 'GROWTH_GTE'" v-model.number="c.pct" type="number" outlined dense hide-bottom-space suffix="%" aria-label="Рост инвестиций" style="width: 120px" />
                   <q-select v-else-if="c.kind !== 'ROI_BELOW_PRIOR'" v-model="c.ids" :options="idOptions(c.kind)" multiple emit-value map-options use-chips outlined dense options-dense hide-bottom-space
                     :aria-label="COND_LABEL[c.kind]" style="flex: 1; min-width: 220px" />
@@ -103,6 +103,7 @@
 </template>
 
 <script setup lang="ts">
+import { cur } from '../store';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api, ApiError } from '../api';
 import { base, state } from '../store';

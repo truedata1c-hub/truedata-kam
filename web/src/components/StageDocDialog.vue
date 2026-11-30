@@ -46,7 +46,7 @@ const emit = defineEmits<{ close: []; done: [stage: string]; uploaded: [] }>();
 const { err, busy, run } = useCommand();
 const CFG = {
   CONFIRM: { title: 'Сеть подтвердила условия', sub: 'Приложите письмо или протокол, где сеть соглашается с условиями, или подписанный договор.', button: 'Подтверждено сетью', kinds: ['NETWORK_CONFIRMATION', 'SIGNED_CONTRACT'] },
-  FINALIZE: { title: 'Финальные условия', sub: 'Финальный файл условий хранится в кампании; позже он будет выгружаться в PharmaCheck по шаблону.', button: 'Зафиксировать финальные условия', kinds: ['FINAL_TERMS', 'SIGNED_CONTRACT'] },
+  FINALIZE: { title: 'Финальные условия', sub: 'Финальный файл условий хранится в кампании; позже он будет выгружаться в систему исполнения контрактов по шаблону.', button: 'Зафиксировать финальные условия', kinds: ['FINAL_TERMS', 'SIGNED_CONTRACT'] },
 };
 const cfg = computed(() => CFG[props.action]);
 const eligible = computed(() => props.documents.filter((d) => !d.archived_at && cfg.value.kinds.includes(d.kind)));

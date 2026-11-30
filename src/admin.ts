@@ -9,6 +9,7 @@ import { type Ctx, PERMISSIONS, SCOPES, type Permission, type Scope, requirePerm
 import { ensureRoleNotInRoutes } from './routes.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
 import { hashPassword, temporaryPassword } from './auth.js';
+import { TAX_ID, type Country } from './companies.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown, field: string, max: number, opt = false): string => {
@@ -25,14 +26,7 @@ const date = (v: unknown, field: string, opt = false): string | null => {
   return v;
 };
 
-/** Контрольное число ИНН (10 или 12 цифр) по правилам ФНС. */
-export function innValid(inn: string): boolean {
-  if (!/^\d{10}$|^\d{12}$/.test(inn)) return false;
-  const d = [...inn].map(Number);
-  const sum = (w: number[], n: number) => (w.reduce((a, k, i) => a + k * d[i]!, 0) % 11) % 10 === d[n];
-  if (inn.length === 10) return sum([2, 4, 10, 3, 5, 9, 4, 6, 8], 9);
-  return sum([7, 2, 4, 10, 3, 5, 9, 4, 6, 8], 10) && sum([3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8], 11);
-}
+export { innValid } from './companies.js';
 
 // Роли ---------------------------------------------------------------------
 
@@ -133,12 +127,18 @@ export async function inviteUser(tx: Tx, ctx: Ctx, b: Record<string, unknown>): 
   const roles = await roleIds(tx, ctx, b.role_ids ?? []);
   let user = (await tx.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0];
   let tempPassword: string | null = null;
+  // Учётная запись общая для всех компаний модуля: сотрудника другой компании подключает только администратор TrueData (§13.4).
+  if (user && (await tx.query('select 1 from kam.membership where user_id=$1 and client_id<>$2', [user.id, ctx.clientId])).rowCount) {
+    throw new ApiError(409, 'ACCOUNT_IN_USE', 'Эта почта уже используется в другой компании модуля. Подключить её может администратор TrueData.', {}, 'email');
+  }
   if (!user) {
     if (!name) throw required('display_name', 'Укажите имя сотрудника.');
-    tempPassword = temporaryPassword();
+    // При входе только через платформу пароль модуля не выдаётся: учётная запись найдётся по почте при первом входе.
+    const platformOnly = (await tx.query<{ login_mode: string }>('select login_mode from kam.client where id=$1', [ctx.clientId])).rows[0]!.login_mode === 'PLATFORM';
+    tempPassword = platformOnly ? null : temporaryPassword();
     user = { id: randomUUID() };
-    await tx.query('insert into kam.app_user(id, email, display_name, password_hash, must_change_password) values ($1,$2,$3,$4,true)',
-      [user.id, email, name, await hashPassword(tempPassword)]);
+    await tx.query('insert into kam.app_user(id, email, display_name, password_hash, must_change_password) values ($1,$2,$3,$4,$5)',
+      [user.id, email, name, tempPassword ? await hashPassword(tempPassword) : null, Boolean(tempPassword)]);
   }
   const m = (await tx.query('select active from kam.membership where client_id=$1 and user_id=$2', [ctx.clientId, user.id])).rows[0];
   if (m?.active) throw new ApiError(422, 'ALREADY_MEMBER', 'Сотрудник уже есть в списке.', {}, 'email');
@@ -212,6 +212,8 @@ export async function resetPassword(tx: Tx, ctx: Ctx, userId: string): Promise<C
     `select (select count(*)::int from kam.membership m where m.user_id = u.id and m.client_id <> $2) others,
             exists (select 1 from kam.external_identity x where x.user_id = u.id) sso
        from kam.app_user u where u.id = $1 for update`, [userId, ctx.clientId])).rows[0]!;
+  const mode = (await tx.query<{ login_mode: string }>('select login_mode from kam.client where id=$1', [ctx.clientId])).rows[0]!.login_mode;
+  if (mode === 'PLATFORM') throw new ApiError(422, 'PLATFORM_ONLY', 'Компания входит только через платформу — пароль модуля сотрудникам не выдаётся.');
   if (u.others) throw new ApiError(422, 'USER_SHARED', 'Сотрудник работает и в других компаниях модуля — его пароль сбрасывает администратор стенда.');
   if (u.sso) throw new ApiError(422, 'SSO_USER', 'Сотрудник входит из платформы — пароль модуля ему не выдаётся: вход контролирует платформа.');
   const temp = temporaryPassword();
@@ -365,7 +367,8 @@ export async function saveLegalEntity(tx: Tx, ctx: Ctx, networkId: string, id: s
   const name = text(b.name, 'name', 250);
   if (id === null) {
     const inn = typeof b.inn === 'string' ? b.inn.replace(/\s/g, '') : '';
-    if (!innValid(inn)) throw invalid('inn', 'ИНН должен содержать 10 или 12 цифр с верным контрольным числом.');
+    const country = (await tx.query<{ country: Country }>('select country from kam.client where id=$1', [ctx.clientId])).rows[0]!.country;
+    if (!TAX_ID[country].valid(inn)) throw invalid('inn', TAX_ID[country].hint);
     const lid = randomUUID();
     await tx.query('insert into kam.legal_entity(client_id, id, network_id, inn, name) values ($1,$2,$3,$4,$5)', [ctx.clientId, lid, networkId, inn, name]);
     await audit(tx, ctx, { entityType: 'legal_entity', entityId: lid, action: 'CREATE', after: { network_id: networkId, inn, name } });

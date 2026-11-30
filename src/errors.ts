@@ -27,7 +27,7 @@ export function fromPg(e: unknown): ApiError | null {
   }
   if (err?.code === '23505') {
     const c = err.constraint ?? '';
-    if (c.includes('inn')) return new ApiError(422, 'DUPLICATE', 'Юрлицо с таким ИНН уже есть.', {}, 'inn');
+    if (c.includes('inn')) return new ApiError(422, 'DUPLICATE', 'Юрлицо с таким ИНН или БИН уже есть.', {}, 'inn');
     if (c.includes('name')) return new ApiError(422, 'DUPLICATE', 'Запись с таким названием уже есть.', {}, 'name');
     return new ApiError(422, 'DUPLICATE', 'Такая запись уже есть.', { constraint: c });
   }

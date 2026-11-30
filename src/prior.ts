@@ -1,6 +1,7 @@
 // Прошлые периоды (ТЗ §6.3): план и факт по сети × бренду × кварталу. Этап 1 — загрузка администратором из Excel;
 // этап 2 — автоматически из PharmaCheck по ИНН сети. Загрузка заменяет данные выбранного года целиком.
 
+import { currencyOf } from './money.js';
 import { todayIso } from './time.js';
 import type { FastifyRequest } from 'fastify';
 import type { Tx } from './db.js';
@@ -41,7 +42,7 @@ export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {
       where p.client_id=$1 and p.year=$2 order by n.name, b.name, p.quarter`, [ctx.clientId, y]);
   const networks = (await ctx.db.query<{ name: string }>('select name from kam.network where client_id=$1 and not archived order by name', [ctx.clientId])).rows.map((r) => r.name);
   const brands = (await ctx.db.query<{ name: string }>('select name from kam.brand where client_id=$1 and not archived order by name', [ctx.clientId])).rows.map((r) => r.name);
-  return priorTemplate({ year: y, rows, networks, brands });
+  return priorTemplate({ year: y, rows, networks, brands, currency: await currencyOf(ctx.db, ctx.clientId) });
 }
 
 /** Загрузка всё-или-ничего: при любой ошибке данные не меняются и возвращается список ошибок по строкам. */

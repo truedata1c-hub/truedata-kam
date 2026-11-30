@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { createPool, migrate } from './db.js';
 import { ssoConfigFromEnv } from './sso.js';
-import { upgradeDemo } from './demo.js';
 import { processOutbox, runSchedule } from './notify.js';
 import { housekeeping } from './housekeeping.js';
 
@@ -20,7 +19,8 @@ if (process.env.MIGRATE_ON_START !== 'false') {
 }
 
 const sso = ssoConfigFromEnv();
-const demo = process.env.DEMO_PLATFORM_PASSWORD && process.env.SSO_DEMO_PRIVATE_KEY && sso
+// Страница-имитация платформы /demo-platform — инструмент разработчика: по умолчанию выключена (ТЗ §13.6).
+const demo = process.env.DEMO_PLATFORM === 'on' && process.env.DEMO_PLATFORM_PASSWORD && process.env.SSO_DEMO_PRIVATE_KEY && sso
   ? { password: process.env.DEMO_PLATFORM_PASSWORD, privateKey: process.env.SSO_DEMO_PRIVATE_KEY, issuer: sso.issuer, audience: sso.audience, clientCode: process.env.DEMO_CLIENT_CODE ?? 'DEMO' }
   : null;
 
@@ -32,13 +32,6 @@ const app = await buildApp({
 });
 const port = Number(process.env.PORT ?? 8080);
 await app.listen({ host: process.env.HOST ?? '0.0.0.0', port });
-
-// Стенд: при выпуске с новой версией демо-набора набор пересоздаётся после запуска (пароли демо-пользователей прежние).
-if (process.env.DEMO_AUTO_UPGRADE === '1' && process.env.KAM_DEMO_PASSWORD) {
-  upgradeDemo(db, process.env.KAM_DEMO_PASSWORD, process.env.DEMO_EMAIL_DOMAIN)
-    .then((done) => { if (done) app.log.info('demo data set upgraded'); })
-    .catch((e) => app.log.error(e, 'demo upgrade failed'));
-}
 
 // Фоновые задачи: очередь писем — раз в 30 секунд, напоминания и просрочки — раз в 5 минут.
 let busyMail = false, busySchedule = false;

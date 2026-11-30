@@ -18,6 +18,8 @@ export interface Principal {
   clientIds: Set<string>;
   mustChangePassword: boolean;
   via: 'PASSWORD' | 'SSO';
+  /** Администратор TrueData (роль уровня стенда, §13.2): раздел «Компании», без доступа к данным компаний. */
+  platformAdmin: boolean;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -95,20 +97,28 @@ export async function logout(db: Db, token: string): Promise<void> {
   await db.query('delete from kam.session where token_hash = $1', [tokenHash(token)]);
 }
 
-export async function principalFromToken(db: Db, token: string | undefined, clientId?: string): Promise<Principal | null> {
+/**
+ * Сессия → пользователь и его компании. Компания доступна, если она работает, членство действует и способ входа
+ * сессии разрешён компанией: при «только через платформу» сессия по паролю её не открывает (§13.3).
+ * С брендом адреса (§13.3.1) доступны только компании этого бренда.
+ */
+export async function principalFromToken(db: Db, token: string | undefined, clientId?: string, brand?: string): Promise<Principal | null> {
   if (!token) return null;
-  const { rows } = await db.query<{ id: string; email: string; display_name: string; member_name: string | null; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; client_id: string | null }>(
-    `select u.id, u.email, u.display_name, m.display_name member_name, u.must_change_password, s.via, m.client_id
+  const { rows } = await db.query<{ id: string; email: string; display_name: string; member_name: string | null; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; client_id: string | null; platform_admin: boolean }>(
+    `select u.id, u.email, u.display_name, m.display_name member_name, u.must_change_password, s.via, c.id client_id, u.platform_admin
        from kam.session s join kam.app_user u on u.id = s.user_id
        left join kam.membership m on m.user_id = u.id and m.active
-      where s.token_hash = $1 and s.expires_at > now() and not u.disabled`, [tokenHash(token)]);
+       left join kam.client c on c.id = m.client_id and not c.disabled
+             and (c.login_mode = 'PLATFORM_AND_PASSWORD' or s.via = 'SSO') and ($2::text is null or c.brand = $2)
+      where s.token_hash = $1 and s.expires_at > now() and not u.disabled`, [tokenHash(token), brand ?? null]);
   const first = rows[0];
   if (!first) return null;
-  const member = rows.length === 1 ? first : rows.find((r) => r.client_id === clientId);
+  const usable = rows.filter((r) => r.client_id);
+  const member = usable.length === 1 ? usable[0] : usable.find((r) => r.client_id === clientId);
   return {
     userId: first.id, email: first.email, displayName: member?.member_name ?? first.display_name, via: first.via,
-    mustChangePassword: first.via === 'PASSWORD' && first.must_change_password,
-    clientIds: new Set(rows.map((r) => r.client_id).filter((c): c is string => Boolean(c))),
+    mustChangePassword: first.via === 'PASSWORD' && first.must_change_password, platformAdmin: first.platform_admin,
+    clientIds: new Set(usable.map((r) => r.client_id!)),
   };
 }
 

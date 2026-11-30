@@ -52,7 +52,7 @@ export async function normalizeCells(q: Q, clientId: string, periods: Period[], 
     const vals = { investment: 0, turnover: 0 };
     for (const k of ['investment', 'turnover'] as const) {
       const v = cell[k] === undefined || cell[k] === null || cell[k] === '' ? 0 : Number(cell[k]);
-      if (!Number.isFinite(v) || v < 0 || v > MAX_AMOUNT) throw invalid('cells', 'Суммы — неотрицательные числа не больше триллиона рублей.', 'INVALID_AMOUNT');
+      if (!Number.isFinite(v) || v < 0 || v > MAX_AMOUNT) throw invalid('cells', 'Суммы — неотрицательные числа не больше триллиона.', 'INVALID_AMOUNT');
       vals[k] = money(v);
     }
     if (!byBrand.has(cell.brand_id)) byBrand.set(cell.brand_id, new Map());
