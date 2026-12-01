@@ -41,7 +41,11 @@ export async function listDocuments(ctx: Ctx, campaignId: string) {
 /**
  * forContract — файл из мастера импорта договора (§6.5): тип «Файл для договора», допускается и на этапе «Завершена».
  */
-export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, o: { forContract?: boolean } = {}): Promise<CommandResult> {
+/**
+ * forContract — файл из мастера импорта (§6.5): тип «Файл для договора», допускается и на этапе «Завершена».
+ * beforeWrite — проверка вызывающего в начале транзакции записи, до блокировки кампании (мастер перепроверяет права).
+ */
+export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, o: { forContract?: boolean; beforeWrite?: (tx: Tx) => Promise<unknown> } = {}): Promise<CommandResult> {
   const c = await visibleCampaign(ctx, campaignId);
   const locked = (stage: string) => (o.forContract ? stage === 'CANCELLED' : CLOSED.includes(stage));
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
@@ -65,6 +69,7 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются.', 'FILE_TYPE_BLOCKED');
 
   return withTx(ctx.db, async (tx) => {
+    if (o.beforeWrite) await o.beforeWrite(tx);
     const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
     if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
     if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');

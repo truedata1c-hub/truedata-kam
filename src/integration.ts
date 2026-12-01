@@ -135,7 +135,9 @@ export async function listFiles(ctx: Ctx, campaignId: string) {
 export const sendFile = (ctx: Ctx, campaignId: string, docId: string, reply: FastifyReply, frameAncestors: string) =>
   documents.sendFile(ctx, campaignId, docId, false, reply, frameAncestors);
 
-export const uploadFile = (ctx: Ctx, campaignId: string, req: FastifyRequest) => documents.upload(ctx, campaignId, req, { forContract: true });
+/** Файл из мастера: права, закрепление и этап перепроверяются под блокировками в транзакции записи. */
+export const uploadFile = (ctx: Ctx, campaignId: string, req: FastifyRequest) =>
+  documents.upload(ctx, campaignId, req, { forContract: true, beforeWrite: (tx) => lockForHandoff(tx, ctx, campaignId, true) });
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max + 1) : '');
 

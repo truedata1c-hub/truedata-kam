@@ -221,30 +221,43 @@ test('после отката на v0.7.2 очистка компании со �
   }
 });
 
-test('право, отозванное во время записи связи, операцию не пропускает', async () => {
-  const uid = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [fin.owner])).rows[0]!.id;
+/** Администратор меняет роли сотрудника (как updateUser: блокирует членство), пока запрос мастера уже начат. */
+async function revokeDuring(email: string, request: () => Promise<{ statusCode: number; body: string }>) {
+  const uid = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0]!.id;
   const saved = (await env.db.query<{ role_id: string }>('select role_id from kam.user_business_role where client_id=$1 and user_id=$2', [env.demo, uid])).rows;
-  const content = Buffer.from(`гонка ${randomUUID()}`);
-  const sha = createHash('sha256').update(content).digest('hex');
-  const m = multipart('Гонка.csv', content);
-  // Сначала снимаем действующую связь (C-3 из предыдущего теста), чтобы новая регистрация была возможна.
-  await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-3' });
-  assert.equal((await env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m.type } })).statusCode, 201);
-  // Администратор меняет роли сотрудника (как updateUser: блокирует членство) — пока запрос мастера уже начат.
   const admin = await env.db.connect();
   try {
     await admin.query('begin');
     await admin.query('select 1 from kam.membership where client_id=$1 and user_id=$2 for update', [env.demo, uid]);
     await admin.query('delete from kam.user_business_role where client_id=$1 and user_id=$2', [env.demo, uid]);
-    const pending = wizard('POST', `${I(fin.id)}/contract`, fin.owner,
-      { contract_id: 'C-R', contract_number: 'R/2027', contract_url: 'https://app.truedata.test/contracts/C-R', file_sha256: sha });
+    const pending = request();
     await new Promise((r) => setTimeout(r, 300));
     await admin.query('commit');
-    const r = await pending;
-    assert.equal(r.statusCode, 404, r.body);
-    assert.equal((await env.db.query("select 1 from kam.campaign_contract where client_id=$1 and contract_id='C-R'", [env.demo])).rowCount, 0);
+    return await pending;
   } finally {
     admin.release();
     for (const x of saved) await env.db.query('insert into kam.user_business_role(client_id, user_id, role_id) values ($1,$2,$3) on conflict do nothing', [env.demo, uid, x.role_id]);
   }
+}
+
+test('право, отозванное во время записи связи или приёма файла, операцию не пропускает', async () => {
+  const content = Buffer.from(`гонка ${randomUUID()}`);
+  const sha = createHash('sha256').update(content).digest('hex');
+  const upload = (name: string, body: Buffer) => {
+    const m = multipart(name, body);
+    return env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m.type } });
+  };
+  // Сначала снимаем действующую связь (C-3 из предыдущего теста), чтобы новая регистрация была возможна.
+  await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-3' });
+  assert.equal((await upload('Гонка.csv', content)).statusCode, 201);
+  const r = await revokeDuring(fin.owner, () => wizard('POST', `${I(fin.id)}/contract`, fin.owner,
+    { contract_id: 'C-R', contract_number: 'R/2027', contract_url: 'https://app.truedata.test/contracts/C-R', file_sha256: sha }));
+  assert.equal(r.statusCode, 404, r.body);
+  assert.equal((await env.db.query("select 1 from kam.campaign_contract where client_id=$1 and contract_id='C-R'", [env.demo])).rowCount, 0);
+
+  const other = Buffer.from(`файл ${randomUUID()}`);
+  const u = await revokeDuring(fin.owner, () => upload('После отзыва.csv', other));
+  assert.equal(u.statusCode, 404, u.body);
+  const otherSha = createHash('sha256').update(other).digest('hex');
+  assert.equal((await env.db.query('select 1 from kam.document where client_id=$1 and sha256=$2', [env.demo, otherSha])).rowCount, 0);
 });
