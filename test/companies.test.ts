@@ -6,6 +6,10 @@ import { setup, api, C, PASSWORD, type TestEnv } from './helpers.js';
 import { signToken } from '../src/sso.js';
 import { createUser } from '../src/auth.js';
 import { binValid } from '../src/companies.js';
+import { parseVersion } from '../src/excel.js';
+import { blobPath, filesDir } from '../src/files.js';
+import type { Period } from '../src/periods.js';
+import { readFile } from 'node:fs/promises';
 
 let env: TestEnv;
 let call: ReturnType<typeof api>;
@@ -570,6 +574,39 @@ test('казахстанский демо-набор: сети с БИН по р
       join kam.app_user d on d.id=s.deputy_id where s.client_id=$1`, kzt.id);
   assert.equal(sub.length, 1);
   assert.equal(sub[0]!.deputy, 'Марат Жаксыбеков');
+
+  // Вложения версий — в валюте компании: КАМ может загрузить файл обратно как основу следующей версии.
+  const roundTrip = async (id: string, currency: 'KZT' | 'EUR') => {
+    const docs = await q<{ sha256: string; periods: Period[]; brands: { id: string; name: string }[] }>(
+      `select d.sha256, v.periods, (select json_agg(json_build_object('id', b.id, 'name', b.name)) from kam.brand b where b.client_id = v.client_id) brands
+         from kam.offer_version_document vd join kam.document d on d.client_id = vd.client_id and d.id = vd.document_id
+         join kam.offer_version v on v.client_id = vd.client_id and v.id = vd.version_id where vd.client_id=$1 limit 3`, id);
+    assert.ok(docs.length > 0);
+    for (const d of docs) {
+      const parsed = await parseVersion(await readFile(blobPath(filesDir(), id, d.sha256)), d.periods, d.brands, currency);
+      assert.deepEqual(parsed.issues, [], `${currency}: ${JSON.stringify(parsed.issues)}`);
+      assert.ok(parsed.cells.length > 0);
+    }
+  };
+  await roundTrip(kzt.id, 'KZT');
+
+  // Сброс, смена валюты на евро и повторное наполнение: штатные маршруты пересчитываются (25 тыс. € и 1 тыс. €),
+  // маршрут, изменённый администратором, остаётся как есть.
+  await env.db.query("update kam.route_template set description='Настроено администратором' where client_id=$1 and name='Разовая акция'", [kzt.id]);
+  assert.equal((await call(`${P}/companies/${kzt.id}/demo/reset`, { as: ROOT, body: { confirm_code: 'DEMO_KZ_T' } })).status, 200);
+  const toEur = await call(`${P}/companies/${kzt.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'EUR' } });
+  assert.equal(toEur.status, 200, toEur.body);
+  assert.equal((await call(`${P}/companies/${kzt.id}/demo/fill`, { as: ROOT, body: { key_emails: keys('1') } })).status, 200);
+  const switched = await q<{ name: string; description: string; steps: { conditions: { amount: number }[] }[] }>(
+    "select name, description, steps from kam.route_template where client_id=$1 and name in ('Годовые условия', 'Разовая акция') order by name", kzt.id);
+  assert.match(switched[0]!.description, /от 25 тыс\. €\.$/);
+  assert.equal(switched[0]!.steps.at(-1)!.conditions[0]!.amount, 25_000);
+  assert.equal(switched[1]!.description, 'Настроено администратором');
+  // Кампания с инвестициями выше порога в евро снова требует финансового директора.
+  const cfoSteps = await q<{ n: number }>(`select count(*)::int n from kam.approval_step s join kam.approval a on a.client_id=s.client_id and a.id=s.approval_id
+      where s.client_id=$1 and s.title='Финансовый директор' and s.status <> 'SKIPPED' and a.total_investment >= 25000`, kzt.id);
+  assert.ok(cfoSteps[0]!.n > 0);
+  await roundTrip(kzt.id, 'EUR');
 
   // Та же компания в евро: пороги 25 тыс. € и 1 тыс. €, суммы — целые евро.
   const eur = await made('DEMO_KZ_E', 'EUR', '2');

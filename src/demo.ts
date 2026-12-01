@@ -421,7 +421,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
         stage: isAssort ? pick(['PREPARATION', 'NEGOTIATION', 'APPROVAL']) : pick(['FINAL', 'CONFIRMED', 'CLOSED']), created: day(-Math.floor(10 + r() * 70)) });
     }
     await tx.query('insert into kam.campaign_counter(client_id, last_no) values ($1,$2)', [clientId, number]);
-    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big, scale, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir() });
+    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big, scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir() });
     await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today, market: m, scale, sign: CURRENCY_SIGN[currency], show: Boolean(opts.keyEmails && Object.keys(opts.keyEmails).length) });
     await seedApprovals(tx, { clientId, made, today });
     await seedCommunications(tx, { clientId, made, nets, userIds, today, market: m, filesDir: opts.filesDir ?? filesDir() });
@@ -505,7 +505,7 @@ async function seedVersions(tx: Tx, o: {
   clientId: string; nets: { id: string; name: string; kam: string }[];
   made: { id: string; net: { id: string; name: string }; type: string; from: string; to: string; stage: string; owner: string; times: Date[] }[];
   brandIds: Record<string, string>; userIds: Record<string, string>; typeSplit: Record<string, string>; filesDir: string;
-  big: string[]; scale: number;
+  big: string[]; scale: number; currency: Currency;
 }) {
   const r = rng(20261117);
   const between = (a: number, b: number) => a + r() * (b - a);
@@ -600,7 +600,7 @@ async function seedVersions(tx: Tx, o: {
         [o.clientId, id, JSON.stringify(cells)]);
       // Файл предложения версии — в том же шаблоне, что скачивает КАМ.
       const fileName = `${c.net.name} — условия, версия ${v}.xlsx`;
-      const buf = await versionTemplate({ title: `${c.net.name}: предложение, версия ${v}`, periods, brands: brandList.filter((b) => cells.some((x) => x.brand_id === b.id)), cells });
+      const buf = await versionTemplate({ title: `${c.net.name}: предложение, версия ${v}`, periods, brands: brandList.filter((b) => cells.some((x) => x.brand_id === b.id)), cells, currency: o.currency });
       const stored = await storeBuffer(o.filesDir, o.clientId, buf);
       const docId = randomUUID();
       await tx.query(
@@ -624,40 +624,63 @@ function canonical(v: unknown): string {
   return JSON.stringify(v ?? null);
 }
 
-async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string;
-  market: DemoMarket; scale: number; sign: string; show?: boolean }) {
-  const day = (offset: number) => new Date(Date.parse(o.today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
-  // Пороги в валюте компании: 10 млн ₽ и 250 тыс. ₽ российского набора, пересчитанные и округлённые до «круглых» сумм.
-  const cfoAt = o.scale === 1 ? 10_000_000 : niceAmount(10_000_000 * o.scale);
-  const ctrlAt = o.scale === 1 ? 250_000 : niceAmount(250_000 * o.scale);
-  const cfoLabel = amountLabel(cfoAt, o.sign);
-  const ctrlLabel = amountLabel(ctrlAt, o.sign);
-  const templates = [
+type RouteTemplateSeed = { key: string; name: string; description: string; def: boolean; tolInv: number; tolTurn: number; steps: { title: string; assignee: Record<string, unknown>; conditions: { kind: string; amount: number }[]; deadline_days: number }[] };
+
+/**
+ * Штатные маршруты демо-набора для масштаба сумм (рынок × валюта) и режима показа. Пороги — 10 млн ₽ и 250 тыс. ₽
+ * российского набора, пересчитанные в валюту компании и округлённые до «круглых» сумм.
+ */
+function routeTemplates(roleIds: Record<string, string>, scale: number, sign: string, show: boolean): RouteTemplateSeed[] {
+  const cfoAt = scale === 1 ? 10_000_000 : niceAmount(10_000_000 * scale);
+  const ctrlAt = scale === 1 ? 250_000 : niceAmount(250_000 * scale);
+  const cfoLabel = amountLabel(cfoAt, sign);
+  const ctrlLabel = amountLabel(ctrlAt, sign);
+  const templates: RouteTemplateSeed[] = [
     { key: 'annual', name: 'Годовые условия', description: `Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от ${cfoLabel}.`, def: false, tolInv: 2, tolTurn: 5,
       steps: [
         { title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 },
         { title: 'Национальный руководитель', assignee: { kind: 'MANAGER', level: 2 }, conditions: [], deadline_days: 3 },
-        { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: o.roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: cfoAt }], deadline_days: 5 },
+        { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: cfoAt }], deadline_days: 5 },
       ] },
     { key: 'promo', name: 'Разовая акция', description: `Руководитель КАМ → финансовый контролёр при инвестициях от ${ctrlLabel}.`, def: false, tolInv: 0, tolTurn: 0,
       steps: [
         { title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 2 },
-        { title: 'Финансовый контролёр', assignee: { kind: 'ROLE', role_id: o.roleIds.controller, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 },
+        { title: 'Финансовый контролёр', assignee: { kind: 'ROLE', role_id: roleIds.controller, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 },
       ] },
     { key: 'default', name: 'По умолчанию', description: 'Для типов без отдельного правила: согласует руководитель КАМ.', def: true, tolInv: 0, tolTurn: 0,
       steps: [{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }] },
   ];
-  // Стандартные маршруты в том виде, как их создавал генератор: только такие маршруты наполнение показа переводит
-  // на путь без вымышленных согласующих; изменённые администратором остаются как есть.
-  // Сравнивается полный набор настроек: описание, шаги с исполнителями, условиями и сроками, допуски.
-  const standard = new Map(templates.map((t) => [t.name, { description: t.description, steps: canonical(t.steps), tolInv: t.tolInv, tolTurn: t.tolTurn }]));
   // Показ из платформы (§13.5): путь «КАМ → руководитель КАМ → финансовый директор» проходят три учётные записи платформы,
   // поэтому шагов вымышленных национального руководителя и финансового контролёра в маршрутах нет.
-  if (o.show) {
+  if (show) {
     templates[0]!.description = `Руководитель КАМ → финансовый директор при инвестициях от ${cfoLabel}.`;
     templates[0]!.steps = templates[0]!.steps.filter((s) => s.title !== 'Национальный руководитель');
     templates[1]!.description = `Руководитель КАМ → финансовый директор при инвестициях от ${ctrlLabel}.`;
-    templates[1]!.steps = [templates[1]!.steps[0]!, { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: o.roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 }];
+    templates[1]!.steps = [templates[1]!.steps[0]!, { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 }];
+  }
+  return templates;
+}
+
+async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string;
+  market: DemoMarket; scale: number; sign: string; show?: boolean }) {
+  const day = (offset: number) => new Date(Date.parse(o.today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
+  const templates = routeTemplates(o.roleIds, o.scale, o.sign, Boolean(o.show));
+  // Штатные маршруты в том виде, как их мог создать генератор: при любом рынке и валюте компании (до сброса её
+  // страну и валюту могли сменить) и, при наполнении для показа, в обоих режимах. Такие маршруты повторное
+  // наполнение приводит к текущим валюте и режиму; изменённые администратором остаются как есть.
+  // Сравнивается полный набор настроек: описание, шаги с исполнителями, условиями и сроками, допуски, признак «по умолчанию».
+  const sig = (t: { description: string | null; steps: unknown; tolInv: number; tolTurn: number; def: boolean }) =>
+    canonical([t.description, t.steps, Number(t.tolInv), Number(t.tolTurn), t.def]);
+  const standard = new Map<string, Set<string>>();
+  for (const market of Object.values(DEMO_MARKETS)) {
+    for (const cur of Object.keys(PER_RUB) as Currency[]) {
+      for (const show of o.show ? [false, true] : [false]) {
+        for (const t of routeTemplates(o.roleIds, market.scale * PER_RUB[cur], CURRENCY_SIGN[cur], show)) {
+          if (!standard.has(t.name)) standard.set(t.name, new Set());
+          standard.get(t.name)!.add(sig(t));
+        }
+      }
+    }
   }
   // Маршруты — настройки компании: повторное наполнение после сброса их не дублирует.
   const ids: Record<string, string> = {};
@@ -667,11 +690,8 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
         where client_id=$1 and ${t.def ? 'is_default' : 'name=$2'} and not archived`, t.def ? [o.clientId] : [o.clientId, t.name])).rows[0];
     ids[t.key] = found?.id ?? randomUUID();
     if (found) {
-      const std = standard.get(t.name);
-      // Признак «по умолчанию» — тоже настройка: маршрут, ставший маршрутом по умолчанию, пользовательский.
-      const untouched = std && found.is_default === t.def && found.description === std.description && canonical(found.steps) === std.steps
-        && Number(found.tol_inv) === std.tolInv && Number(found.tol_turn) === std.tolTurn;
-      if (o.show && !t.def && untouched && found.description !== t.description) {
+      const current = sig({ description: found.description, steps: found.steps, tolInv: Number(found.tol_inv), tolTurn: Number(found.tol_turn), def: found.is_default });
+      if (standard.get(t.name)?.has(current) && current !== sig(t)) {
         await tx.query('update kam.route_template set description=$3, steps=$4, revision=revision+1, updated_at=now() where client_id=$1 and id=$2', [o.clientId, found.id, t.description, JSON.stringify(t.steps)]);
       }
       continue;
