@@ -115,7 +115,7 @@ export async function saveActivity(tx: Tx, ctx: Ctx, campaignId: string, id: str
   await lockCampaignRecord(tx, ctx.clientId, campaignId);
   const c = await campaignOf(tx, ctx, campaignId);
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (['CANCELLED', 'CLOSED'].includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта.');
+  if (['CANCELLED', 'CLOSED'].includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена.');
   let before: { status: string } | undefined;
   if (id) {
     if (!isUuid(id)) throw notFound();

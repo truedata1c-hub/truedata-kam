@@ -21,7 +21,7 @@
           <button v-if="has('START_NEGOTIATION')" class="tdBtn primary" :disabled="busy" @click="move('START_NEGOTIATION')"><span>Начать переговоры</span><Icon id="arrow-right" :size="15" /></button>
           <button v-if="has('CONFIRM')" class="tdBtn primary" @click="stageDoc = 'CONFIRM'"><Icon id="check-done-01" :size="15" /><span>Подтверждено сетью</span></button>
           <button v-if="has('FINALIZE')" class="tdBtn primary" @click="stageDoc = 'FINALIZE'"><Icon id="file-05" :size="15" /><span>Финальные условия</span></button>
-          <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Закрыть кампанию</button>
+          <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Завершить кампанию</button>
           <button v-if="c.transfer_url" class="tdBtn primary" @click="transfer"><Icon id="file-05" :size="15" /><span>Передать в договоры</span></button>
         </div>
       </div>
@@ -38,7 +38,7 @@
           <a v-if="c.contract.contract_url" :href="c.contract.contract_url" target="_top" class="docLink">открыть</a><template v-else>создан</template> · {{ fmtDate(c.contract.linked_at) }} · файл «{{ c.contract.file_name }}»</span>
       </div>
       <div v-if="c.stage === 'CANCELLED'" class="banner error" style="margin-top: 10px"><Icon id="x-circle" :size="15" /><span><b>Кампания отменена.</b> {{ c.cancel_reason }}</span></div>
-      <div v-else-if="c.stage === 'CLOSED'" class="banner info" style="margin-top: 10px"><Icon id="check-circle" :size="15" /><span>Кампания закрыта: условия переданы в контроль исполнения.</span></div>
+      <div v-else-if="c.stage === 'CLOSED'" class="banner info" style="margin-top: 10px"><Icon id="check-circle" :size="15" /><span>Кампания завершена: переговоры проведены, условия зафиксированы.</span></div>
     </div>
 
     <!-- Предложение: текущая или выбранная версия -->

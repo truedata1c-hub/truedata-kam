@@ -2,10 +2,10 @@ import { cur } from './store';
 export const STAGES = ['PREPARATION', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'] as const;
 export const STAGE_LABEL: Record<string, string> = {
   PREPARATION: 'Подготовка', NEGOTIATION: 'Переговоры с сетью', APPROVAL: 'Внутреннее согласование', APPROVED: 'Согласовано внутри',
-  CONFIRMED: 'Подтверждено сетью', FINAL: 'Финальные условия', CANCELLED: 'Отменена', CLOSED: 'Закрыта',
+  CONFIRMED: 'Подтверждено сетью', FINAL: 'Финальные условия', CANCELLED: 'Отменена', CLOSED: 'Завершена',
 };
 export const STAGE_SHORT: Record<string, string> = {
-  PREPARATION: 'Подготовка', NEGOTIATION: 'Переговоры', APPROVAL: 'Согласование', APPROVED: 'Согласовано', CONFIRMED: 'Подтверждено', FINAL: 'Финал', CANCELLED: 'Отменена', CLOSED: 'Закрыта',
+  PREPARATION: 'Подготовка', NEGOTIATION: 'Переговоры', APPROVAL: 'Согласование', APPROVED: 'Согласовано', CONFIRMED: 'Подтверждено', FINAL: 'Финал', CANCELLED: 'Отменена', CLOSED: 'Завершена',
 };
 export const STAGE_TONE: Record<string, string> = {
   PREPARATION: 'gray', NEGOTIATION: 'purple', APPROVAL: 'amber', APPROVED: 'green', CONFIRMED: 'green', FINAL: 'green', CANCELLED: 'red', CLOSED: '',

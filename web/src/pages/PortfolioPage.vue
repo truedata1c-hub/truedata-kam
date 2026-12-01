@@ -13,7 +13,7 @@
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'ACTIVE' && !filters.overdue" @click="setStage('ACTIVE')">
         <span class="kpiLabel">Активные кампании</span>
         <span class="kpiValue">{{ kpi.active }}</span>
-        <span class="kpiSub">без отменённых и закрытых</span>
+        <span class="kpiSub">без отменённых и завершённых</span>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'APPROVAL'" @click="setStage('APPROVAL')">
         <span class="kpiLabel">Ждут решения</span>
@@ -164,7 +164,7 @@ const stageOptions = [
   { label: 'Согласованы', value: 'AGREED' },
   ...STAGES.map((s) => ({ label: STAGE_LABEL[s], value: s })),
   { label: 'Отменённые', value: 'CANCELLED' },
-  { label: 'Закрытые', value: 'CLOSED' },
+  { label: 'Завершённые', value: 'CLOSED' },
 ];
 const typeOptions = computed(() => (state.ref?.types ?? []).map((t) => ({ label: t.name, value: t.id })));
 const allNetworkOptions = computed(() => (state.ref?.networks ?? []).map((n) => ({ label: n.name, value: n.id })));

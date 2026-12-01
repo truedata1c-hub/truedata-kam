@@ -39,13 +39,13 @@ export async function listDocuments(ctx: Ctx, campaignId: string) {
  * возвращает уже сохранённый документ — повтор запроса не создаёт дубль.
  */
 /**
- * forContract — файл из мастера импорта договора (§6.5): тип «Файл для договора», допускается и на этапе «Закрыта».
+ * forContract — файл из мастера импорта договора (§6.5): тип «Файл для договора», допускается и на этапе «Завершена».
  */
 export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, o: { forContract?: boolean } = {}): Promise<CommandResult> {
   const c = await visibleCampaign(ctx, campaignId);
   const locked = (stage: string) => (o.forContract ? stage === 'CANCELLED' : CLOSED.includes(stage));
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (locked(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта — документы не добавляются.');
+  if (locked(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
   if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Передайте файл формой multipart/form-data.');
   const part = await req.file({ limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5, fieldSize: 4000 } });
   if (!part) throw required('file', 'Выберите файл.');
@@ -67,7 +67,7 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   return withTx(ctx.db, async (tx) => {
     const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
     if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
-    if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта — документы не добавляются.');
+    if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
     const dup = (await tx.query<{ id: string }>('select id from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
       [ctx.clientId, campaignId, stored.sha256])).rows[0];
     if (dup) return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
@@ -86,7 +86,7 @@ export async function archive(tx: Tx, ctx: Ctx, campaignId: string, docId: strin
   const c = await lockCampaignRecord(tx, ctx.clientId, campaignId);
   await visibleCampaign(ctx, campaignId, tx);
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (CLOSED.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта.');
+  if (CLOSED.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена.');
   if (!isUuid(docId)) throw notFound();
   const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
   if (!reason) throw required('reason', 'Укажите причину.');

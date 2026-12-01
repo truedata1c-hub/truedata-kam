@@ -69,7 +69,7 @@ export async function integrationCtx(db: Db, cfg: SsoConfig | null, req: Fastify
   // Передаёт только ответственный КАМ (решение 01.12.2026): руководителю и согласующим кампания здесь «не существует».
   if (!k || k.owner_id !== user.id) throw notFound();
   if (!HANDOFF_STAGES.includes(k.stage) || !k.final_version_id) {
-    throw new ApiError(409, 'NOT_FINAL', 'Передать в «Договоры» можно кампанию на этапе «Финальные условия» или «Закрыта».');
+    throw new ApiError(409, 'NOT_FINAL', 'Передать в «Договоры» можно кампанию на этапе «Финальные условия» или «Завершена».');
   }
   return ctx;
 }
