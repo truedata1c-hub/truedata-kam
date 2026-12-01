@@ -1,6 +1,7 @@
 // Кампании и портфель (ТЗ §4). Шаг 1: создание, правка реквизитов, юрлица, переход в переговоры, отмена, история.
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
+import { contractState } from './integration.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
@@ -184,6 +185,8 @@ export async function getCampaign(ctx: Ctx, id: string) {
       legal_entities: entities, events, actions: actionsFor(ctx, c),
       confirmation: c.confirmation_document_id ? await docRef(ctx, c.confirmation_document_id, c.confirmed_at, c.confirmed_version_id) : null,
       final_terms: c.final_document_id ? await docRef(ctx, c.final_document_id, c.finalized_at, c.final_version_id) : null,
+      // Передача в «Договоры» (§6.5): ссылка на мастер — только ответственному КАМу; связь с договором видна всем.
+      ...(await contractState(ctx.db, ctx.clientId, c as never, ctx.principal.userId)),
     },
     etag: campaignEtag(c.id, c.revision, c.owner_id),
   };

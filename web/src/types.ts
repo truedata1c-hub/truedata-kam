@@ -3,6 +3,9 @@
 export interface StageDocRef { id: string; file_name: string; kind: string; mime: string; at: string; version: number | null }
 export interface Campaign {
   confirmation: StageDocRef | null; final_terms: StageDocRef | null;
+  /** Передача в «Договоры» (§6.5): адрес мастера — только ответственному КАМу; связь с договором основной системы. */
+  transfer_url: string | null;
+  contract: { id: string; contract_id: string; contract_number: string | null; contract_url: string | null; linked_at: string; file_name: string } | null;
   id: string; number: number; title: string; stage: string; cancel_reason: string | null; period_from: string; period_to: string; control_date: string; overdue: boolean;
   network: { id: string; name: string; regions: string[] }; type: { id: string; name: string; period_split: string }; owner: { id: string | null; name: string };
   legal_entities: { id: string; inn: string; name: string; active: boolean; selected: boolean }[];

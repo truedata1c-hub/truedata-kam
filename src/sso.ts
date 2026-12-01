@@ -51,7 +51,7 @@ export function signToken(privateKeyPem: string, claims: Omit<SsoClaims, 'iat' |
   return `${head}.${body}.${b64u(sig)}`;
 }
 
-const reject = (reason: string) => new ApiError(401, 'SSO_REJECTED', 'Не удалось выполнить вход из платформы. Откройте раздел заново.', { reason });
+export const reject = (reason: string) => new ApiError(401, 'SSO_REJECTED', 'Не удалось выполнить вход из платформы. Откройте раздел заново.', { reason });
 
 export function verifyToken(cfg: SsoConfig, token: string, nowS = Math.floor(Date.now() / 1000)): SsoClaims {
   const parts = token.split('.');

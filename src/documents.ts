@@ -11,7 +11,7 @@ import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, campaignEvent, isUuid, lockCampaignRecord } from './commands.js';
 import { MAX_FILE_BYTES, PREVIEWABLE, blobPath, blocked, filesDir, mimeOf, safeName, storeStream } from './files.js';
 
-export const DOC_KINDS = ['OUR_OFFER', 'NETWORK_OFFER', 'MEETING_MINUTES', 'CALCULATION', 'NETWORK_CONFIRMATION', 'SIGNED_CONTRACT', 'FINAL_TERMS', 'OTHER'] as const;
+export const DOC_KINDS = ['OUR_OFFER', 'NETWORK_OFFER', 'MEETING_MINUTES', 'CALCULATION', 'NETWORK_CONFIRMATION', 'SIGNED_CONTRACT', 'FINAL_TERMS', 'CONTRACT_FILE', 'OTHER'] as const;
 const CLOSED = ['CANCELLED', 'CLOSED'];
 
 async function visibleCampaign(ctx: Ctx, campaignId: string, q: Pick<Tx, 'query'> = ctx.db) {
@@ -38,10 +38,14 @@ export async function listDocuments(ctx: Ctx, campaignId: string) {
  * Загрузка: поля формы kind и comment передаются до файла. Повторная загрузка того же содержимого в ту же кампанию
  * возвращает уже сохранённый документ — повтор запроса не создаёт дубль.
  */
-export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest): Promise<CommandResult> {
+/**
+ * forContract — файл из мастера импорта договора (§6.5): тип «Файл для договора», допускается и на этапе «Закрыта».
+ */
+export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, o: { forContract?: boolean } = {}): Promise<CommandResult> {
   const c = await visibleCampaign(ctx, campaignId);
+  const locked = (stage: string) => (o.forContract ? stage === 'CANCELLED' : CLOSED.includes(stage));
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (CLOSED.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта — документы не добавляются.');
+  if (locked(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта — документы не добавляются.');
   if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Передайте файл формой multipart/form-data.');
   const part = await req.file({ limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5, fieldSize: 4000 } });
   if (!part) throw required('file', 'Выберите файл.');
@@ -49,7 +53,7 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest):
     const f = part.fields[k] as { value?: unknown } | undefined;
     return typeof f?.value === 'string' ? f.value : '';
   };
-  const kind = field('kind') || 'OTHER';
+  const kind = o.forContract ? 'CONTRACT_FILE' : field('kind') || 'OTHER';
   if (!(DOC_KINDS as readonly string[]).includes(kind)) throw invalid('kind', 'Выберите тип документа.');
   const comment = field('comment').trim();
   if (comment.length > 1000) throw invalid('comment', 'Не длиннее 1000 символов.');
@@ -61,20 +65,20 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest):
   if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются.', 'FILE_TYPE_BLOCKED');
 
   return withTx(ctx.db, async (tx) => {
-    const locked = await lockCampaignRecord(tx, ctx.clientId, campaignId);
-    if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
-    if (CLOSED.includes(locked.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта — документы не добавляются.');
+    const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
+    if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
+    if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или закрыта — документы не добавляются.');
     const dup = (await tx.query<{ id: string }>('select id from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
       [ctx.clientId, campaignId, stored.sha256])).rows[0];
-    if (dup) return { status: 200, body: { id: dup.id, duplicate: true } };
+    if (dup) return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
     const id = randomUUID();
     await tx.query(
       `insert into kam.document(client_id, id, campaign_id, kind, file_name, mime, size_bytes, sha256, stage, comment, uploaded_by)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [ctx.clientId, id, campaignId, kind, name, mimeOf(name), stored.size, stored.sha256, locked.stage, comment, ctx.principal.userId]);
+      [ctx.clientId, id, campaignId, kind, name, mimeOf(name), stored.size, stored.sha256, lockedRow.stage, comment, ctx.principal.userId]);
     await campaignEvent(tx, ctx, campaignId, 'DOCUMENT_UPLOADED', { payload: { document_id: id, file_name: name, kind } });
     await audit(tx, ctx, { entityType: 'document', entityId: id, action: 'UPLOAD', after: { campaign_id: campaignId, file_name: name, kind, size: stored.size, sha256: stored.sha256 } });
-    return { status: 201, body: { id, duplicate: false } };
+    return { status: 201, body: { id, duplicate: false, sha256: stored.sha256 } };
   });
 }
 

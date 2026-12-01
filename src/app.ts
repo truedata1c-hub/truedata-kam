@@ -25,6 +25,7 @@ import * as network from './network.js';
 import { analytics } from './analytics.js';
 import { backupStatus } from './ops.js';
 import * as companies from './companies.js';
+import * as integration from './integration.js';
 import { currencyOf } from './money.js';
 import { BRANDS, brandForHost, type BrandCode } from './brand.js';
 import { parseVersion, versionTemplate } from './excel.js';
@@ -190,6 +191,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     await changePassword(opts.db, p.userId, tokenOf(req) ?? null, b.current_password, b.new_password);
     return { ok: true };
   });
+
+  // Передача в «Договоры» (§6.5): мастер основной системы обращается сервер к серверу с токеном пользователя ------
+  const I = `${BASE}/integration/campaigns/:id`;
+  const ictx = (req: FastifyRequest) => integration.integrationCtx(opts.db, opts.sso ?? null, req, param(req, 'id'));
+  app.get(I, async (req) => integration.summary(await ictx(req), param(req, 'id')));
+  app.get(`${I}/files`, async (req) => integration.listFiles(await ictx(req), param(req, 'id')));
+  app.get(`${I}/files/:docId`, async (req, reply) => integration.sendFile(await ictx(req), param(req, 'id'), param(req, 'docId'), reply, frameAncestors));
+  app.post(`${I}/files`, async (req, reply) => send(reply, await integration.uploadFile(await ictx(req), param(req, 'id'), req)));
+  app.post(`${I}/contract`, async (req, reply) => send(reply, await integration.link(await ictx(req), param(req, 'id'), body(req))));
+  app.post(`${I}/contract/unlink`, async (req, reply) => send(reply, await integration.unlink(await ictx(req), param(req, 'id'), body(req))));
 
   // Раздел «TrueData → Компании» (§13): только администратор TrueData, остальным — 404 --------------------
 

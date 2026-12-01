@@ -22,6 +22,7 @@
           <button v-if="has('CONFIRM')" class="tdBtn primary" @click="stageDoc = 'CONFIRM'"><Icon id="check-done-01" :size="15" /><span>Подтверждено сетью</span></button>
           <button v-if="has('FINALIZE')" class="tdBtn primary" @click="stageDoc = 'FINALIZE'"><Icon id="file-05" :size="15" /><span>Финальные условия</span></button>
           <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Закрыть кампанию</button>
+          <button v-if="c.transfer_url" class="tdBtn primary" @click="transfer"><Icon id="file-05" :size="15" /><span>Передать в договоры</span></button>
         </div>
       </div>
       <div class="steps" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
@@ -30,9 +31,11 @@
           <span class="txt">{{ STAGE_LABEL[s] }}</span>
         </div>
       </div>
-      <div v-if="c.confirmation || c.final_terms" class="stageDocs">
+      <div v-if="c.confirmation || c.final_terms || c.contract" class="stageDocs">
         <span v-if="c.confirmation"><Icon id="check-done-01" :size="14" />Подтверждение сети: <a :href="docUrl(c.confirmation.id)" class="docLink">{{ c.confirmation.file_name }}</a> · {{ fmtDate(c.confirmation.at) }}<template v-if="c.confirmation.version"> · версия {{ c.confirmation.version }}</template></span>
         <span v-if="c.final_terms"><Icon id="file-05" :size="14" />Финальные условия: <a :href="docUrl(c.final_terms.id)" class="docLink">{{ c.final_terms.file_name }}</a> · {{ fmtDate(c.final_terms.at) }}<template v-if="c.final_terms.version"> · версия {{ c.final_terms.version }}</template></span>
+        <span v-if="c.contract"><Icon id="check-done-01" :size="14" />Договор<template v-if="c.contract.contract_number"> № {{ c.contract.contract_number }}</template> в {{ cur.product }}:
+          <a v-if="c.contract.contract_url" :href="c.contract.contract_url" target="_top" class="docLink">открыть</a><template v-else>создан</template> · {{ fmtDate(c.contract.linked_at) }} · файл «{{ c.contract.file_name }}»</span>
       </div>
       <div v-if="c.stage === 'CANCELLED'" class="banner error" style="margin-top: 10px"><Icon id="x-circle" :size="15" /><span><b>Кампания отменена.</b> {{ c.cancel_reason }}</span></div>
       <div v-else-if="c.stage === 'CLOSED'" class="banner info" style="margin-top: 10px"><Icon id="check-circle" :size="15" /><span>Кампания закрыта: условия переданы в контроль исполнения.</span></div>
@@ -184,7 +187,7 @@ import { cur } from '../store';
 import { computed, inject, onMounted, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
-import { base, go, announceTitle, refreshPending } from '../store';
+import { base, go, announceTitle, refreshPending, embedded } from '../store';
 import { useCommand } from '../command';
 import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
@@ -266,11 +269,24 @@ const currentIndex = computed(() => {
 const splitText = computed(() => ({ MONTH: 'месяцам', QUARTER: 'кварталам', FOUR_MONTHS: 'периодам по четыре месяца', WHOLE: 'периоду' } as Record<string, string>)[c.value?.type.period_split ?? 'QUARTER']);
 
 const CHANGE_TEXT = (p: any) => (p?.changes?.length ? `Изменены: ${p.changes.join(', ')}` : 'Изменены реквизиты');
+/**
+ * «Передать в договоры» (§6.5): мастер импорта основной системы открывается в той же вкладке. Во встроенном режиме
+ * основная система получает и сообщение kam:navigate — может открыть мастер своим переходом.
+ */
+function transfer() {
+  const url = c.value?.transfer_url;
+  if (!url) return;
+  if (embedded && window.parent !== window) window.parent.postMessage({ type: 'kam:navigate', url, campaign_id: c.value!.id }, '*');
+  window.open(url, '_top');
+}
+
 function eventTitle(e: Campaign['events'][number]) {
   if (e.kind === 'CREATED') return 'Кампания создана';
   if (e.kind === 'UPDATED') return CHANGE_TEXT(e.payload);
   if (e.kind === 'VERSION_CREATED') return `Версия ${e.payload?.number}: ${fmtShort(e.payload?.total_investment)} инвестиций`;
   if (e.kind === 'DOCUMENT_UPLOADED') return `Загружен документ «${e.payload?.file_name}»`;
+  if (e.kind === 'CONTRACT_LINKED') return `Создан договор${e.payload?.number ? ` № ${e.payload.number}` : ''} из файла «${e.payload?.file_name}»`;
+  if (e.kind === 'CONTRACT_UNLINKED') return `Связь с договором${e.payload?.number ? ` № ${e.payload.number}` : ''} отменена`;
   if (e.kind === 'DOCUMENT_ARCHIVED') return `Документ «${e.payload?.file_name}» в архиве`;
   if (e.kind === 'APPROVAL_SUBMITTED') return `Отправлено на согласование: версия ${e.payload?.number ?? e.payload?.version}, маршрут «${e.payload?.template}»`;
   if (e.kind === 'APPROVAL_DECISION') return `${e.payload?.decision === 'REJECT' ? 'Отклонено' : 'Согласовано'}: шаг «${e.payload?.title}»${e.payload?.for_user_name ? ` (за ${e.payload.for_user_name})` : ''}`;

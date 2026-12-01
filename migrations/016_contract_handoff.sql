@@ -1,0 +1,28 @@
+-- Передача результата переговоров в «Договоры» основной системы (ТЗ §6.4–6.5, решения 01.12.2026).
+
+-- Файл, подготовленный для мастера импорта договора и загруженный из мастера.
+alter table kam.document drop constraint document_kind_check;
+alter table kam.document add constraint document_kind_check
+  check (kind in ('OUR_OFFER','NETWORK_OFFER','MEETING_MINUTES','CALCULATION','NETWORK_CONFIRMATION','SIGNED_CONTRACT','FINAL_TERMS','CONTRACT_FILE','OTHER'));
+
+-- Связь кампании с договором основной системы. Действующая связь у кампании одна; отменённые остаются для истории.
+create table kam.campaign_contract (
+  client_id         uuid not null,
+  id                uuid not null,
+  campaign_id       uuid not null,
+  contract_id       text not null check (char_length(contract_id) between 1 and 100),
+  contract_number   text check (contract_number is null or char_length(contract_number) <= 100),
+  contract_url      text check (contract_url is null or (char_length(contract_url) <= 1000 and contract_url ~ '^https?://')),
+  document_id       uuid not null,
+  file_sha256       text not null,
+  final_version_id  uuid,
+  linked_by         uuid not null references kam.app_user(id),
+  linked_at         timestamptz not null default now(),
+  unlinked_by       uuid references kam.app_user(id),
+  unlinked_at       timestamptz,
+  unlink_reason     text check (unlink_reason is null or char_length(unlink_reason) <= 1000),
+  primary key (client_id, id),
+  foreign key (client_id, campaign_id) references kam.campaign(client_id, id),
+  foreign key (client_id, document_id) references kam.document(client_id, id)
+);
+create unique index campaign_contract_active on kam.campaign_contract (client_id, campaign_id) where unlinked_at is null;

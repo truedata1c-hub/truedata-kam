@@ -72,5 +72,5 @@ export const HIGHLIGHT: Record<string, { label: string; short: string; tone: str
 
 export const DOC_KIND: Record<string, string> = {
   OUR_OFFER: 'Наше предложение', NETWORK_OFFER: 'Встречное предложение сети', MEETING_MINUTES: 'Протокол встречи', CALCULATION: 'Расчёт',
-  NETWORK_CONFIRMATION: 'Подтверждение сети', SIGNED_CONTRACT: 'Подписанный договор', FINAL_TERMS: 'Финальные условия', OTHER: 'Прочее',
+  NETWORK_CONFIRMATION: 'Подтверждение сети', SIGNED_CONTRACT: 'Подписанный договор', FINAL_TERMS: 'Финальные условия', CONTRACT_FILE: 'Файл для договора', OTHER: 'Прочее',
 };

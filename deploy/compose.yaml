@@ -38,6 +38,8 @@ services:
       APP_URL: ${APP_URL:-https://kam.demo.truedata.tech}
       # Бренд OMNI Digital (ТЗ §13.3.1): адреса через запятую и адрес для ссылок в письмах компаний этого бренда.
       KAM_OMNI_HOST: ${KAM_OMNI_HOST:-}
+      # Мастер импорта договора основной системы (ТЗ §6.5): адрес с подстановками {campaign} и {client}.
+      CONTRACT_IMPORT_URL: ${CONTRACT_IMPORT_URL:-}
       APP_URL_OMNI: ${APP_URL_OMNI:-}
       # Сквозной вход: открытый ключ платформы (PEM, переводы строк как \n), издатель и адресат токена.
       SSO_PUBLIC_KEY: ${SSO_PUBLIC_KEY:-}
