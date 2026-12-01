@@ -22,7 +22,8 @@ Docker Compose project `truedata-kam` в каталоге `/opt/truedata/kam`:
 | --- | --- |
 | `POSTGRES_PASSWORD` | Пароль базы |
 | `KAM_HOST`, `APP_URL` | Адрес модуля; `APP_URL` — для ссылок в письмах |
-| `CONTRACT_IMPORT_URL` | Адрес мастера импорта договора основной системы с подстановками `{campaign}` и `{client}` (ТЗ §6.5). Без него кнопка «Передать в договоры» не показывается. API для мастера — [CONTRACT_HANDOFF.md](CONTRACT_HANDOFF.md) |
+| `CONTRACT_IMPORT_URL` | Адрес мастера импорта договора основной системы с подстановками `{campaign}` и `{client}` (ТЗ §6.5). Без него передача выключена целиком: кнопки «Передать в договоры» нет, API мастера отвечает 404. API для мастера — [CONTRACT_HANDOFF.md](CONTRACT_HANDOFF.md) |
+| `CONTRACT_API_AUDIENCE`, `CONTRACT_URL_ORIGINS` | Адресат (`aud`) токенов сервера основной системы для API мастера, по умолчанию `pharmacheck-kam-contracts` — должен отличаться от `SSO_AUDIENCE`. Дополнительные адреса `https://…` для ссылок на договор, если они не совпадают с адресом мастера |
 | `KAM_OMNI_HOST`, `APP_URL_OMNI`, `KAM_HOST_RULE` | Адрес бренда OMNI Digital (§13.3.1): адреса через запятую, адрес для ссылок в письмах компаний этого бренда и правило маршрутизации Traefik для обоих адресов, например ``Host(`kam.demo.truedata.tech`) \|\| Host(`<адрес OMNI>`)``. DNS и сертификат второго адреса настраиваются на сервере; адрес платформы OMNI Digital добавляется в `FRAME_ANCESTORS` |
 | `KAM_DATA_DIR` | Каталог данных: `pgdata`, `files`, `backups` |
 | `SSO_PUBLIC_KEY`, `SSO_ISSUER`, `SSO_AUDIENCE` | Сквозной вход из платформы (открытый ключ Ed25519, издатель и адресат токена) |

@@ -186,7 +186,7 @@ export async function getCampaign(ctx: Ctx, id: string) {
       confirmation: c.confirmation_document_id ? await docRef(ctx, c.confirmation_document_id, c.confirmed_at, c.confirmed_version_id) : null,
       final_terms: c.final_document_id ? await docRef(ctx, c.final_document_id, c.finalized_at, c.final_version_id) : null,
       // Передача в «Договоры» (§6.5): ссылка на мастер — только ответственному КАМу; связь с договором видна всем.
-      ...(await contractState(ctx.db, ctx.clientId, c as never, ctx.principal.userId)),
+      ...(await contractState(ctx.db, ctx.clientId, c as never, ctx.principal.userId, ctx.access.permissions)),
     },
     etag: campaignEtag(c.id, c.revision, c.owner_id),
   };

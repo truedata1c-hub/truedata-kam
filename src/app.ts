@@ -117,7 +117,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     }
   });
 
-  app.get(`${BASE}/brand`, async (req) => BRANDS[brandOf(req)]);
+  // Адреса платформы, которой разрешено встраивать модуль: встроенный модуль отправляет сообщения только им.
+  const embedOrigins = opts.frameAncestors ?? [];
+  app.get(`${BASE}/brand`, async (req) => ({ ...BRANDS[brandOf(req)], embed_origins: embedOrigins }));
 
   app.get('/healthz', async () => {
     await opts.db.query('select 1');
@@ -194,13 +196,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // Передача в «Договоры» (§6.5): мастер основной системы обращается сервер к серверу с токеном пользователя ------
   const I = `${BASE}/integration/campaigns/:id`;
-  const ictx = (req: FastifyRequest) => integration.integrationCtx(opts.db, opts.sso ?? null, req, param(req, 'id'));
+  const ictx = (req: FastifyRequest, stage = true) => integration.integrationCtx(opts.db, opts.sso ?? null, req, param(req, 'id'), { stage });
   app.get(I, async (req) => integration.summary(await ictx(req), param(req, 'id')));
   app.get(`${I}/files`, async (req) => integration.listFiles(await ictx(req), param(req, 'id')));
   app.get(`${I}/files/:docId`, async (req, reply) => integration.sendFile(await ictx(req), param(req, 'id'), param(req, 'docId'), reply, frameAncestors));
   app.post(`${I}/files`, async (req, reply) => send(reply, await integration.uploadFile(await ictx(req), param(req, 'id'), req)));
   app.post(`${I}/contract`, async (req, reply) => send(reply, await integration.link(await ictx(req), param(req, 'id'), body(req))));
-  app.post(`${I}/contract/unlink`, async (req, reply) => send(reply, await integration.unlink(await ictx(req), param(req, 'id'), body(req))));
+  app.post(`${I}/contract/unlink`, async (req, reply) => send(reply, await integration.unlink(await ictx(req, false), param(req, 'id'), body(req))));
 
   // Раздел «TrueData → Компании» (§13): только администратор TrueData, остальным — 404 --------------------
 

@@ -7,7 +7,7 @@ export interface Company {
   id: string; code: string; name: string; display_name: string; roles: string[]; permissions: string[]; scopes: string[];
   country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 }
-export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string }
+export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string; embed_origins?: string[] }
 export interface Me { user_id: string; email: string; display_name: string; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; platform_admin: boolean; brand: Brand['code']; companies: Company[] }
 export interface RefNetwork { id: string; name: string; regions: string[]; group_id: string | null; legal_entities: number }
 export interface Reference {
@@ -84,10 +84,51 @@ export function go(page: Page, id?: string) {
   else readRoute();
 }
 
+/**
+ * Адреса платформы для сообщений встроенного модуля: разрешённые FRAME_ANCESTORS, а для шаблонов вида
+ * https://*.truedata.tech — адрес родительского окна, если он подходит под шаблон. Сообщения не уходят на '*'.
+ */
+function parentOrigins(): string[] {
+  if (!embedded || window.parent === window) return [];
+  const list = state.brand.embed_origins ?? [];
+  // Свой адрес: встраивание с того же адреса разрешено (frame-ancestors 'self'), например страницей /demo-platform.
+  const out = [location.origin, ...list.filter((o) => !o.includes('*'))];
+  const wild = list.filter((o) => o.includes('*')).map((o) => new RegExp(`^${o.replace(/\./g, '\\.').replace(/\*/g, '[a-z0-9-]+')}$`, 'i'));
+  const ancestor = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];
+  let referrer = '';
+  try { referrer = document.referrer ? new URL(document.referrer).origin : ''; } catch { /* нет адреса */ }
+  for (const o of [ancestor, referrer]) if (o && wild.some((r) => r.test(o))) out.push(o);
+  return [...new Set(out)];
+}
+
+/** Сообщение платформе: браузер доставит его, только если адрес родительского окна совпадает с разрешённым. */
+function toParent(message: Record<string, unknown>) {
+  for (const o of parentOrigins()) window.parent.postMessage(message, o);
+}
+
+/**
+ * Переход на страницу основной системы (§6.5). Автономно — в той же вкладке. Во встроенном режиме — один механизм:
+ * платформа получает kam:navigate, подтверждает приём сообщением kam:navigate:ack и открывает адрес сама.
+ * Верхнее окно открывается модулем, только если подтверждения нет за секунду (платформа сообщение не обрабатывает).
+ */
+export function openInPlatform(url: string, extra: Record<string, unknown> = {}) {
+  const targets = parentOrigins();
+  if (!targets.length) { window.open(url, '_top'); return; }
+  let acked = false;
+  const onAck = (e: MessageEvent) => {
+    if (e.source !== window.parent || !targets.includes(e.origin) || (e.data as { type?: string } | null)?.type !== 'kam:navigate:ack') return;
+    acked = true;
+    window.removeEventListener('message', onAck);
+  };
+  window.addEventListener('message', onAck);
+  toParent({ type: 'kam:navigate', url, ...extra });
+  setTimeout(() => { window.removeEventListener('message', onAck); if (!acked) window.open(url, '_top'); }, 1000);
+}
+
 /** Во встроенном режиме сообщаем платформе заголовок страницы для хлебных крошек. */
 export function announceTitle(title: string) {
   document.title = title ? `${title} · Переговоры` : state.brand.title;
-  if (embedded && window.parent !== window) window.parent.postMessage({ type: 'kam:title', title }, '*');
+  toParent({ type: 'kam:title', title });
 }
 
 /** Число шагов, ждущих решения пользователя (значок у «Мои решения»). */

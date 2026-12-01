@@ -1,7 +1,8 @@
 // Передача результата переговоров в «Договоры» основной системы (ТЗ §6.4–6.5, решения Сергея 01.12.2026).
 // Мастер импорта, проверка файла и создание договора — в основной системе. Модуль открывает мастер, отдаёт ему
-// данные кампании и хранит связь кампании с договором. Мастер обращается к модулю сервер к серверу тем же
-// подписанным токеном, что и при входе; передавать может только ответственный КАМ кампании.
+// данные кампании и хранит связь кампании с договором. Сервер основной системы обращается к модулю токеном того же
+// формата и с теми же ключами, что и при входе, но с отдельным адресатом (aud); передавать может только
+// ответственный КАМ кампании с правом вести кампании.
 
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
@@ -19,58 +20,98 @@ import { TAX_ID, type Country } from './companies.js';
 /** Этапы, на которых результат переговоров можно передать в «Договоры». */
 export const HANDOFF_STAGES = ['FINAL', 'CLOSED'];
 
-/** Адрес мастера импорта договора с подстановками {campaign} и {client}; без настройки передача недоступна. */
-export function handoffUrl(campaignId: string, clientCode: string, template = process.env.CONTRACT_IMPORT_URL ?? ''): string | null {
-  if (!/^https?:\/\//.test(template)) return null;
-  return template.replace(/\{campaign\}/g, encodeURIComponent(campaignId)).replace(/\{client\}/g, encodeURIComponent(clientCode));
+/** Адресат токенов мастера по умолчанию. Отличается от адресата входа: токен входа не открывает API мастера и наоборот. */
+export const CONTRACT_API_AUDIENCE = 'pharmacheck-kam-contracts';
+
+export interface HandoffConfig {
+  /** Адрес мастера импорта с подстановками {campaign} и {client}. */
+  importUrl: string;
+  /** Адресат (aud) токенов, которыми сервер основной системы вызывает API мастера. */
+  audience: string;
+  /** Допустимые адреса ссылок на договор: адрес мастера и дополнительные из CONTRACT_URL_ORIGINS. */
+  urlOrigins: string[];
 }
 
-/** Кампания, которую ответственный КАМ может передать: этап, финальная версия, нет действующего договора. */
-export async function contractState(q: Pick<Tx, 'query'>, clientId: string, c: { id: string; stage: string; owner_id: string | null; final_version_id?: string | null }, userId: string) {
-  const contract = (await q.query<{ id: string; contract_id: string; contract_number: string | null; contract_url: string | null; linked_at: string; file_name: string }>(
+/**
+ * Настройка передачи. Без адреса мастера передача выключена целиком: кнопки нет, API мастера отвечает 404.
+ * Читается при каждом запросе — включение и выключение не требует перезапуска логики, только переменных окружения.
+ */
+export function handoffConfig(env: NodeJS.ProcessEnv = process.env): HandoffConfig | null {
+  const importUrl = (env.CONTRACT_IMPORT_URL ?? '').trim();
+  if (!/^https?:\/\/[^/{}]+/.test(importUrl)) return null;
+  let origin: string;
+  try { origin = new URL(importUrl.replace(/\{(campaign|client)\}/g, 'x')).origin; } catch { return null; }
+  const extra = (env.CONTRACT_URL_ORIGINS ?? '').split(/[\s,]+/).filter((o) => /^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(o)).map((o) => o.toLowerCase());
+  return { importUrl, audience: (env.CONTRACT_API_AUDIENCE ?? '').trim() || CONTRACT_API_AUDIENCE, urlOrigins: [origin, ...extra] };
+}
+
+/** Адрес мастера для кампании; null — передача не настроена. */
+export function handoffUrl(campaignId: string, clientCode: string, cfg = handoffConfig()): string | null {
+  if (!cfg) return null;
+  return cfg.importUrl.replace(/\{campaign\}/g, encodeURIComponent(campaignId)).replace(/\{client\}/g, encodeURIComponent(clientCode));
+}
+
+type HandoffCampaign = { id: string; stage: string; owner_id: string | null; final_version_id?: string | null };
+
+/** Передавать может только ответственный КАМ с действующим правом вести кампании (решение 01.12.2026). */
+export const mayHandoff = (c: HandoffCampaign, userId: string, permissions: ReadonlySet<string>) =>
+  c.owner_id === userId && permissions.has('CAMPAIGN_EDIT');
+
+/** Действующая связь с договором и адрес мастера, если кампанию можно передать сейчас этому сотруднику. */
+export async function contractState(q: Pick<Tx, 'query'>, clientId: string, c: HandoffCampaign, userId: string, permissions: ReadonlySet<string>) {
+  const contract = (await q.query<{ id: string; contract_id: string; contract_number: string; contract_url: string; linked_at: string; file_name: string }>(
     `select cc.id, cc.contract_id, cc.contract_number, cc.contract_url, cc.linked_at, d.file_name
        from kam.campaign_contract cc join kam.document d on d.client_id = cc.client_id and d.id = cc.document_id
       where cc.client_id=$1 and cc.campaign_id=$2 and cc.unlinked_at is null`, [clientId, c.id])).rows[0] ?? null;
   const code = (await q.query<{ code: string }>('select code from kam.client where id=$1', [clientId])).rows[0]!.code;
   const url = handoffUrl(c.id, code);
-  const canTransfer = Boolean(url) && !contract && c.owner_id === userId && HANDOFF_STAGES.includes(c.stage) && Boolean(c.final_version_id);
+  const canTransfer = Boolean(url) && !contract && mayHandoff(c, userId, permissions) && HANDOFF_STAGES.includes(c.stage) && Boolean(c.final_version_id);
   return { contract, transfer_url: canTransfer ? url : null };
 }
 
 /**
- * Контекст запроса мастера: токен основной системы (подпись, iss, aud, срок, одноразовый jti), компания,
- * действующий сотрудник и проверка, что он — ответственный КАМ кампании на этапе передачи.
- * Любой отказ — без данных кампании.
+ * Проверка кампании для мастера: ответственный КАМ с правом CAMPAIGN_EDIT и (кроме отмены связи) этап передачи.
+ * Вызывается при входе в запрос и повторно внутри транзакции записи — после блокировки кампании.
  */
-export async function integrationCtx(db: Db, cfg: SsoConfig | null, req: FastifyRequest, campaignId: string): Promise<Ctx> {
-  if (!cfg) throw notFound();
+async function assertHandoff(q: Pick<Tx, 'query'>, ctx: Ctx, campaignId: string, stage: boolean) {
+  const k = (await q.query<HandoffCampaign>(
+    'select id, owner_id, stage, final_version_id from kam.campaign_with_owner where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0];
+  // Руководителю, согласующим и сотруднику без права вести кампании кампания здесь «не существует».
+  if (!k || !mayHandoff(k, ctx.principal.userId, ctx.access.permissions)) throw notFound();
+  if (stage && (!HANDOFF_STAGES.includes(k.stage) || !k.final_version_id)) {
+    throw new ApiError(409, 'NOT_FINAL', 'Передать в «Договоры» можно кампанию на этапе «Финальные условия» или «Завершена».');
+  }
+}
+
+/**
+ * Контекст запроса мастера: передача включена, токен сервера основной системы (подпись, iss, отдельный aud, срок,
+ * одноразовый jti), компания, сотрудник (как при входе: связанная учётная запись платформы не подменяется
+ * поиском по почте), действующее членство и проверка кампании. Любой отказ — без данных кампании.
+ */
+export async function integrationCtx(db: Db, sso: SsoConfig | null, req: FastifyRequest, campaignId: string, o: { stage?: boolean } = {}): Promise<Ctx> {
+  const hc = handoffConfig();
+  if (!sso || !hc || hc.audience === sso.audience) throw notFound();
   const header = req.headers.authorization ?? '';
   const token = /^Bearer\s+(.+)$/i.exec(header)?.[1];
   if (!token) throw new ApiError(401, 'UNAUTHENTICATED', 'Передайте токен основной системы.');
-  const c = verifyToken(cfg, token);
+  const c = verifyToken({ ...sso, audience: hc.audience }, token);
   const used = await db.query('insert into kam.sso_token_use(issuer, jti, expires_at) values ($1,$2,to_timestamp($3)) on conflict do nothing', [c.iss, c.jti, c.exp]);
   if (!used.rowCount) throw ssoReject('replay');
   const client = (await db.query<{ id: string; disabled: boolean }>(
     'select id, disabled from kam.client where upper(code)=upper($1) order by code=$1 desc limit 1', [c.client])).rows[0];
   if (!client || client.disabled) throw notFound();
-  const email = c.email.trim().toLowerCase();
-  const user = (await db.query<{ id: string; email: string; display_name: string }>(
-    `select u.id, u.email, u.display_name from kam.app_user u
-      where not u.disabled and (u.id = (select user_id from kam.external_identity where issuer=$1 and subject=$2) or u.email = $3)
-      order by (u.id = (select user_id from kam.external_identity where issuer=$1 and subject=$2)) desc nulls last limit 1`, [c.iss, c.sub, email])).rows[0];
-  if (!user) throw notFound();
+  type U = { id: string; email: string; display_name: string; disabled: boolean };
+  const linked = (await db.query<{ user_id: string }>('select user_id from kam.external_identity where issuer=$1 and subject=$2', [c.iss, c.sub])).rows[0]?.user_id;
+  const user = linked
+    ? (await db.query<U>('select id, email, display_name, disabled from kam.app_user where id=$1', [linked])).rows[0]
+    : (await db.query<U>('select id, email, display_name, disabled from kam.app_user where email=$1', [c.email.trim().toLowerCase()])).rows[0];
+  if (!user || user.disabled) throw notFound();
   const member = (await db.query('select 1 from kam.membership where client_id=$1 and user_id=$2 and active', [client.id, user.id])).rowCount;
   if (!member) throw notFound();
+  if (!isUuid(campaignId)) throw notFound();
   const principal = { userId: user.id, email: user.email, displayName: user.display_name, clientIds: new Set([client.id]), mustChangePassword: false, via: 'SSO' as const, platformAdmin: false };
   const ctx: Ctx = { db, principal, clientId: client.id, requestId: req.id, access: await loadAccess(db, principal, client.id) };
-  if (!isUuid(campaignId)) throw notFound();
-  const k = (await db.query<{ owner_id: string | null; stage: string; final_version_id: string | null }>(
-    'select owner_id, stage, final_version_id from kam.campaign_with_owner where client_id=$1 and id=$2', [client.id, campaignId])).rows[0];
-  // Передаёт только ответственный КАМ (решение 01.12.2026): руководителю и согласующим кампания здесь «не существует».
-  if (!k || k.owner_id !== user.id) throw notFound();
-  if (!HANDOFF_STAGES.includes(k.stage) || !k.final_version_id) {
-    throw new ApiError(409, 'NOT_FINAL', 'Передать в «Договоры» можно кампанию на этапе «Финальные условия» или «Завершена».');
-  }
+  await assertHandoff(db, ctx, campaignId, o.stage ?? true);
   return ctx;
 }
 
@@ -79,7 +120,7 @@ export async function summary(ctx: Ctx, campaignId: string) {
   const client = (await ctx.db.query<{ code: string; country: Country }>('select code, country from kam.client where id=$1', [ctx.clientId])).rows[0]!;
   const k = (await ctx.db.query<{ id: string; stage: string; owner_id: string | null; final_version_id: string | null }>(
     'select id, stage, owner_id, final_version_id from kam.campaign_with_owner where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]!;
-  const state = await contractState(ctx.db, ctx.clientId, k, ctx.principal.userId);
+  const state = await contractState(ctx.db, ctx.clientId, k, ctx.principal.userId, ctx.access.permissions);
   return { ...snap, client: client.code, currency: await currencyOf(ctx.db, ctx.clientId), tax_id_label: TAX_ID[client.country].label, contract: state.contract };
 }
 
@@ -98,32 +139,59 @@ export const uploadFile = (ctx: Ctx, campaignId: string, req: FastifyRequest) =>
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max + 1) : '');
 
-/** Связь с договором после «Импорт»: файл с такой контрольной суммой должен быть среди вложений кампании. */
+/** Блокирует кампанию и повторно проверяет закрепление, право и этап — на момент фиксации записи. */
+async function lockForHandoff(tx: Tx, ctx: Ctx, campaignId: string, stage: boolean) {
+  const k = (await tx.query<{ final_version_id: string | null }>(
+    'select final_version_id from kam.campaign where client_id=$1 and id=$2 for update', [ctx.clientId, campaignId])).rows[0];
+  if (!k) throw notFound();
+  await assertHandoff(tx, ctx, campaignId, stage);
+  return k;
+}
+
+type Link = { campaign_id: string; contract_number: string; contract_url: string; document_id: string; file_sha256: string; unlinked_at: string | null };
+
+/**
+ * Связь с договором после «Импорт». Первичная регистрация: номер, ссылка https на адрес основной системы и файл,
+ * который сейчас есть среди вложений кампании. Повтор сообщения о том же договоре отвечает сохранённым результатом
+ * (исходный document_id, признак active) и ничего не меняет: отменённая связь повтором не восстанавливается.
+ */
 export async function link(ctx: Ctx, campaignId: string, b: Record<string, unknown>) {
   const contractId = text(b.contract_id, 100);
   if (!contractId || contractId.length > 100) throw required('contract_id', 'Укажите идентификатор договора.');
-  const number = text(b.contract_number, 100) || null;
-  if (number && number.length > 100) throw invalid('contract_number', 'Номер договора: не длиннее 100 символов.');
-  const url = text(b.contract_url, 1000) || null;
-  if (url && (!/^https?:\/\//.test(url) || url.length > 1000)) throw invalid('contract_url', 'Ссылка на договор должна начинаться с https://.');
+  const number = text(b.contract_number, 100);
+  if (!number) throw required('contract_number', 'Укажите номер договора.');
+  if (number.length > 100) throw invalid('contract_number', 'Номер договора: не длиннее 100 символов.');
+  const url = text(b.contract_url, 1000);
+  if (!url) throw required('contract_url', 'Укажите ссылку на договор в основной системе.');
+  let origin = '';
+  try { origin = new URL(url).origin.toLowerCase(); } catch { /* ниже — отказ */ }
+  const origins = handoffConfig()?.urlOrigins ?? [];
+  if (url.length > 1000 || !url.startsWith('https://') || !origins.includes(origin)) {
+    throw invalid('contract_url', 'Ссылка на договор должна вести по https на адрес основной системы.');
+  }
   const sha = text(b.file_sha256, 64).toLowerCase();
   if (!/^[0-9a-f]{64}$/.test(sha)) throw required('file_sha256', 'Укажите контрольную сумму SHA-256 проверенного файла.');
   return withTx(ctx.db, async (tx) => {
-    const k = (await tx.query<{ final_version_id: string | null }>(
-      'select final_version_id from kam.campaign where client_id=$1 and id=$2 for update', [ctx.clientId, campaignId])).rows[0]!;
+    const k = await lockForHandoff(tx, ctx, campaignId, true);
+    const prev = (await tx.query<Link>(
+      'select campaign_id, contract_number, contract_url, document_id, file_sha256, unlinked_at from kam.campaign_contract where client_id=$1 and contract_id=$2',
+      [ctx.clientId, contractId])).rows[0];
+    if (prev) {
+      if (prev.campaign_id !== campaignId) throw new ApiError(409, 'CONTRACT_OTHER_CAMPAIGN', 'Этот договор уже связан с другой кампанией.');
+      // Повтор принятого сообщения: сохранённый результат. Расхождение реквизитов — отказ, а не тихое игнорирование.
+      if (prev.file_sha256 !== sha || prev.contract_number !== number || prev.contract_url !== url) {
+        throw new ApiError(409, 'CONTRACT_MISMATCH', 'Договор уже зарегистрирован с другим номером, ссылкой или файлом.');
+      }
+      return { status: 200, body: { contract_id: contractId, document_id: prev.document_id, active: !prev.unlinked_at, replay: true } };
+    }
+    const active = (await tx.query<{ contract_number: string }>(
+      'select contract_number from kam.campaign_contract where client_id=$1 and campaign_id=$2 and unlinked_at is null', [ctx.clientId, campaignId])).rows[0];
+    if (active) throw new ApiError(409, 'CONTRACT_EXISTS', `По кампании уже создан договор № ${active.contract_number}. Сначала отмените связь с ним.`);
     const doc = (await tx.query<{ id: string; file_name: string }>(
       'select id, file_name from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null order by uploaded_at desc limit 1',
       [ctx.clientId, campaignId, sha])).rows[0];
     if (!doc) {
       throw new ApiError(422, 'FILE_NOT_IN_CAMPAIGN', 'Проверенного файла нет среди вложений кампании. Выберите вложение или загрузите файл в кампанию.', {}, 'file_sha256');
-    }
-    const active = (await tx.query<{ contract_id: string; file_sha256: string; contract_number: string | null; contract_url: string | null }>(
-      'select contract_id, file_sha256, contract_number, contract_url from kam.campaign_contract where client_id=$1 and campaign_id=$2 and unlinked_at is null',
-      [ctx.clientId, campaignId])).rows[0];
-    if (active) {
-      // Повтор того же сообщения мастера — тот же ответ; другой договор при действующей связи не принимается.
-      if (active.contract_id === contractId && active.file_sha256 === sha) return { status: 200, body: { contract_id: contractId, document_id: doc.id, replay: true } };
-      throw new ApiError(409, 'CONTRACT_EXISTS', `По кампании уже создан договор${active.contract_number ? ` № ${active.contract_number}` : ''}. Сначала отмените связь с ним.`);
     }
     const id = randomUUID();
     await tx.query(
@@ -131,24 +199,29 @@ export async function link(ctx: Ctx, campaignId: string, b: Record<string, unkno
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [ctx.clientId, id, campaignId, contractId, number, url, doc.id, sha, k.final_version_id, ctx.principal.userId]);
     await campaignEvent(tx, ctx, campaignId, 'CONTRACT_LINKED', { payload: { contract_id: contractId, number, url, file_name: doc.file_name } });
-    await audit(tx, ctx, { entityType: 'campaign', entityId: campaignId, action: 'CONTRACT_LINK', after: { contract_id: contractId, number, url, document_id: doc.id, sha256: sha } });
-    return { status: 201, body: { contract_id: contractId, document_id: doc.id, replay: false } };
+    await audit(tx, ctx, { entityType: 'campaign', entityId: campaignId, action: 'CONTRACT_LINK', after: { contract_id: contractId, contract_number: number, url, document_id: doc.id, sha256: sha } });
+    return { status: 201, body: { contract_id: contractId, document_id: doc.id, active: true, replay: false } };
   });
 }
 
-/** Договор удалён или отменён в основной системе: связь закрывается, кампанию можно передать снова. */
+/** Договор удалён или отменён в основной системе: связь закрывается, кампанию можно передать снова. Повтор — тот же ответ. */
 export async function unlink(ctx: Ctx, campaignId: string, b: Record<string, unknown>) {
   const contractId = text(b.contract_id, 100);
   if (!contractId) throw required('contract_id', 'Укажите идентификатор договора.');
   const reason = text(b.reason, 1000) || null;
   return withTx(ctx.db, async (tx) => {
-    const r = await tx.query<{ contract_number: string | null }>(
+    await lockForHandoff(tx, ctx, campaignId, false);
+    const prev = (await tx.query<Link>(
+      'select campaign_id, contract_number, contract_url, document_id, file_sha256, unlinked_at from kam.campaign_contract where client_id=$1 and campaign_id=$2 and contract_id=$3',
+      [ctx.clientId, campaignId, contractId])).rows[0];
+    if (!prev) throw new ApiError(404, 'CONTRACT_NOT_LINKED', 'Связи кампании с этим договором нет.');
+    if (prev.unlinked_at) return { status: 200, body: { contract_id: contractId, unlinked: true, replay: true } };
+    await tx.query(
       `update kam.campaign_contract set unlinked_at=now(), unlinked_by=$4, unlink_reason=$5
-        where client_id=$1 and campaign_id=$2 and contract_id=$3 and unlinked_at is null returning contract_number`,
+        where client_id=$1 and campaign_id=$2 and contract_id=$3 and unlinked_at is null`,
       [ctx.clientId, campaignId, contractId, ctx.principal.userId, reason]);
-    if (!r.rowCount) throw new ApiError(404, 'CONTRACT_NOT_LINKED', 'Действующей связи кампании с этим договором нет.');
-    await campaignEvent(tx, ctx, campaignId, 'CONTRACT_UNLINKED', { comment: reason, payload: { contract_id: contractId, number: r.rows[0]!.contract_number } });
-    await audit(tx, ctx, { entityType: 'campaign', entityId: campaignId, action: 'CONTRACT_UNLINK', after: { contract_id: contractId, reason } });
-    return { status: 200, body: { contract_id: contractId, unlinked: true } };
+    await campaignEvent(tx, ctx, campaignId, 'CONTRACT_UNLINKED', { comment: reason, payload: { contract_id: contractId, number: prev.contract_number } });
+    await audit(tx, ctx, { entityType: 'campaign', entityId: campaignId, action: 'CONTRACT_UNLINK', after: { contract_id: contractId, contract_number: prev.contract_number, reason } });
+    return { status: 200, body: { contract_id: contractId, unlinked: true, replay: false } };
   });
 }

@@ -6,13 +6,16 @@ alter table kam.document add constraint document_kind_check
   check (kind in ('OUR_OFFER','NETWORK_OFFER','MEETING_MINUTES','CALCULATION','NETWORK_CONFIRMATION','SIGNED_CONTRACT','FINAL_TERMS','CONTRACT_FILE','OTHER'));
 
 -- Связь кампании с договором основной системы. Действующая связь у кампании одна; отменённые остаются для истории.
+-- Договор основной системы связывается с кампанией один раз: отменённая связь не восстанавливается повтором сообщения.
+-- Внешние ключи на кампанию и документ удаляются каскадно: штатная очистка демо-данных и сброс компании прежних версий
+-- (до v0.7.3 они не знают этой таблицы) удаляют документы и кампании без ошибки и после отката приложения.
 create table kam.campaign_contract (
   client_id         uuid not null,
   id                uuid not null,
   campaign_id       uuid not null,
   contract_id       text not null check (char_length(contract_id) between 1 and 100),
-  contract_number   text check (contract_number is null or char_length(contract_number) <= 100),
-  contract_url      text check (contract_url is null or (char_length(contract_url) <= 1000 and contract_url ~ '^https?://')),
+  contract_number   text not null check (char_length(contract_number) between 1 and 100),
+  contract_url      text not null check (char_length(contract_url) <= 1000 and contract_url ~ '^https://'),
   document_id       uuid not null,
   file_sha256       text not null,
   final_version_id  uuid,
@@ -22,7 +25,8 @@ create table kam.campaign_contract (
   unlinked_at       timestamptz,
   unlink_reason     text check (unlink_reason is null or char_length(unlink_reason) <= 1000),
   primary key (client_id, id),
-  foreign key (client_id, campaign_id) references kam.campaign(client_id, id),
-  foreign key (client_id, document_id) references kam.document(client_id, id)
+  foreign key (client_id, campaign_id) references kam.campaign(client_id, id) on delete cascade,
+  foreign key (client_id, document_id) references kam.document(client_id, id) on delete cascade
 );
 create unique index campaign_contract_active on kam.campaign_contract (client_id, campaign_id) where unlinked_at is null;
+create unique index campaign_contract_contract on kam.campaign_contract (client_id, contract_id);

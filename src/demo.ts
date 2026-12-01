@@ -333,6 +333,7 @@ const SHIFT: Record<string, string[]> = {
   campaign_comment: ['created_at'],
   network_contact: ['created_at', 'updated_at', 'archived_at'],
   notification: ['created_at', 'read_at'],
+  campaign_contract: ['linked_at', 'unlinked_at'],
 };
 
 /** Сдвигает даты демо-данных так, чтобы день наполнения стал сегодняшним. Возвращает сдвиг в днях. */

@@ -98,6 +98,8 @@ ${NAV.map((n) => `<div class="nav ${n === 'Переговоры' ? 'active' : 'o
   sel.addEventListener('change', open); open();
   window.addEventListener('message', (e) => {
     if (e.origin !== location.origin || !e.data || typeof e.data !== 'object') return;
+    // Переход из модуля (§6.5): платформа подтверждает приём и открывает адрес сама.
+    if (e.data.type === 'kam:navigate' && typeof e.data.url === 'string' && (e.data.url.startsWith('https://') || e.data.url.startsWith('http://'))) { e.source.postMessage({ type: 'kam:navigate:ack' }, e.origin); location.href = e.data.url; return; }
     if (e.data.type === 'kam:title') { const c = document.getElementById('crumb'); c.textContent = e.data.title || ''; c.hidden = !e.data.title; document.getElementById('crumbSep').hidden = !e.data.title; }
   });
 </script>

@@ -1,18 +1,20 @@
-// Передача в «Договоры» (ТЗ §6.5): кнопка только у ответственного КАМа, API мастера по токену основной системы,
-// приём файла из мастера, связь кампании с договором и её отмена.
+// Передача в «Договоры» (ТЗ §6.5): кнопка только у ответственного КАМа с правом вести кампании, API мастера по токену
+// сервера основной системы (отдельный aud), приём файла из мастера, связь с договором, повторы, отмена и откат на v0.7.2.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { setup, api, C, type TestEnv } from './helpers.js';
 import { signToken } from '../src/sso.js';
+import { withRollback } from '../src/db.js';
 
+const URL_TPL = 'https://app.truedata.test/contracts/import?campaign={campaign}&client={client}';
 let env: TestEnv;
 let call: ReturnType<typeof api>;
 let fin: { id: string; owner: string; manager: string };
 let confirmed: { id: string; owner: string };
 
 before(async () => {
-  process.env.CONTRACT_IMPORT_URL = 'https://app.truedata.test/contracts/import?campaign={campaign}&client={client}';
+  process.env.CONTRACT_IMPORT_URL = URL_TPL;
   env = await setup();
   call = api(env);
   const q = async (stage: string) => (await env.db.query<{ id: string; owner: string; manager: string | null }>(
@@ -28,7 +30,7 @@ before(async () => {
 });
 after(async () => { await env.close(); delete process.env.CONTRACT_IMPORT_URL; });
 
-const token = (email: string) => signToken(env.keys.privatePem, { iss: 'test-platform', aud: 'pharmacheck-kam', sub: 'p-' + email, email, name: email, client: 'DEMO' });
+const token = (email: string, aud = 'pharmacheck-kam-contracts') => signToken(env.keys.privatePem, { iss: 'test-platform', aud, sub: 'p-' + email, email, name: email, client: 'DEMO' });
 const I = (id: string) => `/api/kam/v1/integration/campaigns/${id}`;
 const wizard = (method: 'GET' | 'POST', url: string, as: string, payload?: unknown, t = token(as)) =>
   env.app.inject({ method, url, payload: payload as never, headers: { authorization: `Bearer ${t}` } });
@@ -40,7 +42,17 @@ function multipart(name: string, content: Buffer) {
   };
 }
 
-test('кнопку «Передать в договоры» видит только ответственный КАМ на этапе финальных условий', async () => {
+/** Временно снимает с сотрудника бизнес-роли (право CAMPAIGN_EDIT) и возвращает их. */
+async function withoutRoles(email: string, fn: () => Promise<void>) {
+  const uid = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0]!.id;
+  const saved = (await env.db.query<{ role_id: string }>('select role_id from kam.user_business_role where client_id=$1 and user_id=$2', [env.demo, uid])).rows;
+  await env.db.query('delete from kam.user_business_role where client_id=$1 and user_id=$2', [env.demo, uid]);
+  try { await fn(); } finally {
+    for (const r of saved) await env.db.query('insert into kam.user_business_role(client_id, user_id, role_id) values ($1,$2,$3)', [env.demo, uid, r.role_id]);
+  }
+}
+
+test('кнопку «Передать в договоры» видит только ответственный КАМ с правом вести кампании на этапе финальных условий', async () => {
   const own = (await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json;
   assert.equal(own.transfer_url, `https://app.truedata.test/contracts/import?campaign=${fin.id}&client=DEMO`);
   assert.equal(own.contract, null);
@@ -48,7 +60,8 @@ test('кнопку «Передать в договоры» видит толь�
   assert.equal((await call(`${C(env)}/campaigns/${confirmed.id}`, { as: confirmed.owner })).json.transfer_url, null, 'на этапе «Подтверждено» — нет');
   delete process.env.CONTRACT_IMPORT_URL;
   assert.equal((await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json.transfer_url, null, 'без адреса мастера — нет');
-  process.env.CONTRACT_IMPORT_URL = 'https://app.truedata.test/contracts/import?campaign={campaign}&client={client}';
+  assert.equal((await wizard('GET', I(fin.id), fin.owner)).statusCode, 404, 'без адреса мастера API выключено');
+  process.env.CONTRACT_IMPORT_URL = URL_TPL;
 });
 
 test('мастер получает сводку и вложения по токену ответственного КАМа; прочие токены отклоняются', async () => {
@@ -64,9 +77,11 @@ test('мастер получает сводку и вложения по ток
   const t = token(fin.owner);
   assert.equal((await wizard('GET', I(fin.id), fin.owner, undefined, t)).statusCode, 200);
   assert.equal((await wizard('GET', I(fin.id), fin.owner, undefined, t)).statusCode, 401);
+  // Токен входа (другой aud) API мастера не открывает.
+  assert.equal((await wizard('GET', I(fin.id), fin.owner, undefined, token(fin.owner, 'pharmacheck-kam'))).statusCode, 401);
   // Руководитель КАМ и чужой токен — кампании «нет».
   assert.equal((await wizard('GET', I(fin.id), fin.manager)).statusCode, 404);
-  const foreign = signToken(env.keys.privatePem, { iss: 'test-platform', aud: 'pharmacheck-kam', sub: 'x', email: fin.owner, name: 'x', client: 'OTHER' });
+  const foreign = signToken(env.keys.privatePem, { iss: 'test-platform', aud: 'pharmacheck-kam-contracts', sub: 'x', email: fin.owner, name: 'x', client: 'OTHER' });
   assert.equal((await wizard('GET', I(fin.id), fin.owner, undefined, foreign)).statusCode, 404);
   assert.equal((await env.app.inject({ method: 'GET', url: I(fin.id) })).statusCode, 401);
   // Кампания не на финальном этапе.
@@ -80,41 +95,113 @@ test('мастер получает сводку и вложения по ток
   assert.equal(createHash('sha256').update(file.rawPayload).digest('hex'), files[0].sha256);
 });
 
-test('файл из мастера, связь с договором, повтор и отмена связи', async () => {
+test('отозванное право вести кампании и заблокированная связанная учётная запись закрывают передачу', async () => {
+  await withoutRoles(fin.owner, async () => {
+    assert.equal((await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json.transfer_url, null, 'кнопки нет без CAMPAIGN_EDIT');
+    assert.equal((await wizard('GET', I(fin.id), fin.owner)).statusCode, 404, 'мастер — отказ без CAMPAIGN_EDIT');
+  });
+  // Учётная запись платформы связана с заблокированным сотрудником: замена по почте не выполняется.
+  const blocked = randomUUID();
+  await env.db.query("insert into kam.app_user(id, email, display_name, disabled) values ($1, $2, 'Заблокирован', true)", [blocked, `blocked-${blocked}@demo.test`]);
+  await env.db.query("insert into kam.external_identity(issuer, subject, user_id) values ('test-platform', $1, $2)", ['p-' + fin.owner, blocked]);
+  try {
+    assert.equal((await wizard('GET', I(fin.id), fin.owner)).statusCode, 404);
+  } finally {
+    await env.db.query("delete from kam.external_identity where issuer='test-platform' and subject=$1", ['p-' + fin.owner]);
+  }
+  assert.equal((await wizard('GET', I(fin.id), fin.owner)).statusCode, 200);
+});
+
+test('файл из мастера, связь с договором, повторы, архивирование файла и отмена связи', async () => {
   const content = Buffer.from('Сеть;Тип плана;SKU\nРигла;Годовой;Кардиовел 5 мг\n');
   const sha = createHash('sha256').update(content).digest('hex');
   const m = multipart('Шаблон импорта.csv', content);
   const up = await env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m.type } });
   assert.equal(up.statusCode, 201, up.body);
   assert.equal(up.json().sha256, sha);
-  const kind = (await env.db.query<{ kind: string }>('select kind from kam.document where client_id=$1 and id=$2', [env.demo, up.json().id])).rows[0]!.kind;
+  const docId = up.json().id as string;
+  const kind = (await env.db.query<{ kind: string }>('select kind from kam.document where client_id=$1 and id=$2', [env.demo, docId])).rows[0]!.kind;
   assert.equal(kind, 'CONTRACT_FILE');
   const m2 = multipart('Копия.csv', content);
   const again = await env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m2.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m2.type } });
   assert.equal(again.statusCode, 200, again.body);
   assert.equal(again.json().duplicate, true, 'то же содержимое не создаёт дубль');
 
-  const wrong = await wizard('POST', `${I(fin.id)}/contract`, fin.owner, { contract_id: 'C-1', contract_number: '17/2027', contract_url: 'https://app.truedata.test/contracts/C-1', file_sha256: 'a'.repeat(64) });
-  assert.equal(wrong.json().error.code, 'FILE_NOT_IN_CAMPAIGN');
-  const linked = await wizard('POST', `${I(fin.id)}/contract`, fin.owner, { contract_id: 'C-1', contract_number: '17/2027', contract_url: 'https://app.truedata.test/contracts/C-1', file_sha256: sha });
+  const C1 = { contract_id: 'C-1', contract_number: '17/2027', contract_url: 'https://app.truedata.test/contracts/C-1', file_sha256: sha };
+  const post = (b: unknown) => wizard('POST', `${I(fin.id)}/contract`, fin.owner, b);
+  // Первичная регистрация: номер и ссылка на адрес основной системы обязательны, файл должен быть в кампании.
+  assert.equal((await post({ ...C1, contract_number: '' })).json().error.field, 'contract_number');
+  assert.equal((await post({ ...C1, contract_url: undefined })).json().error.field, 'contract_url');
+  assert.equal((await post({ ...C1, contract_url: 'https://evil.test/contracts/C-1' })).json().error.field, 'contract_url');
+  assert.equal((await post({ ...C1, contract_url: 'http://app.truedata.test/contracts/C-1' })).json().error.field, 'contract_url');
+  assert.equal((await post({ ...C1, file_sha256: 'a'.repeat(64) })).json().error.code, 'FILE_NOT_IN_CAMPAIGN');
+  const linked = await post(C1);
   assert.equal(linked.statusCode, 201, linked.body);
+  assert.deepEqual(linked.json(), { contract_id: 'C-1', document_id: docId, active: true, replay: false });
   const card = (await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json;
   assert.equal(card.transfer_url, null, 'при действующем договоре кнопки нет');
   assert.equal(card.contract.contract_number, '17/2027');
+  assert.equal(card.contract.contract_url, C1.contract_url, 'ссылка «открыть» есть всегда');
   assert.equal(card.contract.file_name, 'Шаблон импорта.csv');
   assert.equal((await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.manager })).json.contract.contract_id, 'C-1', 'связь видна и руководителю');
   assert.ok(card.events.some((e: { kind: string }) => e.kind === 'CONTRACT_LINKED'));
-  // Повтор того же сообщения — тот же результат; другой договор — отказ; новая передача недоступна в мастере.
-  assert.equal((await wizard('POST', `${I(fin.id)}/contract`, fin.owner, { contract_id: 'C-1', file_sha256: sha })).statusCode, 200);
-  assert.equal((await wizard('POST', `${I(fin.id)}/contract`, fin.owner, { contract_id: 'C-2', file_sha256: sha })).json().error.code, 'CONTRACT_EXISTS');
+
+  // Повтор — сохранённый результат; другие реквизиты того же договора и другой договор — отказ.
+  assert.deepEqual((await post(C1)).json(), { contract_id: 'C-1', document_id: docId, active: true, replay: true });
+  assert.equal((await post({ ...C1, contract_number: '18/2027' })).json().error.code, 'CONTRACT_MISMATCH');
+  assert.equal((await post({ ...C1, contract_id: 'C-2', contract_url: 'https://app.truedata.test/contracts/C-2' })).json().error.code, 'CONTRACT_EXISTS');
   assert.equal((await wizard('GET', I(fin.id), fin.owner)).json().contract.contract_id, 'C-1');
+
+  // Файл заархивирован и загружен заново другим документом: повтор отвечает исходным вложением.
+  await env.db.query('update kam.document set archived_at=now(), archive_reason=$3 where client_id=$1 and id=$2', [env.demo, docId, 'Заменён']);
+  const m3 = multipart('Повторно.csv', content);
+  const reup = await env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m3.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m3.type } });
+  assert.equal(reup.statusCode, 201, reup.body);
+  assert.notEqual(reup.json().id, docId);
+  const replay = await post(C1);
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.equal(replay.json().document_id, docId);
 
   const unl = await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-1', reason: 'Договор удалён в основной системе' });
   assert.equal(unl.statusCode, 200, unl.body);
-  assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-1' })).json().error.code, 'CONTRACT_NOT_LINKED');
+  assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-1' })).json().replay, true, 'повтор отмены — тот же ответ');
+  assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-9' })).json().error.code, 'CONTRACT_NOT_LINKED');
+  // Запоздалый повтор сообщения о создании не восстанавливает отменённую связь.
+  const late = await post(C1);
+  assert.equal(late.statusCode, 200, late.body);
+  assert.equal(late.json().active, false);
   const after = (await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json;
   assert.ok(after.transfer_url, 'после отмены связи кнопка снова доступна');
   assert.equal(after.contract, null);
   const kinds = after.events.map((e: { kind: string }) => e.kind);
-  assert.ok(kinds.includes('CONTRACT_LINKED') && kinds.includes('CONTRACT_UNLINKED'));
+  assert.deepEqual(kinds.filter((k: string) => k.startsWith('CONTRACT_')).sort(), ['CONTRACT_LINKED', 'CONTRACT_UNLINKED']);
+  const audit = (await env.db.query<{ action: string; after: { contract_number: string } }>(
+    "select action, after from kam.audit_event where client_id=$1 and action like 'CONTRACT_%' order by recorded_at", [env.demo])).rows;
+  assert.deepEqual(audit.map((a) => a.action), ['CONTRACT_LINK', 'CONTRACT_UNLINK']);
+  assert.equal(audit[1]!.after.contract_number, '17/2027');
+
+  // Новая передача после отмены — другим договором.
+  const C3 = { ...C1, contract_id: 'C-3', contract_number: '19/2027', contract_url: 'https://app.truedata.test/contracts/C-3' };
+  assert.equal((await post(C3)).statusCode, 201);
+});
+
+test('после отката на v0.7.2 очистка компании со связями (действующей и отменённой) проходит без ошибок', async () => {
+  const n = (await env.db.query<{ n: number }>('select count(*)::int n from kam.campaign_contract where client_id=$1', [env.demo])).rows[0]!.n;
+  assert.ok(n >= 2, 'есть действующая и отменённая связь');
+  // Порядок удаления из v0.7.2 (сброс демо-данных и полная очистка): таблицу связей он не знает.
+  const reset072 = ['email_outbox', 'notification', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'substitution',
+    'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'campaign_event',
+    'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'idempotency_request'];
+  const purge072 = ['email_outbox', 'notification', 'notification_pref', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'route_rule', 'route_template', 'substitution', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'client_setting', 'campaign_event', 'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group',
+    'user_brand', 'brand', 'user_manager', 'user_business_role', 'business_role', 'campaign_type', 'idempotency_request', 'audit_event', 'membership'];
+  for (const tables of [reset072, purge072]) {
+    await withRollback(env.db, async (tx) => {
+      await tx.query('alter table kam.audit_event disable trigger audit_event_no_update');
+      await tx.query("select set_config('kam.purge', 'on', true)");
+      await tx.query('update kam.campaign set confirmation_document_id=null, final_document_id=null, confirmed_version_id=null, final_version_id=null where client_id=$1', [env.demo]);
+      for (const t of tables) await tx.query(`delete from kam.${t} where client_id = $1`, [env.demo]);
+      const left = (await tx.query<{ n: number }>('select count(*)::int n from kam.campaign_contract where client_id=$1', [env.demo])).rows[0]!.n;
+      assert.equal(left, 0);
+    });
+  }
 });

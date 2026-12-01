@@ -40,6 +40,8 @@ services:
       KAM_OMNI_HOST: ${KAM_OMNI_HOST:-}
       # Мастер импорта договора основной системы (ТЗ §6.5): адрес с подстановками {campaign} и {client}.
       CONTRACT_IMPORT_URL: ${CONTRACT_IMPORT_URL:-}
+      CONTRACT_API_AUDIENCE: ${CONTRACT_API_AUDIENCE:-}
+      CONTRACT_URL_ORIGINS: ${CONTRACT_URL_ORIGINS:-}
       APP_URL_OMNI: ${APP_URL_OMNI:-}
       # Сквозной вход: открытый ключ платформы (PEM, переводы строк как \n), издатель и адресат токена.
       SSO_PUBLIC_KEY: ${SSO_PUBLIC_KEY:-}
