@@ -298,7 +298,7 @@ async function purgeClient(tx: Tx, clientId: string) {
   await tx.query('alter table kam.audit_event disable trigger audit_event_no_update');
   await tx.query("select set_config('kam.purge', 'on', true)");
   await tx.query('update kam.campaign set confirmation_document_id=null, final_document_id=null, confirmed_version_id=null, final_version_id=null where client_id=$1', [clientId]);
-  for (const t of ['email_outbox', 'notification', 'notification_pref', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'route_rule', 'route_template', 'substitution', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'client_setting', 'campaign_event', 'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group',
+  for (const t of ['email_outbox', 'notification', 'notification_pref', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'route_rule', 'route_template', 'substitution', 'campaign_contract_cancel', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'client_setting', 'campaign_event', 'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group',
     'user_brand', 'brand', 'user_manager', 'user_business_role', 'business_role', 'campaign_type', 'idempotency_request', 'audit_event', 'membership']) {
     await tx.query(`delete from kam.${t} where client_id = $1`, [clientId]);
   }
@@ -308,7 +308,7 @@ async function purgeClient(tx: Tx, clientId: string) {
 /** Таблицы демо-данных в порядке удаления (§13.5 «Сбросить демо-данные»): компания, роли, сотрудники, типы и маршруты остаются. */
 // Группы сетей, бренды и бренды сотрудников — настройки: правила маршрутов по группам и область «Свои бренды» сохраняются.
 const DATA_TABLES = ['email_outbox', 'notification', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'substitution',
-  'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'campaign_event',
+  'campaign_contract_cancel', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'campaign_event',
   'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'idempotency_request'];
 
 /** Удаляет демо-данные компании и её файлы; сохраняет компанию, настройки, роли, сотрудников и привязки учётных записей. */
@@ -334,6 +334,7 @@ const SHIFT: Record<string, string[]> = {
   network_contact: ['created_at', 'updated_at', 'archived_at'],
   notification: ['created_at', 'read_at'],
   campaign_contract: ['linked_at', 'unlinked_at'],
+  campaign_contract_cancel: ['cancelled_at'],
 };
 
 /** Сдвигает даты демо-данных так, чтобы день наполнения стал сегодняшним. Возвращает сдвиг в днях. */

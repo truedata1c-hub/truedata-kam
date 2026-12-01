@@ -139,11 +139,32 @@ export const uploadFile = (ctx: Ctx, campaignId: string, req: FastifyRequest) =>
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max + 1) : '');
 
-/** Блокирует кампанию и повторно проверяет закрепление, право и этап — на момент фиксации записи. */
+/**
+ * Транзакция записи: блокирует то, что меняют конкурирующие действия администратора, и проверяет всё заново
+ * по данным под блокировкой. Порядок блокировок совпадает с действиями администратора (компания → членство →
+ * роли → кампания → сеть), чтобы не было взаимных блокировок:
+ * - компания (отключение компании блокирует её строку на запись);
+ * - членство сотрудника (изменение ролей и доступа сотрудника блокирует его на запись);
+ * - бизнес-роли сотрудника (изменение полномочий роли блокирует её на запись);
+ * - кампания, затем сеть кампании (закрепление и открепление сети блокируют её на запись).
+ * Права перечитываются под этими блокировками: отозванное за время запроса право операцию не пропускает.
+ */
 async function lockForHandoff(tx: Tx, ctx: Ctx, campaignId: string, stage: boolean) {
-  const k = (await tx.query<{ final_version_id: string | null }>(
-    'select final_version_id from kam.campaign where client_id=$1 and id=$2 for update', [ctx.clientId, campaignId])).rows[0];
+  const uid = ctx.principal.userId;
+  const client = (await tx.query<{ disabled: boolean }>('select disabled from kam.client where id=$1 for share', [ctx.clientId])).rows[0];
+  if (!client || client.disabled) throw notFound();
+  const member = (await tx.query<{ active: boolean }>(
+    'select active from kam.membership where client_id=$1 and user_id=$2 for share', [ctx.clientId, uid])).rows[0];
+  const user = (await tx.query<{ disabled: boolean }>('select disabled from kam.app_user where id=$1 for share', [uid])).rows[0];
+  if (!member?.active || !user || user.disabled) throw notFound();
+  await tx.query(
+    `select r.id from kam.business_role r join kam.user_business_role ur on ur.client_id = r.client_id and ur.role_id = r.id
+      where ur.client_id=$1 and ur.user_id=$2 order by r.id for share of r`, [ctx.clientId, uid]);
+  ctx.access = await loadAccess(tx, ctx.principal, ctx.clientId);
+  const k = (await tx.query<{ final_version_id: string | null; network_id: string }>(
+    'select final_version_id, network_id from kam.campaign where client_id=$1 and id=$2 for update', [ctx.clientId, campaignId])).rows[0];
   if (!k) throw notFound();
+  await tx.query('select 1 from kam.network where client_id=$1 and id=$2 for share', [ctx.clientId, k.network_id]);
   await assertHandoff(tx, ctx, campaignId, stage);
   return k;
 }
@@ -173,6 +194,13 @@ export async function link(ctx: Ctx, campaignId: string, b: Record<string, unkno
   if (!/^[0-9a-f]{64}$/.test(sha)) throw required('file_sha256', 'Укажите контрольную сумму SHA-256 проверенного файла.');
   return withTx(ctx.db, async (tx) => {
     const k = await lockForHandoff(tx, ctx, campaignId, true);
+    // Отмена дошла раньше создания: связь не открывается, отмена остаётся в силе.
+    const cancelled = (await tx.query<{ campaign_id: string }>(
+      'select campaign_id from kam.campaign_contract_cancel where client_id=$1 and contract_id=$2', [ctx.clientId, contractId])).rows[0];
+    if (cancelled) {
+      if (cancelled.campaign_id !== campaignId) throw new ApiError(409, 'CONTRACT_OTHER_CAMPAIGN', 'Этот договор относится к другой кампании.');
+      return { status: 200, body: { contract_id: contractId, document_id: null, active: false, replay: false, cancelled: true } };
+    }
     const prev = (await tx.query<Link>(
       'select campaign_id, contract_number, contract_url, document_id, file_sha256, unlinked_at from kam.campaign_contract where client_id=$1 and contract_id=$2',
       [ctx.clientId, contractId])).rows[0];
@@ -204,24 +232,41 @@ export async function link(ctx: Ctx, campaignId: string, b: Record<string, unkno
   });
 }
 
-/** Договор удалён или отменён в основной системе: связь закрывается, кампанию можно передать снова. Повтор — тот же ответ. */
+/**
+ * Договор удалён или отменён в основной системе: связь закрывается, кампанию можно передать снова. Повтор — тот же
+ * ответ. Если сообщение о создании ещё не дошло, отмена сохраняется заранее и запоздалое создание связь не откроет.
+ */
 export async function unlink(ctx: Ctx, campaignId: string, b: Record<string, unknown>) {
   const contractId = text(b.contract_id, 100);
-  if (!contractId) throw required('contract_id', 'Укажите идентификатор договора.');
+  if (!contractId || contractId.length > 100) throw required('contract_id', 'Укажите идентификатор договора.');
   const reason = text(b.reason, 1000) || null;
+  if (reason && reason.length > 1000) throw invalid('reason', 'Причина: не длиннее 1000 символов.');
   return withTx(ctx.db, async (tx) => {
     await lockForHandoff(tx, ctx, campaignId, false);
     const prev = (await tx.query<Link>(
-      'select campaign_id, contract_number, contract_url, document_id, file_sha256, unlinked_at from kam.campaign_contract where client_id=$1 and campaign_id=$2 and contract_id=$3',
-      [ctx.clientId, campaignId, contractId])).rows[0];
-    if (!prev) throw new ApiError(404, 'CONTRACT_NOT_LINKED', 'Связи кампании с этим договором нет.');
-    if (prev.unlinked_at) return { status: 200, body: { contract_id: contractId, unlinked: true, replay: true } };
+      'select campaign_id, contract_number, contract_url, document_id, file_sha256, unlinked_at from kam.campaign_contract where client_id=$1 and contract_id=$2',
+      [ctx.clientId, contractId])).rows[0];
+    if (prev && prev.campaign_id !== campaignId) throw new ApiError(409, 'CONTRACT_OTHER_CAMPAIGN', 'Этот договор связан с другой кампанией.');
+    if (!prev) {
+      const early = await tx.query<{ campaign_id: string }>(
+        `insert into kam.campaign_contract_cancel(client_id, campaign_id, contract_id, reason, cancelled_by) values ($1,$2,$3,$4,$5)
+         on conflict (client_id, contract_id) do nothing returning campaign_id`, [ctx.clientId, campaignId, contractId, reason, ctx.principal.userId]);
+      if (!early.rowCount) {
+        const other = (await tx.query<{ campaign_id: string }>(
+          'select campaign_id from kam.campaign_contract_cancel where client_id=$1 and contract_id=$2', [ctx.clientId, contractId])).rows[0]!;
+        if (other.campaign_id !== campaignId) throw new ApiError(409, 'CONTRACT_OTHER_CAMPAIGN', 'Этот договор относится к другой кампании.');
+        return { status: 200, body: { contract_id: contractId, unlinked: true, linked: false, replay: true } };
+      }
+      await audit(tx, ctx, { entityType: 'campaign', entityId: campaignId, action: 'CONTRACT_UNLINK', after: { contract_id: contractId, reason, before_link: true } });
+      return { status: 200, body: { contract_id: contractId, unlinked: true, linked: false, replay: false } };
+    }
+    if (prev.unlinked_at) return { status: 200, body: { contract_id: contractId, unlinked: true, linked: true, replay: true } };
     await tx.query(
       `update kam.campaign_contract set unlinked_at=now(), unlinked_by=$4, unlink_reason=$5
         where client_id=$1 and campaign_id=$2 and contract_id=$3 and unlinked_at is null`,
       [ctx.clientId, campaignId, contractId, ctx.principal.userId, reason]);
     await campaignEvent(tx, ctx, campaignId, 'CONTRACT_UNLINKED', { comment: reason, payload: { contract_id: contractId, number: prev.contract_number } });
     await audit(tx, ctx, { entityType: 'campaign', entityId: campaignId, action: 'CONTRACT_UNLINK', after: { contract_id: contractId, contract_number: prev.contract_number, reason } });
-    return { status: 200, body: { contract_id: contractId, unlinked: true, replay: false } };
+    return { status: 200, body: { contract_id: contractId, unlinked: true, linked: true, replay: false } };
   });
 }

@@ -30,3 +30,16 @@ create table kam.campaign_contract (
 );
 create unique index campaign_contract_active on kam.campaign_contract (client_id, campaign_id) where unlinked_at is null;
 create unique index campaign_contract_contract on kam.campaign_contract (client_id, contract_id);
+
+-- Отмена договора, пришедшая раньше сообщения о его создании (порядок доставки не гарантирован): сохраняется,
+-- чтобы запоздалое сообщение о создании не открыло связь с уже отменённым договором.
+create table kam.campaign_contract_cancel (
+  client_id     uuid not null,
+  campaign_id   uuid not null,
+  contract_id   text not null check (char_length(contract_id) between 1 and 100),
+  reason        text check (reason is null or char_length(reason) <= 1000),
+  cancelled_by  uuid not null references kam.app_user(id),
+  cancelled_at  timestamptz not null default now(),
+  primary key (client_id, contract_id),
+  foreign key (client_id, campaign_id) references kam.campaign(client_id, id) on delete cascade
+);

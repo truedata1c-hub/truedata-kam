@@ -165,7 +165,6 @@ test('файл из мастера, связь с договором, повто
   const unl = await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-1', reason: 'Договор удалён в основной системе' });
   assert.equal(unl.statusCode, 200, unl.body);
   assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-1' })).json().replay, true, 'повтор отмены — тот же ответ');
-  assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-9' })).json().error.code, 'CONTRACT_NOT_LINKED');
   // Запоздалый повтор сообщения о создании не восстанавливает отменённую связь.
   const late = await post(C1);
   assert.equal(late.statusCode, 200, late.body);
@@ -176,9 +175,23 @@ test('файл из мастера, связь с договором, повто
   const kinds = after.events.map((e: { kind: string }) => e.kind);
   assert.deepEqual(kinds.filter((k: string) => k.startsWith('CONTRACT_')).sort(), ['CONTRACT_LINKED', 'CONTRACT_UNLINKED']);
   const audit = (await env.db.query<{ action: string; after: { contract_number: string } }>(
-    "select action, after from kam.audit_event where client_id=$1 and action like 'CONTRACT_%' order by recorded_at", [env.demo])).rows;
+    "select action, after from kam.audit_event where client_id=$1 and action like 'CONTRACT_%' and after->>'contract_id' = 'C-1' order by recorded_at", [env.demo])).rows;
   assert.deepEqual(audit.map((a) => a.action), ['CONTRACT_LINK', 'CONTRACT_UNLINK']);
   assert.equal(audit[1]!.after.contract_number, '17/2027');
+
+  // Отмена дошла раньше создания: сохраняется, запоздалое создание связь не открывает.
+  const C9 = { ...C1, contract_id: 'C-9', contract_number: '99/2027', contract_url: 'https://app.truedata.test/contracts/C-9' };
+  const early = await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-9', reason: 'Отменён до подтверждения' });
+  assert.equal(early.statusCode, 200, early.body);
+  assert.equal(early.json().linked, false);
+  assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-9' })).json().replay, true);
+  const lateC9 = await post(C9);
+  assert.equal(lateC9.statusCode, 200, lateC9.body);
+  assert.equal(lateC9.json().active, false);
+  assert.equal(lateC9.json().cancelled, true);
+  const afterC9 = (await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json;
+  assert.equal(afterC9.contract, null, 'отменённый договор в карточке не появляется');
+  assert.ok(afterC9.transfer_url, 'кнопка передачи остаётся');
 
   // Новая передача после отмены — другим договором.
   const C3 = { ...C1, contract_id: 'C-3', contract_number: '19/2027', contract_url: 'https://app.truedata.test/contracts/C-3' };
@@ -188,6 +201,7 @@ test('файл из мастера, связь с договором, повто
 test('после отката на v0.7.2 очистка компании со связями (действующей и отменённой) проходит без ошибок', async () => {
   const n = (await env.db.query<{ n: number }>('select count(*)::int n from kam.campaign_contract where client_id=$1', [env.demo])).rows[0]!.n;
   assert.ok(n >= 2, 'есть действующая и отменённая связь');
+  assert.ok((await env.db.query('select 1 from kam.campaign_contract_cancel where client_id=$1', [env.demo])).rowCount! >= 1, 'есть заранее сохранённая отмена');
   // Порядок удаления из v0.7.2 (сброс демо-данных и полная очистка): таблицу связей он не знает.
   const reset072 = ['email_outbox', 'notification', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'substitution',
     'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period', 'campaign_event',
@@ -202,6 +216,35 @@ test('после отката на v0.7.2 очистка компании со �
       for (const t of tables) await tx.query(`delete from kam.${t} where client_id = $1`, [env.demo]);
       const left = (await tx.query<{ n: number }>('select count(*)::int n from kam.campaign_contract where client_id=$1', [env.demo])).rows[0]!.n;
       assert.equal(left, 0);
+      assert.equal((await tx.query('select 1 from kam.campaign_contract_cancel where client_id=$1', [env.demo])).rowCount, 0);
     });
+  }
+});
+
+test('право, отозванное во время записи связи, операцию не пропускает', async () => {
+  const uid = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [fin.owner])).rows[0]!.id;
+  const saved = (await env.db.query<{ role_id: string }>('select role_id from kam.user_business_role where client_id=$1 and user_id=$2', [env.demo, uid])).rows;
+  const content = Buffer.from(`гонка ${randomUUID()}`);
+  const sha = createHash('sha256').update(content).digest('hex');
+  const m = multipart('Гонка.csv', content);
+  // Сначала снимаем действующую связь (C-3 из предыдущего теста), чтобы новая регистрация была возможна.
+  await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-3' });
+  assert.equal((await env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m.type } })).statusCode, 201);
+  // Администратор меняет роли сотрудника (как updateUser: блокирует членство) — пока запрос мастера уже начат.
+  const admin = await env.db.connect();
+  try {
+    await admin.query('begin');
+    await admin.query('select 1 from kam.membership where client_id=$1 and user_id=$2 for update', [env.demo, uid]);
+    await admin.query('delete from kam.user_business_role where client_id=$1 and user_id=$2', [env.demo, uid]);
+    const pending = wizard('POST', `${I(fin.id)}/contract`, fin.owner,
+      { contract_id: 'C-R', contract_number: 'R/2027', contract_url: 'https://app.truedata.test/contracts/C-R', file_sha256: sha });
+    await new Promise((r) => setTimeout(r, 300));
+    await admin.query('commit');
+    const r = await pending;
+    assert.equal(r.statusCode, 404, r.body);
+    assert.equal((await env.db.query("select 1 from kam.campaign_contract where client_id=$1 and contract_id='C-R'", [env.demo])).rowCount, 0);
+  } finally {
+    admin.release();
+    for (const x of saved) await env.db.query('insert into kam.user_business_role(client_id, user_id, role_id) values ($1,$2,$3) on conflict do nothing', [env.demo, uid, x.role_id]);
   }
 });
