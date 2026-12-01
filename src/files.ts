@@ -17,12 +17,23 @@ export const blobPath = (dir: string, clientId: string, sha: string) => path.joi
 
 export interface Stored { sha256: string; size: number; head: Buffer }
 
+/** Принятый, но ещё не перенесённый в хранилище файл: commit — перенос под именем хеша, discard — удаление остатка. */
+export interface Staged extends Stored {
+  truncated: boolean;
+  rejected: boolean;
+  commit(): Promise<void>;
+  discard(): Promise<void>;
+}
+
 /**
- * Сохраняет поток во временный файл, считая SHA-256 и размер; затем переносит под именем хеша.
- * accept проверяет файл до переноса: отклонённый (пустой, исполняемый) не остаётся в хранилище.
+ * Записывает поток во временный файл, считая SHA-256 и размер, но в хранилище не переносит.
+ * accept проверяет файл до этого: отклонённый (пустой, исполняемый) удаляется сразу. Перенос — commit(): его делает
+ * вызывающий, когда запись в базе прошла проверки. discard() удаляет временный файл, если он не перенесён; вызывается
+ * всегда (в finally). Так файл, запись о котором в базе не состоялась, не остаётся в хранилище. Готовый файл с тем же
+ * содержимым не трогается: его могут использовать другие документы компании.
  */
-export async function storeStream(dir: string, clientId: string, input: Readable, limit = MAX_FILE_BYTES,
-  accept: (s: { size: number; head: Buffer }) => boolean = () => true): Promise<Stored & { truncated: boolean; rejected: boolean }> {
+export async function stageStream(dir: string, clientId: string, input: Readable, limit = MAX_FILE_BYTES,
+  accept: (s: { size: number; head: Buffer }) => boolean = () => true): Promise<Staged> {
   const tmpDir = path.join(dir, '.tmp');
   await mkdir(tmpDir, { recursive: true });
   const tmp = path.join(tmpDir, randomUUID());
@@ -30,6 +41,7 @@ export async function storeStream(dir: string, clientId: string, input: Readable
   let size = 0;
   let head = Buffer.alloc(0);
   let truncated = false;
+  const nothing = async () => {};
   const meter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
       size += chunk.length;
@@ -43,18 +55,32 @@ export async function storeStream(dir: string, clientId: string, input: Readable
     await pipeline(input, meter, createWriteStream(tmp, { mode: 0o640 }));
   } catch (e) {
     await rm(tmp, { force: true });
-    if (truncated || (e as Error).message === 'FILE_TOO_LARGE') return { sha256: '', size, head, truncated: true, rejected: false };
+    if (truncated || (e as Error).message === 'FILE_TOO_LARGE') return { sha256: '', size, head, truncated: true, rejected: false, commit: nothing, discard: nothing };
     throw e;
   }
   if (!accept({ size, head })) {
     await rm(tmp, { force: true });
-    return { sha256: '', size, head, truncated: false, rejected: true };
+    return { sha256: '', size, head, truncated: false, rejected: true, commit: nothing, discard: nothing };
   }
   const sha256 = hash.digest('hex');
   const target = blobPath(dir, clientId, sha256);
-  await mkdir(path.dirname(target), { recursive: true });
-  try { await stat(target); await rm(tmp, { force: true }); } catch { await rename(tmp, target); }
-  return { sha256, size, head, truncated: false, rejected: false };
+  return {
+    sha256, size, head, truncated: false, rejected: false,
+    async commit() {
+      await mkdir(path.dirname(target), { recursive: true });
+      try { await stat(target); await rm(tmp, { force: true }); } catch { await rename(tmp, target); }
+    },
+    discard: () => rm(tmp, { force: true }),
+  };
+}
+
+/** Записывает поток и сразу переносит его в хранилище (когда записи в базе не требуется подтверждать отдельно). */
+export async function storeStream(dir: string, clientId: string, input: Readable, limit = MAX_FILE_BYTES,
+  accept: (s: { size: number; head: Buffer }) => boolean = () => true): Promise<Stored & { truncated: boolean; rejected: boolean }> {
+  const staged = await stageStream(dir, clientId, input, limit, accept);
+  if (staged.truncated || staged.rejected) return { sha256: staged.sha256, size: staged.size, head: staged.head, truncated: staged.truncated, rejected: staged.rejected };
+  await staged.commit();
+  return { sha256: staged.sha256, size: staged.size, head: staged.head, truncated: false, rejected: false };
 }
 
 export async function storeBuffer(dir: string, clientId: string, buf: Buffer): Promise<Stored> {

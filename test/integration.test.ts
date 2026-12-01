@@ -6,6 +6,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { setup, api, C, type TestEnv } from './helpers.js';
 import { signToken } from '../src/sso.js';
 import { withRollback } from '../src/db.js';
+import { blobPath, filesDir } from '../src/files.js';
+import { existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
 
 const URL_TPL = 'https://app.truedata.test/contracts/import?campaign={campaign}&client={client}';
 let env: TestEnv;
@@ -196,6 +199,15 @@ test('файл из мастера, связь с договором, повто
   // Новая передача после отмены — другим договором.
   const C3 = { ...C1, contract_id: 'C-3', contract_number: '19/2027', contract_url: 'https://app.truedata.test/contracts/C-3' };
   assert.equal((await post(C3)).statusCode, 201);
+
+  // Замена договора: регистрация нового раньше отмены старого — повторимый 409; после отмены повтор проходит.
+  const C4 = { ...C1, contract_id: 'C-4', contract_number: '20/2027', contract_url: 'https://app.truedata.test/contracts/C-4' };
+  assert.equal((await post(C4)).json().error.code, 'CONTRACT_EXISTS');
+  assert.equal((await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-3', reason: 'Заменён договором 20/2027' })).statusCode, 200);
+  assert.equal((await post(C4)).statusCode, 201);
+  const replaced = (await call(`${C(env)}/campaigns/${fin.id}`, { as: fin.owner })).json;
+  assert.equal(replaced.contract.contract_id, 'C-4');
+  assert.equal(replaced.contract.contract_url, C4.contract_url);
 });
 
 test('после отката на v0.7.2 очистка компании со связями (действующей и отменённой) проходит без ошибок', async () => {
@@ -247,8 +259,8 @@ test('право, отозванное во время записи связи �
     const m = multipart(name, body);
     return env.app.inject({ method: 'POST', url: `${I(fin.id)}/files`, payload: m.payload, headers: { authorization: `Bearer ${token(fin.owner)}`, 'content-type': m.type } });
   };
-  // Сначала снимаем действующую связь (C-3 из предыдущего теста), чтобы новая регистрация была возможна.
-  await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-3' });
+  // Сначала снимаем действующую связь (C-4 из предыдущего теста), чтобы новая регистрация была возможна.
+  await wizard('POST', `${I(fin.id)}/contract/unlink`, fin.owner, { contract_id: 'C-4' });
   assert.equal((await upload('Гонка.csv', content)).statusCode, 201);
   const r = await revokeDuring(fin.owner, () => wizard('POST', `${I(fin.id)}/contract`, fin.owner,
     { contract_id: 'C-R', contract_number: 'R/2027', contract_url: 'https://app.truedata.test/contracts/C-R', file_sha256: sha }));
@@ -260,4 +272,8 @@ test('право, отозванное во время записи связи �
   assert.equal(u.statusCode, 404, u.body);
   const otherSha = createHash('sha256').update(other).digest('hex');
   assert.equal((await env.db.query('select 1 from kam.document where client_id=$1 and sha256=$2', [env.demo, otherSha])).rowCount, 0);
+  // Файл, запись о котором не состоялась, не остаётся на диске — ни в хранилище, ни во временной папке.
+  assert.equal(existsSync(blobPath(filesDir(), env.demo, otherSha)), false, 'файла нет в хранилище');
+  assert.deepEqual(existsSync(path.join(filesDir(), '.tmp')) ? readdirSync(path.join(filesDir(), '.tmp')) : [], [], 'временная папка пуста');
+  assert.equal(existsSync(blobPath(filesDir(), env.demo, sha)), true, 'принятый ранее файл на месте');
 });

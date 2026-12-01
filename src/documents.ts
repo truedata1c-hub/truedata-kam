@@ -9,7 +9,7 @@ import { withTx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, campaignEvent, isUuid, lockCampaignRecord } from './commands.js';
-import { MAX_FILE_BYTES, PREVIEWABLE, blobPath, blocked, filesDir, mimeOf, safeName, storeStream } from './files.js';
+import { MAX_FILE_BYTES, PREVIEWABLE, blobPath, blocked, filesDir, mimeOf, safeName, stageStream } from './files.js';
 
 export const DOC_KINDS = ['OUR_OFFER', 'NETWORK_OFFER', 'MEETING_MINUTES', 'CALCULATION', 'NETWORK_CONFIRMATION', 'SIGNED_CONTRACT', 'FINAL_TERMS', 'CONTRACT_FILE', 'OTHER'] as const;
 const CLOSED = ['CANCELLED', 'CLOSED'];
@@ -62,29 +62,36 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   const comment = field('comment').trim();
   if (comment.length > 1000) throw invalid('comment', 'Не длиннее 1000 символов.');
   const name = safeName(part.filename || 'file');
-  // Пустой и запрещённый файл отклоняется до переноса в хранилище — на диске не остаётся неучтённых файлов.
-  const stored = await storeStream(filesDir(), ctx.clientId, part.file, MAX_FILE_BYTES, (f) => !part.file.truncated && f.size > 0 && !blocked(name, f.head));
-  if (stored.truncated || part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 50 МБ.', {}, 'file');
-  if (!stored.size) throw invalid('file', 'Файл пустой.');
-  if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются.', 'FILE_TYPE_BLOCKED');
+  // Пустой и запрещённый файл отклоняется сразу. Принятый файл переносится в хранилище только внутри транзакции,
+  // после всех проверок и записи документа: при отказе (права, этап, ошибка базы) на диске не остаётся неучтённых файлов.
+  const stored = await stageStream(filesDir(), ctx.clientId, part.file, MAX_FILE_BYTES, (f) => !part.file.truncated && f.size > 0 && !blocked(name, f.head));
+  try {
+    if (stored.truncated || part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 50 МБ.', {}, 'file');
+    if (!stored.size) throw invalid('file', 'Файл пустой.');
+    if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются.', 'FILE_TYPE_BLOCKED');
 
-  return withTx(ctx.db, async (tx) => {
-    if (o.beforeWrite) await o.beforeWrite(tx);
-    const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
-    if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
-    if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
-    const dup = (await tx.query<{ id: string }>('select id from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
-      [ctx.clientId, campaignId, stored.sha256])).rows[0];
-    if (dup) return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
-    const id = randomUUID();
-    await tx.query(
-      `insert into kam.document(client_id, id, campaign_id, kind, file_name, mime, size_bytes, sha256, stage, comment, uploaded_by)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [ctx.clientId, id, campaignId, kind, name, mimeOf(name), stored.size, stored.sha256, lockedRow.stage, comment, ctx.principal.userId]);
-    await campaignEvent(tx, ctx, campaignId, 'DOCUMENT_UPLOADED', { payload: { document_id: id, file_name: name, kind } });
-    await audit(tx, ctx, { entityType: 'document', entityId: id, action: 'UPLOAD', after: { campaign_id: campaignId, file_name: name, kind, size: stored.size, sha256: stored.sha256 } });
-    return { status: 201, body: { id, duplicate: false, sha256: stored.sha256 } };
-  });
+    return await withTx(ctx.db, async (tx) => {
+      if (o.beforeWrite) await o.beforeWrite(tx);
+      const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
+      if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
+      if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
+      const dup = (await tx.query<{ id: string }>('select id from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
+        [ctx.clientId, campaignId, stored.sha256])).rows[0];
+      if (dup) return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
+      const id = randomUUID();
+      await tx.query(
+        `insert into kam.document(client_id, id, campaign_id, kind, file_name, mime, size_bytes, sha256, stage, comment, uploaded_by)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [ctx.clientId, id, campaignId, kind, name, mimeOf(name), stored.size, stored.sha256, lockedRow.stage, comment, ctx.principal.userId]);
+      await campaignEvent(tx, ctx, campaignId, 'DOCUMENT_UPLOADED', { payload: { document_id: id, file_name: name, kind } });
+      await audit(tx, ctx, { entityType: 'document', entityId: id, action: 'UPLOAD', after: { campaign_id: campaignId, file_name: name, kind, size: stored.size, sha256: stored.sha256 } });
+      // Последний шаг перед фиксацией: файл в хранилище появляется вместе с записью о нём.
+      await stored.commit();
+      return { status: 201, body: { id, duplicate: false, sha256: stored.sha256 } };
+    });
+  } finally {
+    await stored.discard();
+  }
 }
 
 export async function archive(tx: Tx, ctx: Ctx, campaignId: string, docId: string, b: Record<string, unknown>): Promise<CommandResult> {
