@@ -106,14 +106,16 @@
             <div v-if="card.demo_data" class="banner" style="margin-bottom: 12px">Демо-данные наполнены {{ fmtDate(card.demo_data.filled_on) }}{{ card.demo_data.shifted_days ? `, даты сдвинуты на ${card.demo_data.shifted_days} дн.` : '' }}.</div>
             <template v-if="!card.campaigns">
               <div class="sectionLabel">Наполнить демо-данными</div>
-              <div class="note" style="margin-bottom: 8px">Вымышленные сети, бренды, факт прошлого года и около 80 кампаний на всех этапах. Укажите почты учётных записей платформы для всех пяти ключевых ролей — под ними пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.</div>
-              <div v-if="card.country !== 'RU' || card.currency !== 'RUB'" class="banner error" style="margin-bottom: 8px">Демо-набор российский: сети с ИНН и суммы в рублях. Он доступен компании со страной «Россия» и валютой RUB.</div>
+              <div class="note" style="margin-bottom: 8px">{{ card.country === 'KZ'
+                ? 'Казахстанский набор: 12 сетей с БИН по регионам РК, факт прошлого года и около 40 кампаний на всех этапах.'
+                : 'Российский набор: 24 сети с ИНН, факт прошлого года и около 80 кампаний на всех этапах.' }}
+                Суммы и пороги маршрутов — в валюте компании ({{ card.currency }}). Укажите почты учётных записей платформы для всех пяти ключевых ролей — под ними пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.</div>
               <div class="formGrid">
                 <div v-for="k in KEY_ROLES" :key="k.key"><label class="fieldLabel" :for="`kr-${k.key}`">{{ k.label }}<span class="req">*</span></label>
                   <q-input :for="`kr-${k.key}`" v-model="keyEmails[k.key]" type="email" outlined dense :aria-label="k.label" hide-bottom-space placeholder="почта в платформе" :error="err.field === `key_emails.${k.key}`" /></div>
               </div>
               <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
-              <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || card.country !== 'RU' || card.currency !== 'RUB' || KEY_ROLES.some((k) => !keyEmails[k.key]?.trim())" @click="fill">Наполнить демо-данными</button></div>
+              <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || KEY_ROLES.some((k) => !keyEmails[k.key]?.trim())" @click="fill">Наполнить демо-данными</button></div>
             </template>
             <template v-else>
               <div class="sectionLabel">Сдвинуть даты к сегодняшнему дню</div>

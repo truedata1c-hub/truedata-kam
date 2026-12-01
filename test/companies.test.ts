@@ -218,12 +218,10 @@ test('сценарии 22–24: демо-компания наполняется
   assert.equal(rename.status, 200, rename.body);
   assert.equal((await call(`${P}/companies/${id}/demo/shift-dates`, { as: ROOT, body: {} })).json.days, 0, 'повторный сдвиг в тот же день ничего не меняет');
 
-  // Без почт ключевых ролей наполнять нельзя; рублёвый набор — только для компании с валютой RUB.
+  // Без почт ключевых ролей наполнять нельзя.
   const empty = await call(`${P}/companies`, { as: ROOT, body: { code: 'show-eur', name: 'Показ EUR', ...RU, currency: 'EUR', demo: true, login_mode: 'PLATFORM', admin_email: 'show.admin@truedata.test' } });
   assert.equal(empty.status, 201, empty.body);
   assert.equal(empty.json.code, 'SHOW-EUR', 'код хранится заглавными');
-  assert.equal((await call(`${P}/companies/${empty.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys } })).json.error.code, 'DEMO_COUNTRY');
-  await call(`${P}/companies/${empty.json.id}`, { as: ROOT, method: 'PATCH', body: { currency: 'RUB' } });
   const noKeys = await call(`${P}/companies/${empty.json.id}/demo/fill`, { as: ROOT, body: { key_emails: { kam: keys.kam } } });
   assert.equal(noKeys.json.error.field, 'key_emails.head');
 
@@ -520,4 +518,66 @@ test('сценарий 29: валюта меняется, пока нет кам
   assert.equal(locked.json.error.code, 'CURRENCY_LOCKED');
   const code = await call(`${P}/companies/${demo.id}`, { as: ROOT, method: 'PATCH', body: { code: 'NEW' } });
   assert.equal(code.json.error.field, 'code');
+});
+
+test('казахстанский демо-набор: сети с БИН по регионам РК, суммы и пороги маршрутов в валюте компании', async () => {
+  const KZ = { country: 'KZ', seller_entity: 'ТОО «OMNI Digital»', brand: 'OMNI' };
+  const keys = (n: string) => ({ kam: `kz${n}.kam@omni.test`, head: `kz${n}.head@omni.test`, cfo: `kz${n}.cfo@omni.test`, brand: `kz${n}.brand@omni.test`, admin: `kz${n}.admin@omni.test` });
+  const made = async (code: string, currency: string, n: string) => {
+    const r = await call(`${P}/companies`, { as: ROOT, body: { code, name: `Показ ${code}`, ...KZ, currency, demo: true, login_mode: 'PLATFORM', admin_email: `kz${n}.admin@omni.test`, admin_name: 'Админ' } });
+    assert.equal(r.status, 201, r.body);
+    const fill = await call(`${P}/companies/${r.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys(n) } });
+    assert.equal(fill.status, 200, fill.body);
+    return { id: r.json.id as string, campaigns: fill.json.campaigns as number };
+  };
+  const kzt = await made('DEMO_KZ_T', 'KZT', '1');
+  assert.ok(kzt.campaigns >= 30 && kzt.campaigns <= 50, String(kzt.campaigns));
+  const q = async <T extends Record<string, unknown>>(sql: string, id: string) => (await env.db.query<T>(sql, [id])).rows;
+
+  const nets = await q<{ name: string; regions: string[] }>('select name, regions from kam.network where client_id=$1', kzt.id);
+  assert.equal(nets.length, 12);
+  assert.ok(nets.some((x) => x.name === 'Биосфера' && x.regions.includes('Алматы')));
+  const les = await q<{ inn: string; name: string }>('select inn, name from kam.legal_entity where client_id=$1', kzt.id);
+  assert.ok(les.length >= 12);
+  assert.ok(les.every((x) => binValid(x.inn)), 'все юрлица — с верным БИН');
+  assert.ok(les.every((x) => /^(ТОО|АО) «/.test(x.name)));
+  const groups = (await q<{ name: string }>('select name from kam.network_group where client_id=$1 order by name', kzt.id)).map((x) => x.name);
+  assert.deepEqual(groups, ['Региональные сети', 'Республиканские сети']);
+
+  // Пороги маршрутов в тенге: 10 млн ₽ и 250 тыс. ₽ российского набора → 20 млн ₸ и 500 тыс. ₸.
+  const routes = await q<{ name: string; description: string; steps: { conditions: { amount: number }[] }[] }>(
+    "select name, description, steps from kam.route_template where client_id=$1 and name in ('Годовые условия', 'Разовая акция') order by name", kzt.id);
+  assert.match(routes[0]!.description, /от 20 млн ₸\.$/);
+  assert.equal(routes[0]!.steps.at(-1)!.conditions[0]!.amount, 20_000_000);
+  assert.match(routes[1]!.description, /от 500 тыс\. ₸\.$/);
+  assert.equal(routes[1]!.steps.at(-1)!.conditions[0]!.amount, 500_000);
+  // Масштаб сумм: годовые условия крупной сети — десятки миллионов тенге, кратно тысяче.
+  const annual = await q<{ inv: string }>(`select max(v.total_investment)::text inv from kam.offer_version v join kam.campaign c on c.client_id=v.client_id and c.id=v.campaign_id
+      join kam.network n on n.client_id=c.client_id and n.id=c.network_id where v.client_id=$1 and n.name='Биосфера' and c.title='Годовые условия 2027'`, kzt.id);
+  assert.ok(Number(annual[0]!.inv) >= 5e6 && Number(annual[0]!.inv) <= 300e6, annual[0]!.inv);
+  const cells = await q<{ odd: number }>('select count(*) filter (where investment % 1000 <> 0)::int odd from kam.offer_version_cell where client_id=$1', kzt.id);
+  assert.equal(cells[0]!.odd, 0);
+  // Вымышленные сотрудники — на адресах OMNI Digital, письма — от DataTrade.
+  const emails = (await q<{ email: string }>('select u.email from kam.membership m join kam.app_user u on u.id=m.user_id where m.client_id=$1', kzt.id)).map((x) => x.email);
+  assert.ok(emails.includes(`bauyrzhan.akhmetov@demo-kz-t-${kzt.id.slice(0, 6)}.demo.omni-digital.tech`), emails.join(' '));
+  assert.ok(emails.includes('kz1.kam@omni.test'), 'КАМ показа — учётная запись платформы');
+  const subjects = await q<{ subject: string }>('select subject from kam.email_outbox where client_id=$1 limit 5', kzt.id);
+  assert.ok(subjects.length > 0 && subjects.every((x) => x.subject.startsWith('DataTrade · ')));
+  const phones = await q<{ phone: string }>('select phone from kam.network_contact where client_id=$1', kzt.id);
+  assert.ok(phones.every((x) => /^\+7 7\d\d /.test(x.phone)));
+  // Замещение финансового директора — казахстанские сотрудники.
+  const sub = await q<{ who: string; deputy: string }>(`select u.display_name who, d.display_name deputy from kam.substitution s join kam.app_user u on u.id=s.user_id
+      join kam.app_user d on d.id=s.deputy_id where s.client_id=$1`, kzt.id);
+  assert.equal(sub.length, 1);
+  assert.equal(sub[0]!.deputy, 'Марат Жаксыбеков');
+
+  // Та же компания в евро: пороги 25 тыс. € и 1 тыс. €, суммы — целые евро.
+  const eur = await made('DEMO_KZ_E', 'EUR', '2');
+  const er = await q<{ description: string }>("select description from kam.route_template where client_id=$1 and name in ('Годовые условия', 'Разовая акция') order by name", eur.id);
+  assert.match(er[0]!.description, /от 25 тыс\. €\.$/);
+  assert.match(er[1]!.description, /от 1 тыс\. €\.$/);
+  const ea = await q<{ inv: string }>(`select max(v.total_investment)::text inv from kam.offer_version v join kam.campaign c on c.client_id=v.client_id and c.id=v.campaign_id
+      join kam.network n on n.client_id=c.client_id and n.id=c.network_id where v.client_id=$1 and n.name='Биосфера' and c.title='Годовые условия 2027'`, eur.id);
+  assert.ok(Number(ea[0]!.inv) >= 10_000 && Number(ea[0]!.inv) <= 600_000, ea[0]!.inv);
+
 });

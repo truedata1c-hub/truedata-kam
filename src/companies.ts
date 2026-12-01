@@ -253,8 +253,8 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
 
 async function lockCompany(tx: Tx, clientId: string) {
   if (!isUuid(clientId)) throw notFound();
-  const c = (await tx.query<{ code: string; demo: boolean; login_mode: LoginMode; country: Country; currency: Currency }>(
-    'select code, demo, login_mode, country, currency from kam.client where id=$1 for update', [clientId])).rows[0];
+  const c = (await tx.query<{ code: string; demo: boolean; login_mode: LoginMode; country: Country; currency: Currency; brand: BrandCode }>(
+    'select code, demo, login_mode, country, currency, brand from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!c) throw notFound();
   return c;
 }
@@ -273,9 +273,7 @@ const requireDemo = (c: { demo: boolean }) => {
 export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, clientId: string, b: Record<string, unknown>): Promise<CommandResult> {
   const c = await lockCompany(tx, clientId);
   requireDemo(c);
-  if (c.country !== 'RU' || c.currency !== 'RUB') {
-    throw new ApiError(422, 'DEMO_COUNTRY', 'Демо-набор российский: сети с ИНН и суммы в рублях. Он доступен компании со страной «Россия» и валютой RUB.');
-  }
+  // Набор выбирается по стране компании (Россия — сети с ИНН, Казахстан — сети с БИН), суммы — в её валюте.
   if ((await tx.query('select 1 from kam.campaign where client_id=$1 limit 1', [clientId])).rowCount) {
     throw new ApiError(422, 'DEMO_NOT_EMPTY', 'В компании уже есть кампании. Сначала сбросьте демо-данные.');
   }
@@ -293,9 +291,10 @@ export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, c
   // У каждой демо-компании свои вымышленные сотрудники (без входа); у DEMO — прежние адреса.
   // Адрес строится из кода и начала идентификатора компании: коды FRESH_2026 и FRESH-2026 не совпадут, а повторное
   // наполнение после сброса найдёт тех же сотрудников.
-  const domain = c.code === 'DEMO' ? 'demo.truedata.tech' : `${c.code.toLowerCase().replace(/_/g, '-')}-${clientId.slice(0, 6)}.demo.truedata.tech`;
+  const base = c.brand === 'OMNI' ? 'demo.omni-digital.tech' : 'demo.truedata.tech';
+  const domain = c.code === 'DEMO' ? 'demo.truedata.tech' : `${c.code.toLowerCase().replace(/_/g, '-')}-${clientId.slice(0, 6)}.${base}`;
   let r: { users: number; campaigns: number };
-  try { r = await fillDemo(tx, clientId, { keyEmails, today: todayIso(), domain }); } catch (e) {
+  try { r = await fillDemo(tx, clientId, { keyEmails, today: todayIso(), domain, market: c.country, currency: c.currency }); } catch (e) {
     const m = /^DEMO_USER_SHARED:(.+)$/.exec((e as Error).message);
     if (m) throw new ApiError(409, 'ACCOUNT_IN_USE', `Адрес вымышленного сотрудника ${m[1]} уже занят в другой компании модуля.`);
     throw e;
