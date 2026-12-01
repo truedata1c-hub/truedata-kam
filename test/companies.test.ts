@@ -618,3 +618,35 @@ test('казахстанский демо-набор: сети с БИН по р
   assert.ok(Number(ea[0]!.inv) >= 10_000 && Number(ea[0]!.inv) <= 600_000, ea[0]!.inv);
 
 });
+
+test('повторное наполнение не трогает маршрут, который правил администратор, даже если он совпал со штатным вариантом другой валюты', async () => {
+  // Российская демо-компания в евро: штатный порог годовых условий — 100 тыс. €. Администратор снижает его до 25 тыс. € —
+  // ровно до штатного порога казахстанского набора в евро — и меняет описание так же, как сделал бы генератор.
+  const r = await call(`${P}/companies`, { as: ROOT, body: { code: 'RU_EUR', name: 'Показ RU EUR', ...RU, currency: 'EUR', demo: true, login_mode: 'PLATFORM_AND_PASSWORD', admin_email: 'rueur.admin@truedata.test', admin_name: 'Админ' } });
+  assert.equal(r.status, 201, r.body);
+  const id = r.json.id as string;
+  const keys = { kam: 'rueur.kam@truedata.test', head: 'rueur.head@truedata.test', cfo: 'rueur.cfo@truedata.test', brand: 'rueur.brand@truedata.test', admin: 'rueur.admin@truedata.test' };
+  assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys } })).status, 200);
+  assert.equal((await call(`${P}/companies/${id}/members`, { as: ROOT, body: { email: ROOT, admin: true } })).status, 201);
+  const list = (await call(`${C(env, id)}/route-templates`, { as: ROOT })).json.items as { id: string; name: string; description: string; revision: number; is_default: boolean;
+    tolerance_investment_pct: number; tolerance_turnover_pct: number; steps: { conditions: { kind: string; amount: number }[] }[] }[];
+  const annual = list.find((t) => t.name === 'Годовые условия')!;
+  assert.equal(annual.steps.at(-1)!.conditions[0]!.amount, 100_000);
+  const steps = structuredClone(annual.steps);
+  steps.at(-1)!.conditions[0]!.amount = 25_000;
+  const saved = await call(`${C(env, id)}/route-templates/${annual.id}`, { as: ROOT, method: 'PUT', body: {
+    name: annual.name, description: 'Руководитель КАМ → финансовый директор при инвестициях от 25 тыс. €.', is_default: annual.is_default,
+    tolerance_investment_pct: annual.tolerance_investment_pct, tolerance_turnover_pct: annual.tolerance_turnover_pct, steps, revision: annual.revision } });
+  assert.equal(saved.status, 200, saved.body);
+
+  assert.equal((await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'RU_EUR' } })).status, 200);
+  assert.equal((await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys } })).status, 200);
+  const after = (await env.db.query<{ description: string; steps: { conditions: { amount: number }[] }[] }>(
+    "select description, steps from kam.route_template where client_id=$1 and name='Годовые условия'", [id])).rows[0]!;
+  assert.equal(after.steps.at(-1)!.conditions[0]!.amount, 25_000, 'ручной порог сохранился');
+  assert.equal(after.description, 'Руководитель КАМ → финансовый директор при инвестициях от 25 тыс. €.');
+  // Кампании от 25 тыс. € идут к финансовому директору.
+  const cfo = (await env.db.query<{ n: number }>(`select count(*)::int n from kam.approval_step s join kam.approval a on a.client_id=s.client_id and a.id=s.approval_id
+      where s.client_id=$1 and s.title='Финансовый директор' and s.status <> 'SKIPPED' and a.total_investment >= 25000 and a.total_investment < 100000`, [id])).rows[0]!.n;
+  assert.ok(cfo > 0);
+});

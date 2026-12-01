@@ -667,7 +667,7 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
   const templates = routeTemplates(o.roleIds, o.scale, o.sign, Boolean(o.show));
   // Штатные маршруты в том виде, как их мог создать генератор: при любом рынке и валюте компании (до сброса её
   // страну и валюту могли сменить) и, при наполнении для показа, в обоих режимах. Такие маршруты повторное
-  // наполнение приводит к текущим валюте и режиму; изменённые администратором остаются как есть.
+  // наполнение приводит к текущим валюте и режиму, если администратор их не создавал и не правил.
   // Сравнивается полный набор настроек: описание, шаги с исполнителями, условиями и сроками, допуски, признак «по умолчанию».
   const sig = (t: { description: string | null; steps: unknown; tolInv: number; tolTurn: number; def: boolean }) =>
     canonical([t.description, t.steps, Number(t.tolInv), Number(t.tolTurn), t.def]);
@@ -691,7 +691,13 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
     ids[t.key] = found?.id ?? randomUUID();
     if (found) {
       const current = sig({ description: found.description, steps: found.steps, tolInv: Number(found.tol_inv), tolTurn: Number(found.tol_turn), def: found.is_default });
-      if (standard.get(t.name)?.has(current) && current !== sig(t)) {
+      // Совпадение со штатным вариантом другой валюты или рынка может быть и ручной настройкой (администратор снизил
+      // порог ровно до казахстанского). Поэтому маршрут, который администратор создавал или правил, — по журналу
+      // изменений, он переживает сброс демо-данных, — генератор не трогает никогда.
+      const edited = (await tx.query(
+        `select 1 from kam.audit_event where client_id=$1 and entity_type='route_template' and entity_id=$2 and action in ('CREATE', 'UPDATE') limit 1`,
+        [o.clientId, found.id])).rowCount;
+      if (!edited && standard.get(t.name)?.has(current) && current !== sig(t)) {
         await tx.query('update kam.route_template set description=$3, steps=$4, revision=revision+1, updated_at=now() where client_id=$1 and id=$2', [o.clientId, found.id, t.description, JSON.stringify(t.steps)]);
       }
       continue;
