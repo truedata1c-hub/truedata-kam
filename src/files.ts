@@ -21,6 +21,9 @@ export interface Stored { sha256: string; size: number; head: Buffer }
 export interface Staged extends Stored {
   truncated: boolean;
   rejected: boolean;
+  /** true — commit() создал файл в хранилище (его не было); нужен для сверки, если транзакция затем не зафиксировалась. */
+  created: boolean;
+  /** Переносит файл под именем хеша; если файла в хранилище нет (например, после неполного восстановления) — создаёт. */
   commit(): Promise<void>;
   discard(): Promise<void>;
 }
@@ -55,23 +58,31 @@ export async function stageStream(dir: string, clientId: string, input: Readable
     await pipeline(input, meter, createWriteStream(tmp, { mode: 0o640 }));
   } catch (e) {
     await rm(tmp, { force: true });
-    if (truncated || (e as Error).message === 'FILE_TOO_LARGE') return { sha256: '', size, head, truncated: true, rejected: false, commit: nothing, discard: nothing };
+    if (truncated || (e as Error).message === 'FILE_TOO_LARGE') return { sha256: '', size, head, truncated: true, rejected: false, created: false, commit: nothing, discard: nothing };
     throw e;
   }
-  if (!accept({ size, head })) {
+  let ok: boolean;
+  try {
+    ok = accept({ size, head });
+  } catch (e) {
+    await rm(tmp, { force: true }); // проверка содержимого упала — временный файл не остаётся
+    throw e;
+  }
+  if (!ok) {
     await rm(tmp, { force: true });
-    return { sha256: '', size, head, truncated: false, rejected: true, commit: nothing, discard: nothing };
+    return { sha256: '', size, head, truncated: false, rejected: true, created: false, commit: nothing, discard: nothing };
   }
   const sha256 = hash.digest('hex');
   const target = blobPath(dir, clientId, sha256);
-  return {
-    sha256, size, head, truncated: false, rejected: false,
+  const staged: Staged = {
+    sha256, size, head, truncated: false, rejected: false, created: false,
     async commit() {
       await mkdir(path.dirname(target), { recursive: true });
-      try { await stat(target); await rm(tmp, { force: true }); } catch { await rename(tmp, target); }
+      try { await stat(target); await rm(tmp, { force: true }); } catch { await rename(tmp, target); staged.created = true; }
     },
     discard: () => rm(tmp, { force: true }),
   };
+  return staged;
 }
 
 /** Записывает поток и сразу переносит его в хранилище (когда записи в базе не требуется подтверждать отдельно). */
@@ -119,8 +130,9 @@ export function blocked(name: string, head: Buffer): boolean {
   if (head.subarray(0, 2).toString('latin1') === '#!') return true; // скрипт
   const elf = head.subarray(0, 4);
   if (elf.length === 4 && elf[0] === 0x7f && elf.toString('latin1', 1, 4) === 'ELF') return true;
-  const macho = head.readUInt32BE?.(0);
-  return head.length >= 4 && (macho === 0xfeedface || macho === 0xfeedfacf || macho === 0xcefaedfe || macho === 0xcffaedfe);
+  if (head.length < 4) return false; // короткий файл: четырёхбайтовой сигнатуры нет
+  const macho = head.readUInt32BE(0);
+  return macho === 0xfeedface || macho === 0xfeedfacf || macho === 0xcefaedfe || macho === 0xcffaedfe;
 }
 
 /** Имя файла без путей и управляющих символов. */

@@ -95,3 +95,85 @@ test('у демо-кампаний есть версии с файлами пр�
   const r = (await env.db.query<{ v: number; d: number }>('select count(*)::int v, (select count(*)::int from kam.document) d from kam.offer_version')).rows[0]!;
   assert.ok(r.v > 60 && r.d >= r.v);
 });
+
+// Хранилище общее для документов компании: одинаковые байты лежат одним файлом (client_id + sha256).
+const blobOf = async (sha: string) => {
+  const path = await import('node:path');
+  return path.join(process.env.FILES_DIR!, env.demo, sha.slice(0, 2), sha);
+};
+const download = (as: string, campaign: string, doc: string) =>
+  env.app.inject({ method: 'GET', url: `${C(env)}/campaigns/${campaign}/documents/${doc}/file`, headers: { authorization: `Bearer ${env.tokens[as]}` } });
+async function twoCampaigns(login: string) {
+  const r = await env.db.query<{ id: string }>(
+    `select c.id from kam.campaign c join kam.app_user u on u.id = c.owner_id where u.email=$1 and c.stage='NEGOTIATION' order by c.number limit 2`, [`${login}@demo.test`]);
+  assert.equal(r.rows.length, 2, 'нужны две кампании одного КАМа');
+  return [r.rows[0]!.id, r.rows[1]!.id] as const;
+}
+const tmpFiles = async () => {
+  const { readdir } = await import('node:fs/promises');
+  const path = await import('node:path');
+  return readdir(path.join(process.env.FILES_DIR!, '.tmp')).catch(() => [] as string[]);
+};
+
+test('после неполного восстановления хранилища повторная загрузка возвращает файл обеим кампаниям', async () => {
+  const { rm } = await import('node:fs/promises');
+  const [a, b] = await twoCampaigns('anna.smirnova');
+  const content = Buffer.from(`общий файл ${Date.now()}`);
+  const first = await upload('anna.smirnova', a, { name: 'общий.txt', content });
+  const second = await upload('anna.smirnova', b, { name: 'общий.txt', content });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  // Восстановление: записи в базе есть, файла на диске нет.
+  await rm(await blobOf(first.json.sha256));
+  assert.equal((await download('anna.smirnova', a, first.json.id)).statusCode, 500);
+  const again = await upload('anna.smirnova', a, { name: 'общий.txt', content });
+  assert.equal(again.status, 200);
+  assert.deepEqual([again.json.id, again.json.duplicate], [first.json.id, true], 'существующий документ не меняется');
+  for (const [c, d] of [[a, first.json.id], [b, second.json.id]] as const) {
+    const r = await download('anna.smirnova', c, d);
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.rawPayload.toString(), content.toString());
+  }
+  assert.deepEqual(await tmpFiles(), []);
+});
+
+test('отказ базы при фиксации не оставляет файла без записи; общая копия другой кампании сохраняется', async () => {
+  const { existsSync } = await import('node:fs');
+  const [a, b] = await twoCampaigns('anna.smirnova');
+  // Отложенное ограничение: запись документа с этим именем отклоняется при COMMIT.
+  await env.db.query(`create function kam.test_fail_on_commit() returns trigger language plpgsql as $$
+    begin if new.file_name = 'отказ при фиксации.txt' then raise exception 'отказ при фиксации' using errcode = '23514'; end if; return null; end $$`);
+  await env.db.query(`create constraint trigger test_fail_on_commit after insert on kam.document deferrable initially deferred
+    for each row execute function kam.test_fail_on_commit()`);
+  try {
+    // Новое содержимое: файла не остаётся ни в хранилище, ни во временной папке.
+    const fresh = Buffer.from(`новое ${Date.now()}`);
+    const sha = (await import('node:crypto')).createHash('sha256').update(fresh).digest('hex');
+    const failed = await upload('anna.smirnova', a, { name: 'отказ при фиксации.txt', content: fresh });
+    assert.ok(failed.status >= 400, String(failed.status));
+    assert.equal((await env.db.query('select 1 from kam.document where client_id=$1 and sha256=$2', [env.demo, sha])).rowCount, 0);
+    assert.equal(existsSync(await blobOf(sha)), false, 'файла без записи нет');
+    // Те же байты уже приняты другой кампанией: при отказе общая копия остаётся и скачивается.
+    const shared = Buffer.from(`общая копия ${Date.now()}`);
+    const ok = await upload('anna.smirnova', b, { name: 'принят.txt', content: shared });
+    assert.equal(ok.status, 201);
+    assert.ok((await upload('anna.smirnova', a, { name: 'отказ при фиксации.txt', content: shared })).status >= 400);
+    const r = await download('anna.smirnova', b, ok.json.id);
+    assert.equal(r.statusCode, 200);
+    assert.equal(r.rawPayload.toString(), shared.toString());
+    assert.deepEqual(await tmpFiles(), []);
+  } finally {
+    await env.db.query('drop trigger test_fail_on_commit on kam.document');
+    await env.db.query('drop function kam.test_fail_on_commit()');
+  }
+});
+
+test('короткий текстовый файл принимается и не оставляет временных файлов', async () => {
+  const id = await campaignOf('anna.smirnova');
+  for (const content of [Buffer.from('ok'), Buffer.from('a'), Buffer.from('abc')]) {
+    const r = await upload('anna.smirnova', id, { name: `note-${content.length}.txt`, content });
+    assert.equal(r.status, 201, JSON.stringify(r.json));
+    assert.equal((await download('anna.smirnova', id, r.json.id)).rawPayload.toString(), content.toString());
+  }
+  assert.deepEqual(await tmpFiles(), []);
+});

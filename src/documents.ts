@@ -3,8 +3,9 @@
 
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Tx } from './db.js';
+import type { Db, Tx } from './db.js';
 import { withTx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
@@ -77,7 +78,13 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
       if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
       const dup = (await tx.query<{ id: string }>('select id from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
         [ctx.clientId, campaignId, stored.sha256])).rows[0];
-      if (dup) return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
+      if (dup) {
+        // Запись уже есть, но файла на диске может не быть (неполное восстановление хранилища): восстанавливаем его
+        // из принятых байтов — те же байты, тот же хеш. Существующие документы не меняются.
+        await lockBlob(tx, ctx.clientId, stored.sha256);
+        await stored.commit();
+        return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
+      }
       const id = randomUUID();
       await tx.query(
         `insert into kam.document(client_id, id, campaign_id, kind, file_name, mime, size_bytes, sha256, stage, comment, uploaded_by)
@@ -86,12 +93,35 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
       await campaignEvent(tx, ctx, campaignId, 'DOCUMENT_UPLOADED', { payload: { document_id: id, file_name: name, kind } });
       await audit(tx, ctx, { entityType: 'document', entityId: id, action: 'UPLOAD', after: { campaign_id: campaignId, file_name: name, kind, size: stored.size, sha256: stored.sha256 } });
       // Последний шаг перед фиксацией: файл в хранилище появляется вместе с записью о нём.
+      await lockBlob(tx, ctx.clientId, stored.sha256);
       await stored.commit();
       return { status: 201, body: { id, duplicate: false, sha256: stored.sha256 } };
     });
+  } catch (e) {
+    // Транзакция не зафиксировалась (отказ базы при COMMIT и т. п.), а файл в хранилище уже создан этой загрузкой:
+    // сверяем его с базой и удаляем, только если на эти байты не ссылается ни один документ компании.
+    if (stored.created) await dropOrphanBlob(ctx.db, ctx.clientId, stored.sha256).catch((err) => console.error('files: сверка файла не выполнена:', (err as Error).message));
+    throw e;
   } finally {
     await stored.discard();
   }
+}
+
+/**
+ * Блокировка содержимого компании (client_id + sha256) до конца транзакции. Её берут загрузка — на время переноса
+ * файла и до фиксации записи — и сверка после сбоя: сверка не удалит файл, запись о котором фиксирует другая загрузка.
+ */
+async function lockBlob(q: Pick<Tx, 'query'>, clientId: string, sha256: string) {
+  await q.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`kam.blob:${clientId}:${sha256}`]);
+}
+
+/** Удаляет файл хранилища, если в базе нет ни одного документа компании с этим содержимым (в том числе в архиве). */
+async function dropOrphanBlob(db: Db, clientId: string, sha256: string) {
+  await withTx(db, async (tx) => {
+    await lockBlob(tx, clientId, sha256);
+    const used = await tx.query('select 1 from kam.document where client_id=$1 and sha256=$2 limit 1', [clientId, sha256]);
+    if (!used.rowCount) await rm(blobPath(filesDir(), clientId, sha256), { force: true });
+  });
 }
 
 export async function archive(tx: Tx, ctx: Ctx, campaignId: string, docId: string, b: Record<string, unknown>): Promise<CommandResult> {
