@@ -1,7 +1,8 @@
 <template>
   <div class="loginWrap">
     <div class="panel loginCard">
-      <img :src="state.brand.logo" :alt="state.brand.company" style="height: 34px; display: block; margin-bottom: 22px" />
+      <!-- Логотип OMNI Digital вытянутый (6,3 : 1 против 3,6 : 1 у TrueData): ниже, чтобы ширина была сопоставимой. -->
+      <img :src="state.brand.logo" :alt="state.brand.company" :style="{ height: state.brand.code === 'OMNI' ? '22px' : '34px', display: 'block', marginBottom: state.brand.code === 'OMNI' ? '26px' : '22px' }" />
       <div class="pageTitle">{{ state.brand.title }}</div>
       <div class="note" style="margin-bottom: 20px">Переговорные кампании с аптечными сетями</div>
       <form @submit.prevent="submit">
