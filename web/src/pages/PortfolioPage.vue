@@ -42,14 +42,16 @@
       </div>
     </div>
 
-    <!-- Количество кампаний по этапам -->
-    <div class="stageStrip" style="margin-top: 10px" role="group" aria-label="Этапы">
-      <button v-for="s in STAGES" :key="s" :class="{ active: filters.stage === s }" @click="setStage(filters.stage === s ? 'ACTIVE' : s)">
-        <span class="n">{{ kpi.by_stage[s] ?? 0 }}</span>
-        <span class="l">{{ STAGE_LABEL[s] }}</span>
-        <span class="bar"><i :style="{ width: barWidth(s) }" /></span>
-        <q-tooltip :delay="400">{{ STAGE_LABEL[s] }}: {{ kpi.by_stage[s] ?? 0 }}</q-tooltip>
-      </button>
+    <!-- Количество кампаний по этапам: в том же виде, что этапы в карточке кампании (путь, а не ещё один ряд показателей) -->
+    <div class="stagePath" role="group" aria-label="Кампании по этапам">
+      <template v-for="(s, i) in STAGES" :key="s">
+        <Icon v-if="i" id="chevron-right" :size="14" class="sep" aria-hidden="true" />
+        <button type="button" :class="{ active: filters.stage === s, empty: !(kpi.by_stage[s] ?? 0) }" :aria-pressed="filters.stage === s" @click="setStage(filters.stage === s ? 'ACTIVE' : s)">
+          <span class="n">{{ kpi.by_stage[s] ?? 0 }}</span>
+          <span class="l">{{ STAGE_LABEL[s] }}</span>
+          <q-tooltip :delay="400">{{ STAGE_LABEL[s] }}: {{ kpi.by_stage[s] ?? 0 }} {{ plural(kpi.by_stage[s] ?? 0, 'кампания', 'кампании', 'кампаний') }}</q-tooltip>
+        </button>
+      </template>
     </div>
     </div>
 
@@ -181,8 +183,6 @@ const scopeText = computed(() => {
   if (s.includes('SUBORDINATES')) return 'Ваши кампании и кампании сотрудников вашей группы.';
   return 'Кампании сетей, за которыми вы закреплены.';
 });
-const maxStage = computed(() => Math.max(1, ...STAGES.map((s) => kpi.value.by_stage[s] ?? 0)));
-const barWidth = (s: string) => `${Math.round(((kpi.value.by_stage[s] ?? 0) / maxStage.value) * 100)}%`;
 
 function setStage(s: string) { filters.stage = s; filters.overdue = false; }
 function toggleOverdue() { filters.overdue = !filters.overdue; if (filters.overdue) filters.stage = ''; else filters.stage = 'ACTIVE'; }
