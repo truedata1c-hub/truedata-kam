@@ -48,7 +48,7 @@
               <q-input for="nw-reg" v-model="editing.regions" outlined dense aria-label="Регионы" hide-bottom-space placeholder="Через запятую: Москва, Московская область" /></div>
             <div v-if="editing.id" class="full">
               <label class="choice" :class="{ on: editing.archived }"><input v-model="editing.archived" type="checkbox" />
-                <span><b>В архиве</b><small>Сеть не предлагается для новых кампаний; существующие кампании сохраняются.</small></span></label>
+                <span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Сеть не предлагается для новых кампаний. Снимите флажок, чтобы вернуть её.' : 'Сеть перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label>
             </div>
           </div>
           <template v-if="editing.id">

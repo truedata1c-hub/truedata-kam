@@ -10,7 +10,7 @@ export const STAGE_SHORT: Record<string, string> = {
 export const STAGE_TONE: Record<string, string> = {
   PREPARATION: 'gray', NEGOTIATION: 'purple', APPROVAL: 'amber', APPROVED: 'green', CONFIRMED: 'green', FINAL: 'green', CANCELLED: 'red', CLOSED: '',
 };
-export const SPLIT_LABEL: Record<string, string> = { MONTH: 'По месяцам', QUARTER: 'По кварталам', FOUR_MONTHS: 'По четыре месяца', WHOLE: 'Весь период' };
+export const SPLIT_LABEL: Record<string, string> = { MONTH: 'По месяцам', QUARTER: 'По кварталам', FOUR_MONTHS: 'По четыре месяца', HALF_YEAR: 'По полугодиям', WHOLE: 'Весь период' };
 export const PERMISSION_LABEL: Record<string, string> = {
   CAMPAIGN_EDIT: 'Вести кампании', CAMPAIGN_EDIT_SUBORDINATES: 'Вести кампании подчинённых', APPROVE: 'Согласовывать', ANALYTICS: 'Смотреть аналитику', ADMIN: 'Администрировать',
 };

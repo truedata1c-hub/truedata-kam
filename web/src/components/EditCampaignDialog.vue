@@ -22,6 +22,7 @@
           <div>
             <label class="fieldLabel" for="ec-control">Контрольная дата<span class="req">*</span></label>
             <q-input for="ec-control" v-model="form.control_date" type="date" outlined dense aria-label="Контрольная дата" hide-bottom-space :error="err.field === 'control_date'" />
+            <div class="fieldHint">К этой дате условия должны быть согласованы, иначе кампания попадёт в «Просрочены».</div>
           </div>
           <div class="full">
             <label class="fieldLabel">Юрлица сети ({{ cur.tax }})<span class="req">*</span></label>

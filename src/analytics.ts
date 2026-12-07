@@ -26,6 +26,8 @@ function monthsOf(key: string, year: number, from: string, to: string): number[]
   if (m) return Number(m[1]) === year ? [Number(m[2])] : [];
   m = /^(\d{4})-T([1-3])$/.exec(key);
   if (m) return Number(m[1]) === year ? all((Number(m[2]) - 1) * 4 + 1, Number(m[2]) * 4) : [];
+  m = /^(\d{4})-H([12])$/.exec(key);
+  if (m) return Number(m[1]) === year ? all((Number(m[2]) - 1) * 6 + 1, Number(m[2]) * 6) : [];
   // Весь срок кампании: месяцы пересечения с годом.
   const fy = Number(from.slice(0, 4)), ty = Number(to.slice(0, 4));
   const a = fy < year ? 1 : fy > year ? 13 : Number(from.slice(5, 7));
@@ -38,6 +40,7 @@ function spanOf(key: string, from: string, to: string): number {
   if (/-Q[1-4]$/.test(key)) return 3;
   if (/-M\d{2}$/.test(key)) return 1;
   if (/-T[1-3]$/.test(key)) return 4;
+  if (/-H[12]$/.test(key)) return 6;
   return (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12 + Number(to.slice(5, 7)) - Number(from.slice(5, 7)) + 1;
 }
 

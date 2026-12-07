@@ -98,6 +98,7 @@ const BRANDS = ['Кардиовел', 'Нейроспан', 'Гастрофик�
 const TYPES = [
   { key: 'annual', name: 'Годовые условия', split: 'QUARTER', days: 30 },
   { key: 'review', name: 'Пересмотр условий', split: 'QUARTER', days: 14 },
+  { key: 'extra', name: 'Дополнительные условия', split: 'QUARTER', days: 14 },
   { key: 'assort', name: 'Ассортиментное соглашение', split: 'QUARTER', days: 14 },
   { key: 'promo', name: 'Разовая акция', split: 'MONTH', days: 7 },
 ] as const;

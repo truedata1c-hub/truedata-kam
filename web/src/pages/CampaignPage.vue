@@ -266,7 +266,7 @@ const currentIndex = computed(() => {
   }
   return STAGES.indexOf(s as never);
 });
-const splitText = computed(() => ({ MONTH: 'месяцам', QUARTER: 'кварталам', FOUR_MONTHS: 'периодам по четыре месяца', WHOLE: 'периоду' } as Record<string, string>)[c.value?.type.period_split ?? 'QUARTER']);
+const splitText = computed(() => ({ MONTH: 'месяцам', QUARTER: 'кварталам', FOUR_MONTHS: 'периодам по четыре месяца', HALF_YEAR: 'полугодиям', WHOLE: 'периоду' } as Record<string, string>)[c.value?.type.period_split ?? 'QUARTER']);
 
 const CHANGE_TEXT = (p: any) => (p?.changes?.length ? `Изменены: ${p.changes.join(', ')}` : 'Изменены реквизиты');
 /** «Передать в договоры» (§6.5): мастер импорта основной системы открывается в той же вкладке или переходом платформы. */

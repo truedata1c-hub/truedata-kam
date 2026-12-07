@@ -409,7 +409,7 @@ export async function saveBrand(tx: Tx, ctx: Ctx, id: string | null, b: Record<s
   return { status: 200, body: { id } };
 }
 
-export const PERIOD_SPLITS = ['MONTH', 'QUARTER', 'FOUR_MONTHS', 'WHOLE'] as const;
+export const PERIOD_SPLITS = ['MONTH', 'QUARTER', 'FOUR_MONTHS', 'HALF_YEAR', 'WHOLE'] as const;
 
 export async function listTypes(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');

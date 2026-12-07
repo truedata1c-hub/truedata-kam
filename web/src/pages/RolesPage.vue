@@ -49,7 +49,7 @@
               </div></div>
             <div v-if="editing.id" class="full">
               <label class="choice" :class="{ on: editing.archived }"><input v-model="editing.archived" type="checkbox" />
-                <span><b>В архиве</b><small>Роль перестаёт действовать у всех сотрудников и не предлагается при назначении.</small></span></label>
+                <span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Роль не действует и не предлагается при назначении. Снимите флажок, чтобы вернуть её.' : 'Роль перестанет действовать у всех сотрудников и не будет предлагаться при назначении.' }}</small></span></label>
             </div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>

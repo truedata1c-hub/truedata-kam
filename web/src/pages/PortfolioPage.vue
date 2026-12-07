@@ -76,6 +76,7 @@
       no-data-label="Кампаний по этим условиям нет"
       @row-click="(_: unknown, row: Row) => go('campaign', row.id)"
     >
+      <template #header-cell-control="p"><q-th :props="p">{{ p.col.label }}<q-tooltip>Срок, к которому условия должны быть согласованы</q-tooltip></q-th></template>
       <template #body-cell-network="p">
         <q-td :props="p">
           <div style="font-weight: 600">{{ p.row.network_name }}</div>

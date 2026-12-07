@@ -47,7 +47,7 @@ test('сценарий 18: администратор TrueData создаёт к
   const roles = (await env.db.query<{ name: string }>('select name from kam.business_role where client_id=$1 order by name', [c.id])).rows.map((x) => x.name);
   assert.equal(roles.length, 7);
   const types = (await env.db.query<{ name: string }>('select name from kam.campaign_type where client_id=$1 order by sort_order', [c.id])).rows.map((x) => x.name);
-  assert.deepEqual(types, ['Годовые условия', 'Ассортиментное соглашение', 'Разовая акция']);
+  assert.deepEqual(types, ['Годовые условия', 'Дополнительные условия', 'Ассортиментное соглашение', 'Разовая акция']);
   assert.equal((await env.db.query('select 1 from kam.route_template where client_id=$1 and is_default', [c.id])).rowCount, 1);
   assert.equal((await env.db.query('select 1 from kam.network where client_id=$1', [c.id])).rowCount, 0);
 

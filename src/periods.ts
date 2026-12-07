@@ -1,7 +1,7 @@
-// Периоды разбивки версии (ТЗ §6.2): деление периода кампании по типу — месяцы, кварталы, четыре месяца или весь период.
-// Граничные периоды обрезаются датами кампании. Ключи стабильны: 2027-Q1, 2027-M03, 2027-T2, ALL.
+// Периоды разбивки версии (ТЗ §6.2): деление периода кампании по типу — месяцы, кварталы, четыре месяца, полугодия или весь период.
+// Граничные периоды обрезаются датами кампании. Ключи стабильны: 2027-Q1, 2027-M03, 2027-T2, 2027-H1, ALL.
 
-export type Split = 'MONTH' | 'QUARTER' | 'FOUR_MONTHS' | 'WHOLE';
+export type Split = 'MONTH' | 'QUARTER' | 'FOUR_MONTHS' | 'HALF_YEAR' | 'WHOLE';
 export interface Period { key: string; label: string; from: string; to: string }
 
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
@@ -12,7 +12,7 @@ const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTC
 
 export function periodsFor(split: Split, from: string, to: string): Period[] {
   if (split === 'WHOLE') return [{ key: 'ALL', label: 'Весь период', from, to }];
-  const size = split === 'MONTH' ? 1 : split === 'QUARTER' ? 3 : 4;
+  const size = split === 'MONTH' ? 1 : split === 'QUARTER' ? 3 : split === 'HALF_YEAR' ? 6 : 4;
   const out: Period[] = [];
   let y = Number(from.slice(0, 4));
   let m = Math.floor((Number(from.slice(5, 7)) - 1) / size) * size;
@@ -22,8 +22,8 @@ export function periodsFor(split: Split, from: string, to: string): Period[] {
     const endM = m + size - 1;
     const end = iso(y, endM, lastDay(y, endM));
     const idx = m / size;
-    const key = split === 'MONTH' ? `${y}-M${String(m + 1).padStart(2, '0')}` : split === 'QUARTER' ? `${y}-Q${idx + 1}` : `${y}-T${idx + 1}`;
-    const label = split === 'MONTH' ? `${MONTHS[m]} ${y}` : split === 'QUARTER' ? `${ROMAN[idx]} кв. ${y}` : `${MONTHS[m]}–${MONTHS[endM]} ${y}`;
+    const key = split === 'MONTH' ? `${y}-M${String(m + 1).padStart(2, '0')}` : split === 'QUARTER' ? `${y}-Q${idx + 1}` : split === 'HALF_YEAR' ? `${y}-H${idx + 1}` : `${y}-T${idx + 1}`;
+    const label = split === 'MONTH' ? `${MONTHS[m]} ${y}` : split === 'QUARTER' ? `${ROMAN[idx]} кв. ${y}` : split === 'HALF_YEAR' ? `${ROMAN[idx]} полуг. ${y}` : `${MONTHS[m]}–${MONTHS[endM]} ${y}`;
     out.push({ key, label, from: start < from ? from : start, to: end > to ? to : end });
     m += size;
     if (m >= 12) { m = 0; y += 1; }

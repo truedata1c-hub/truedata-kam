@@ -3,14 +3,20 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Типы кампаний</div>
-        <div class="note">Тип задаёт деление периода (столбцы разбивки версий) и контрольную дату по умолчанию. Тип используется в правилах выбора маршрута согласования.</div>
+        <div class="note">Тип кампании определяет, как КАМ вносит суммы в предложение — по месяцам, кварталам, полугодиям или за весь период, и к какому сроку условия должны быть согласованы. Этот срок — контрольная дата: при создании кампании она ставится автоматически, КАМ может её изменить. Не согласовали к сроку — кампания попадает в «Просрочены». Тип также используется в правилах выбора маршрута согласования.</div>
       </div>
       <button class="tdBtn primary" @click="open(null)"><Icon id="plus" :size="15" /><span>Новый тип</span></button>
     </div>
     <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Типов нет" @row-click="(_: unknown, r: CType) => open(r)">
       <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><span v-if="p.row.archived" class="pill red" style="margin-left: 6px">в архиве</span></q-td></template>
-      <template #body-cell-split="p"><q-td :props="p">{{ SPLIT_LABEL[p.row.period_split] }}</q-td></template>
-      <template #body-cell-days="p"><q-td :props="p">за {{ p.row.control_days }} {{ plural(p.row.control_days, 'день', 'дня', 'дней') }} до начала</q-td></template>
+      <template #body-cell-split="p"><q-td :props="p">{{ SPLIT_LABEL[p.row.period_split]?.toLowerCase() }}</q-td></template>
+      <template #body-cell-order="p"><q-td :props="p" class="actionCell">
+        <template v-if="!p.row.archived">
+          <button class="iconBtn" :disabled="busy || activeIndex(p.row) === 0" aria-label="Выше в списках" title="Выше в списках" @click.stop="move(p.row, -1)"><Icon id="arrow-up" :size="14" /></button>
+          <button class="iconBtn" :disabled="busy || activeIndex(p.row) === activeRows.length - 1" aria-label="Ниже в списках" title="Ниже в списках" @click.stop="move(p.row, 1)"><Icon id="arrow-up" :size="14" style="transform: rotate(180deg)" /></button>
+        </template>
+      </q-td></template>
+      <template #body-cell-days="p"><q-td :props="p">за {{ p.row.control_days }} {{ plural(p.row.control_days, 'день', 'дня', 'дней') }} до начала периода</q-td></template>
     </q-table>
 
     <q-dialog v-if="editing" :model-value="true" persistent @hide="editing = null">
@@ -21,14 +27,12 @@
           <div class="formGrid">
             <div class="full"><label class="fieldLabel" for="tp-name">Название<span class="req">*</span></label>
               <q-input for="tp-name" v-model="editing.name" outlined dense maxlength="120" aria-label="Название" hide-bottom-space autofocus /></div>
-            <div class="full"><label class="fieldLabel">Деление периода в разбивке<span class="req">*</span></label>
-              <TdSelect v-model="editing.period_split" :options="splitOptions" style="width: 100%" aria-label="Деление периода" :error="err.field === 'period_split'" />
-              <div class="fieldHint">Нельзя менять у типа, который уже используется в кампаниях.</div></div>
-            <div><label class="fieldLabel" for="tp-days">Контрольная дата, дней до начала</label>
-              <NumInput for="tp-days" v-model="editing.control_days" :decimals="0" aria-label="Дней до начала" /></div>
-            <div><label class="fieldLabel" for="tp-sort">Порядок в списках</label>
-              <NumInput for="tp-sort" v-model="editing.sort_order" :decimals="0" aria-label="Порядок" /></div>
-            <div v-if="editing.id" class="full"><label class="choice" :class="{ on: editing.archived }"><input v-model="editing.archived" type="checkbox" /><span><b>В архиве</b><small>Не предлагается для новых кампаний.</small></span></label></div>
+            <div class="full"><label class="fieldLabel">Суммы в предложении<span class="req">*</span></label>
+              <TdSelect v-model="editing.period_split" :options="splitOptions" style="width: 100%" aria-label="Суммы в предложении" :error="err.field === 'period_split'" />
+              <div class="fieldHint">Сколько колонок в таблице сумм версии: 12 месяцев, 4 квартала, 2 полугодия и т. д. Нельзя менять у типа, который уже используется в кампаниях.</div></div>
+            <div class="full"><label class="fieldLabel" for="tp-days">Срок согласования, дней до начала периода</label>
+              <NumInput for="tp-days" v-model="editing.control_days" :decimals="0" aria-label="Срок согласования, дней до начала периода" /></div>
+            <div v-if="editing.id" class="full"><label class="choice" :class="{ on: editing.archived }"><input v-model="editing.archived" type="checkbox" /><span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Тип не предлагается для новых кампаний. Снимите флажок, чтобы вернуть его.' : 'Тип перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
           <button type="submit" hidden />
@@ -40,7 +44,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, loadRef, announceTitle } from '../store';
@@ -58,12 +62,28 @@ const { err, busy, run } = useCommand();
 const splitOptions = Object.entries(SPLIT_LABEL).map(([value, label]) => ({ value, label }));
 const columns = [
   { name: 'name', label: 'Тип', field: 'name', align: 'left' as const },
-  { name: 'split', label: 'Разбивка версий', field: 'period_split', align: 'left' as const },
-  { name: 'days', label: 'Контрольная дата по умолчанию', field: 'control_days', align: 'left' as const },
+  { name: 'split', label: 'Суммы в предложении', field: 'period_split', align: 'left' as const },
+  { name: 'days', label: 'Срок согласования (контрольная дата)', field: 'control_days', align: 'left' as const },
+  { name: 'order', label: '', field: 'sort_order', align: 'right' as const },
 ];
 function open(t: CType | null) {
   err.message = '';
   editing.value = t ? { ...t } : { id: null, name: '', period_split: 'QUARTER', control_days: 14, archived: false, sort_order: rows.value.length };
+}
+// Порядок типов — как в этой таблице: так же они идут в списках выбора типа (новая кампания, фильтры, правила маршрутов).
+// Меняется стрелками; номера порядка пересчитываются подряд, чтобы не зависеть от прежних значений.
+const activeRows = computed(() => rows.value.filter((t) => !t.archived));
+const activeIndex = (t: CType) => activeRows.value.findIndex((x) => x.id === t.id);
+async function move(t: CType, d: number) {
+  const list = [...activeRows.value];
+  const i = list.findIndex((x) => x.id === t.id);
+  const [x] = list.splice(i, 1); list.splice(i + d, 0, x!);
+  const changed = list.map((y, k) => ({ y, k })).filter(({ y, k }) => y.sort_order !== k);
+  const ok = await run(async () => {
+    for (const { y, k } of changed) await api.put(`${base()}/campaign-types/${y.id}`, { name: y.name, period_split: y.period_split, control_days: y.control_days, sort_order: k, archived: y.archived });
+    return true;
+  });
+  if (ok) { await load(); void loadRef(); } else if (err.message) $q.notify({ type: 'negative', message: err.message });
 }
 async function load() { rows.value = (await api.get<{ items: CType[] }>(`${base()}/campaign-types`)).items; }
 async function save() {
