@@ -7,7 +7,7 @@
       </div>
       <button class="tdBtn primary" @click="open(null)"><Icon id="plus" :size="15" /><span>Новый бренд</span></button>
     </div>
-    <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Брендов нет" style="max-width: 760px" @row-click="(_: unknown, r: Brand) => open(r)">
+    <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Брендов нет" @row-click="(_: unknown, r: Brand) => open(r)">
       <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><span v-if="p.row.archived" class="pill red" style="margin-left: 6px">в архиве</span></q-td></template>
       <template #body-cell-used="p"><q-td :props="p">
         <template v-if="p.row.campaigns">{{ p.row.campaigns }}<span class="cellSub" style="display: inline; margin-left: 6px">{{ p.row.active ? `в работе ${p.row.active}` : 'все завершены' }}</span></template>

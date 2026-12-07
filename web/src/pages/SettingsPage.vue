@@ -64,7 +64,7 @@ onMounted(async () => { announceTitle('Настройки'); form.value = (await
 </script>
 
 <style scoped>
-.settingsPanel { padding: 16px; max-width: 980px; }
+.settingsPanel { padding: 16px; }
 .ruleList { display: grid; gap: 8px; }
 .ruleRow { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 12px; color: var(--text); flex-wrap: wrap; }
 .ruleRow input[type=checkbox] { margin: 0; }

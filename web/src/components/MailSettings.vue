@@ -1,5 +1,5 @@
 <template>
-  <div class="panel" style="padding: 16px; max-width: 980px">
+  <div class="panel" style="padding: 16px">
     <div class="toolbar"><div class="panelTitle">Почтовый канал</div><div class="spacer" />
       <span class="pill" :class="data?.smtp ? 'green' : 'amber'">{{ data?.smtp ? 'подключён' : 'не подключён' }}</span></div>
     <div class="note" style="margin: 4px 0 12px">Уведомления в системе работают всегда. Письма ставятся в очередь; пока сервер не подключён, они ждут со статусом «канал не настроен» и уйдут после подключения. При ошибке — повтор через 1, 2, 4, 8 и 16 минут.</div>
