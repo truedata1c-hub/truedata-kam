@@ -62,10 +62,13 @@
               </table>
             </div>
             <div class="toolbar" style="margin-top: 10px">
-              <q-input v-model="entity.inn" outlined dense maxlength="12" style="width: 140px" :placeholder="cur.tax" :aria-label="cur.tax" hide-bottom-space :error="err.field === 'inn'" />
-              <q-input v-model="entity.name" outlined dense maxlength="250" style="flex: 1; min-width: 220px" placeholder="ООО «…»" aria-label="Наименование" hide-bottom-space />
+              <q-input v-model="entity.inn" outlined dense maxlength="12" style="width: 140px" :placeholder="cur.tax" :aria-label="cur.tax" hide-bottom-space :error="entityErr.field === 'inn'" />
+              <q-input v-model="entity.name" outlined dense maxlength="250" style="flex: 1; min-width: 220px" placeholder="ООО «…»" aria-label="Наименование юрлица" hide-bottom-space :error="entityErr.field === 'name'" />
               <button class="tdBtn" :disabled="busy || !entity.inn || !entity.name" @click="addEntity"><Icon id="plus" :size="15" /><span>Добавить</span></button>
+              <button v-if="entity.inn || entity.name" class="iconBtn" type="button" aria-label="Очистить строку" title="Очистить строку" @click="clearEntity"><Icon id="x-close" :size="16" /></button>
             </div>
+            <!-- Ошибка добавления юрлица — прямо под строкой; исчезает, как только поле начинают исправлять. -->
+            <div v-if="entityErr.message" class="fieldError" role="alert">{{ entityErr.message }}</div>
           </template>
           <div v-if="editing.id" style="margin-top: 16px">
               <label class="archiveLine"><input v-model="editing.archived" type="checkbox" />
@@ -94,11 +97,13 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, loadRef, announceTitle } from '../store';
 import { useCommand } from '../command';
+import { confirmAction } from '../confirm';
+import { plural } from '../format';
 import type { Network } from '../types';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
@@ -132,6 +137,7 @@ const filtered = computed(() => {
 
 function open(n: Network | null) {
   resetErr();
+  clearEntity();
   editing.value = n ? { id: n.id, name: n.name, regions: n.regions.join(', '), group_id: n.group_id, archived: n.archived } : { id: null, name: '', regions: '', group_id: null, archived: false };
 }
 async function load() {
@@ -144,6 +150,14 @@ async function load() {
 }
 async function save() {
   const e = editing.value!;
+  // Перенос используемой сети в архив — с подтверждением и последствиями; неиспользуемую не переспрашиваем.
+  const n = current.value;
+  if (n && e.archived && !n.archived && (n.campaigns || n.kams.length)) {
+    const lines = ['Сеть перестанет предлагаться для новых кампаний и для закрепления КАМ.'];
+    if (n.kams.length) lines.push(`Закреплена за: ${n.kams.map((k) => k.name).join(', ')} — закрепление сохранится.`);
+    if (n.campaigns) lines.push(`${n.campaigns} ${plural(n.campaigns, 'кампания', 'кампании', 'кампаний')} по сети продолжат работу.`);
+    if (!(await confirmAction({ title: `Перенести «${n.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
+  }
   const body = { name: e.name, regions: e.regions.split(',').map((s) => s.trim()).filter(Boolean), group_id: e.group_id, archived: e.archived };
   const r = await run(() => (e.id ? api.put(`${base()}/networks/${e.id}`, body) : api.post<{ id: string }>(`${base()}/networks`, body)));
   if (!r) return;
@@ -152,9 +166,14 @@ async function save() {
   if (!e.id) { e.id = (r.data as { id: string }).id; $q.notify({ type: 'positive', message: `Сеть создана — добавьте ${cur.value.tax}` }); }
   else { editing.value = null; $q.notify({ type: 'positive', message: 'Сохранено' }); }
 }
+// Ошибка строки добавления юрлица живёт отдельно от ошибки формы сети: показывается под строкой и не красит поля сети.
+const entityErr = reactive({ field: null as string | null, message: '' });
+watch(() => [entity.inn, entity.name], () => { entityErr.field = null; entityErr.message = ''; });
+function clearEntity() { entity.inn = ''; entity.name = ''; }
 async function addEntity() {
   const r = await run(() => api.post(`${base()}/networks/${editing.value!.id}/legal-entities`, { inn: entity.inn.trim(), name: entity.name }));
-  if (r) { entity.inn = ''; entity.name = ''; await load(); void loadRef(); }
+  if (!r) { entityErr.field = err.field === 'name' ? 'name' : 'inn'; entityErr.message = err.message; resetErr(); return; }
+  entity.inn = ''; entity.name = ''; await load(); void loadRef();
 }
 async function toggleEntity(e: { id: string; name: string; active: boolean }) {
   const r = await run(() => api.put(`${base()}/networks/${editing.value!.id}/legal-entities/${e.id}`, { name: e.name, active: !e.active }));

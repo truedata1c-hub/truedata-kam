@@ -70,7 +70,8 @@ import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, loadMe, announceTitle } from '../store';
 import { useCommand } from '../command';
-import { PERMISSION_HINT, PERMISSION_LABEL, SCOPE_HINT, SCOPE_LABEL } from '../format';
+import { confirmAction } from '../confirm';
+import { PERMISSION_HINT, PERMISSION_LABEL, SCOPE_HINT, SCOPE_LABEL, plural } from '../format';
 import type { Role } from '../types';
 import Icon from '../components/Icon.vue';
 
@@ -100,6 +101,13 @@ async function load() {
 }
 async function save() {
   const e = editing.value!;
+  // Роль в архиве сразу перестаёт действовать у всех сотрудников — подтверждаем, если она кому-то выдана.
+  const r0 = rows.value.find((x) => x.id === e.id);
+  if (r0 && e.archived && !r0.archived && r0.users) {
+    const lines = [`Роль перестанет действовать у ${r0.users} ${plural(r0.users, 'сотрудника', 'сотрудников', 'сотрудников')} сразу после сохранения: они потеряют её полномочия и видимость кампаний.`,
+      'Сотрудник, у которого это единственная роль, не сможет работать в модуле, пока ему не назначат другую.'];
+    if (!(await confirmAction({ title: `Перенести роль «${r0.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
+  }
   const body = { name: e.name, description: e.description, permissions: e.permissions, scope: e.scope, archived: e.archived };
   const r = await run(() => (e.id ? api.put(`${base()}/roles/${e.id}`, body) : api.post(`${base()}/roles`, body)));
   if (r) {

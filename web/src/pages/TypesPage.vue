@@ -53,6 +53,7 @@ import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, loadRef, announceTitle } from '../store';
 import { useCommand } from '../command';
+import { confirmAction } from '../confirm';
 import { SPLIT_LABEL, plural } from '../format';
 import Icon from '../components/Icon.vue';
 import NumInput from '../components/NumInput.vue';
@@ -93,6 +94,11 @@ async function move(t: CType, d: number) {
 async function load() { rows.value = (await api.get<{ items: CType[] }>(`${base()}/campaign-types`)).items; }
 async function save() {
   const e = editing.value!;
+  const t0 = rows.value.find((x) => x.id === e.id);
+  if (t0 && e.archived && !t0.archived && t0.active) {
+    const lines = ['Тип перестанет предлагаться для новых кампаний и в правилах маршрутов.', `${t0.active} ${plural(t0.active, 'кампания', 'кампании', 'кампаний')} этого типа в работе продолжат работу.`];
+    if (!(await confirmAction({ title: `Перенести тип «${t0.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
+  }
   const body = { name: e.name, period_split: e.period_split, control_days: e.control_days, sort_order: e.sort_order, archived: e.archived };
   if (await run(() => (e.id ? api.put(`${base()}/campaign-types/${e.id}`, body) : api.post(`${base()}/campaign-types`, body)))) {
     editing.value = null;

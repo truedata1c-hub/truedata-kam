@@ -43,6 +43,8 @@ import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, loadRef, announceTitle } from '../store';
 import { useCommand } from '../command';
+import { confirmAction } from '../confirm';
+import { plural } from '../format';
 import Icon from '../components/Icon.vue';
 
 // Как «Типы кампаний» и «Аптечные сети»: «Новый бренд» в шапке, таблица без кнопок в строках, клик по строке — окно бренда.
@@ -63,6 +65,11 @@ function open(b: Brand | null) {
 async function load() { rows.value = (await api.get<{ items: Brand[] }>(`${base()}/brands`)).items; }
 async function save() {
   const e = editing.value!;
+  const b0 = rows.value.find((x) => x.id === e.id);
+  if (b0 && e.archived && !b0.archived && b0.active) {
+    const lines = ['Бренд перестанет предлагаться в новых версиях предложения.', `Он есть в ${b0.active} ${plural(b0.active, 'кампании', 'кампаниях', 'кампаниях')} в работе — их версии сохранятся.`];
+    if (!(await confirmAction({ title: `Перенести бренд «${b0.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
+  }
   const body = { name: e.name, archived: e.archived };
   if (await run(() => (e.id ? api.put(`${base()}/brands/${e.id}`, body) : api.post(`${base()}/brands`, body)))) {
     editing.value = null;
