@@ -155,7 +155,18 @@ test('сценарий 14: сравнение с прошлым периодом
   const main2 = view2.brands.find((b: any) => b.brand_id === p.brand_id);
   assert.ok(!main2.highlights.includes('INVESTMENT_GROWTH'));
   assert.ok(!main2.highlights.includes('ROI_BELOW_PRIOR'));
+  // Правило можно выключить галочкой, не трогая порог; порог ROI 100 % снимает предупреждение о ROI.
+  const s3 = await call(`${C(env)}/settings/thresholds`, { as: 'admin', method: 'PUT', body: { investment_growth_on: false, investment_growth_pct: 15, execution_below_pct: 90, roi_below_prior: true, roi_drop_pct: 100 } });
+  assert.equal(s3.status, 200);
+  assert.equal(s3.json.thresholds.execution_below_on, true, 'не переданный включатель остаётся включённым');
+  const main3 = (await call(`${C(env)}/campaigns/${c.id}/versions/current`, { as: 'anna.smirnova' })).json.brands.find((b: any) => b.brand_id === p.brand_id);
+  assert.ok(!main3.highlights.includes('INVESTMENT_GROWTH'));
+  assert.ok(!main3.highlights.includes('ROI_BELOW_PRIOR'));
+  const bad = await call(`${C(env)}/settings/thresholds`, { as: 'admin', method: 'PUT', body: { investment_growth_pct: 15, execution_below_pct: 90, roi_below_prior: true, roi_drop_pct: 150 } });
+  assert.equal(bad.status, 422);
   await call(`${C(env)}/settings/thresholds`, { as: 'admin', method: 'PUT', body: { investment_growth_pct: 15, execution_below_pct: 90, roi_below_prior: true } });
+  const back = (await call(`${C(env)}/settings`, { as: 'admin' })).json.thresholds;
+  assert.deepEqual([back.investment_growth_on, back.roi_drop_pct], [true, 0], 'старый формат запроса — правила включены, порог ROI 0 %');
 });
 
 test('сценарий 13: бренд-менеджер видит свои бренды подробно, остальные — одной строкой; итоги те же', async () => {
@@ -198,6 +209,25 @@ test('прошлые периоды: шаблон, ошибки без изме�
   assert.equal(bad.statusCode, 422);
   assert.equal(bad.json().error.details.issues[0].row, rows + 1);
   assert.equal((await call(`${C(env)}/prior-periods`, { as: 'admin', query: { year: '2026' } })).json.networks.length, before, 'данные не изменились');
+  // Тот же шаблон без правок — «данные не изменились»; одна правленая ячейка — одно изменение «было → стало».
+  ws.spliceRows(rows + 1, 1);
+  mp = multipart({ year: '2026' }, { name: 'p.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+  const same = await env.app.inject({ method: 'POST', url: `${C(env)}/prior-periods/import`, headers: { ...mp.headers, ...auth }, payload: mp.payload });
+  assert.equal(same.statusCode, 200, same.body);
+  assert.deepEqual([same.json().changes_total, same.json().changed_rows, same.json().touched.length], [0, 0, 0]);
+  const cell = ws.getRow(2).getCell(6);
+  const was = Number(cell.value);
+  cell.value = was + 1000;
+  mp = multipart({ year: '2026' }, { name: 'p.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+  const one1 = (await env.app.inject({ method: 'POST', url: `${C(env)}/prior-periods/import`, headers: { ...mp.headers, ...auth }, payload: mp.payload })).json();
+  assert.deepEqual([one1.changed_rows, one1.added, one1.removed, one1.changes_total], [1, 0, 0, 1]);
+  assert.deepEqual([one1.changes[0].metric, one1.changes[0].before, one1.changes[0].after, one1.changes[0].network], ['fact_investment', was, was + 1000, ws.getRow(2).getCell(1).value]);
+  const after1 = (await call(`${C(env)}/prior-periods`, { as: 'admin', query: { year: '2026' } })).json;
+  assert.equal(after1.last_import.changes_total, 1, 'отчёт о последней загрузке виден на странице');
+  assert.ok(after1.last_import.at && after1.last_import.by);
+  const [tn, tb] = after1.last_import.touched[0];
+  assert.ok(after1.brands.some((b: any) => b.network_id === tn && b.brand_id === tb), 'бренды сети для разворота');
+  assert.equal(after1.brands.filter((b: any) => b.network_id === tn).length, after1.networks.find((n: any) => n.network_id === tn).brands);
   // Оставляем одну сеть — после загрузки за 2026 год остаётся только она.
   const keep = ws.getRow(2).getCell(1).value as string;
   const wb2 = new ExcelJS.Workbook();
@@ -206,6 +236,7 @@ test('прошлые периоды: шаблон, ошибки без изме�
   mp = multipart({ year: '2026' }, { name: 'p.xlsx', content: Buffer.from(await wb2.xlsx.writeBuffer()) });
   const ok = await env.app.inject({ method: 'POST', url: `${C(env)}/prior-periods/import`, headers: { ...mp.headers, ...auth }, payload: mp.payload });
   assert.equal(ok.statusCode, 200, ok.body);
+  assert.ok(ok.json().removed > 0 && ok.json().changes.some((c: any) => c.kind === 'removed'));
   assert.deepEqual((await call(`${C(env)}/prior-periods`, { as: 'admin', query: { year: '2026' } })).json.networks.map((n: any) => n.network), [keep]);
   assert.equal((await call(`${C(env)}/prior-periods`, { as: 'anna.smirnova' })).status, 403);
 });

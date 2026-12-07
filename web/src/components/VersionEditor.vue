@@ -181,10 +181,10 @@ function highlightOf(b: string): string {
   if (!p) return HIGHLIGHT.NO_PRIOR!.label;
   const th = draft.value!.thresholds;
   const out: string[] = [];
-  if (p.fact_investment && t.investment > p.fact_investment * (1 + th.investment_growth_pct / 100)) out.push(HIGHLIGHT.INVESTMENT_GROWTH!.label);
+  if (th.investment_growth_on && p.fact_investment && t.investment > p.fact_investment * (1 + th.investment_growth_pct / 100)) out.push(HIGHLIGHT.INVESTMENT_GROWTH!.label);
   const r = roi(t);
-  if (th.roi_below_prior && r !== null && p.fact_roi !== null && r < p.fact_roi) out.push(HIGHLIGHT.ROI_BELOW_PRIOR!.label);
-  if (p.execution_pct !== null && p.execution_pct < th.execution_below_pct) out.push(HIGHLIGHT.PRIOR_UNDERPERFORMED!.label);
+  if (th.roi_below_prior && r !== null && p.fact_roi !== null && r < p.fact_roi * (1 - th.roi_drop_pct / 100)) out.push(HIGHLIGHT.ROI_BELOW_PRIOR!.label);
+  if (th.execution_below_on && p.execution_pct !== null && p.execution_pct < th.execution_below_pct) out.push(HIGHLIGHT.PRIOR_UNDERPERFORMED!.label);
   return out.join(' · ');
 }
 

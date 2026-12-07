@@ -14,22 +14,14 @@
       <div class="panelTitle">Сравнение с прошлым годом</div>
       <div class="note" style="margin: 4px 0 12px">По каждому бренду в предложении условия сравниваются с фактом прошлого года. Бренд получает предупреждение, если:</div>
       <div class="ruleList">
-        <div class="ruleRow">
-          <span>инвестиции выросли больше чем на</span>
-          <NumInput v-model="form.investment_growth_pct" :decimals="1" suffix="%" aria-label="Рост инвестиций больше чем на, %" :error="err.field === 'investment_growth_pct'" style="width: 110px" />
-          <span class="pill amber">Рост инвестиций</span>
+        <div v-for="r in RULES" :key="r.on" class="ruleRow" :class="{ off: !form[r.on] }">
+          <input :id="`rule-${r.on}`" v-model="form[r.on]" type="checkbox" />
+          <label :for="`rule-${r.on}`">{{ r.text }}</label>
+          <NumInput v-model="form[r.pct]" :decimals="1" suffix="%" :disable="!form[r.on]" :aria-label="`${r.text}, %`" :error="err.field === r.pct" style="width: 110px" />
+          <span class="pill" :class="r.tone">{{ r.pill }}</span>
         </div>
-        <div class="ruleRow">
-          <span>план по обороту в прошлом году выполнен меньше чем на</span>
-          <NumInput v-model="form.execution_below_pct" :decimals="1" suffix="%" aria-label="План прошлого года выполнен меньше чем на, %" :error="err.field === 'execution_below_pct'" style="width: 110px" />
-          <span class="pill red">План прошлого не выполнен</span>
-        </div>
-        <label class="ruleRow">
-          <input v-model="form.roi_below_prior" type="checkbox" />
-          <span>оборот на 1 {{ cur.sign }} инвестиций (ROI) ниже, чем в прошлом году</span>
-          <span class="pill amber">ROI ниже прошлого</span>
-        </label>
       </div>
+      <div class="note" style="margin-top: 8px">Порог ROI 0 % — предупреждение при любом снижении. Выключенное правило не проверяется.</div>
       <div class="note" style="margin-top: 12px">Предупреждения видят КАМ и согласующие. Отправить на согласование можно и с предупреждениями.</div>
       <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
       <div class="toolbar" style="margin-top: 14px"><button class="tdBtn primary" :disabled="busy" @click="save">Сохранить</button></div>
@@ -41,7 +33,8 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import type { Thresholds } from '../types';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, announceTitle } from '../store';
@@ -53,7 +46,14 @@ import BackupStatus from '../components/BackupStatus.vue';
 const TABS = [{ key: 'highlights', label: 'Сравнение с прошлым годом' }, { key: 'mail', label: 'Почта' }, { key: 'backup', label: 'Резервные копии' }] as const;
 const tab = ref<(typeof TABS)[number]['key']>('highlights');
 
-interface T { investment_growth_pct: number; execution_below_pct: number; roi_below_prior: boolean }
+type T = Thresholds;
+type OnKey = 'investment_growth_on' | 'execution_below_on' | 'roi_below_prior';
+type PctKey = 'investment_growth_pct' | 'execution_below_pct' | 'roi_drop_pct';
+const RULES = computed<{ on: OnKey; pct: PctKey; text: string; pill: string; tone: string }[]>(() => [
+  { on: 'investment_growth_on', pct: 'investment_growth_pct', text: 'инвестиции выросли больше чем на', pill: 'Рост инвестиций', tone: 'amber' },
+  { on: 'execution_below_on', pct: 'execution_below_pct', text: 'план по обороту в прошлом году выполнен меньше чем на', pill: 'План прошлого не выполнен', tone: 'red' },
+  { on: 'roi_below_prior', pct: 'roi_drop_pct', text: `оборот на 1 ${cur.value.sign} инвестиций (ROI) снизился больше чем на`, pill: 'ROI ниже прошлого', tone: 'amber' },
+]);
 const $q = useQuasar();
 const form = ref<T | null>(null);
 const { err, busy, run } = useCommand();
@@ -68,7 +68,9 @@ onMounted(async () => { announceTitle('Настройки'); form.value = (await
 .ruleList { display: grid; gap: 8px; }
 .ruleRow { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 12px; color: var(--text); flex-wrap: wrap; }
 .ruleRow input[type=checkbox] { margin: 0; }
-label.ruleRow { cursor: pointer; }
+.ruleRow label { cursor: pointer; }
+.ruleRow.off label { color: var(--muted); }
+.ruleRow.off .pill { opacity: .45; }
 .checkLine { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 18px; color: var(--text); font-weight: 500; cursor: pointer; }
 .checkLine input { margin: 2px 0 0; flex: none; }
 .checkLine .muted { font-weight: 400; }

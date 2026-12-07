@@ -51,7 +51,7 @@ function summary(a: Entry): string {
   if (x.stage) return STAGE_LABEL[x.stage] ?? x.stage;
   if (x.file_name) return x.file_name;
   if (x.number) return `v${x.number}`;
-  if (x.year) return `${x.year}: ${x.rows} строк`;
+  if (x.year) return `${x.year}: ${x.rows} строк${x.replaced ? `; изменено ${x.changed_rows ?? 0}, добавлено ${x.added ?? 0}, удалено ${x.removed ?? 0}` : ''}`;
   return '';
 }
 async function load(before?: string) {

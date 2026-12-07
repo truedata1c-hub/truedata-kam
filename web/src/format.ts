@@ -65,7 +65,7 @@ export const fmtSize = (b: number) => (b >= 1048576 ? `${nf1.format(b / 1048576)
 export const HIGHLIGHT: Record<string, { label: string; short: string; tone: string; hint: string }> = {
   INVESTMENT_GROWTH: { label: 'Рост инвестиций', short: 'Рост инв.', tone: 'amber', hint: 'Инвестиции выше факта прошлого периода больше порога из настроек.' },
   INVESTMENT_NEW: { label: 'Новые инвестиции', short: 'Новые инв.', tone: 'amber', hint: 'В прошлом периоде фактических инвестиций по бренду не было.' },
-  ROI_BELOW_PRIOR: { label: 'ROI ниже прошлого', short: 'ROI ↓', tone: 'amber', hint: 'Оборот на единицу инвестиций ниже факта прошлого периода.' },
+  ROI_BELOW_PRIOR: { label: 'ROI ниже прошлого', short: 'ROI ↓', tone: 'amber', hint: 'Оборот на единицу инвестиций снизился к факту прошлого периода больше порога из настроек.' },
   PRIOR_UNDERPERFORMED: { label: 'План прошлого не выполнен', short: 'План не вып.', tone: 'red', hint: 'Выполнение плана оборота прошлого периода ниже порога.' },
   NO_PRIOR: { label: 'Нет прошлого периода', short: 'Нет факта', tone: 'gray', hint: 'По бренду в сети нет плана и факта прошлого периода.' },
 };

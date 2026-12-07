@@ -41,7 +41,7 @@ export interface Version {
   brands: VersionBrand[];
   totals: Money & { roi: number | null; previous: Money | null; prior: PriorView | null; highlights: string[] };
   prior_label: string; brand_limited: boolean;
-  thresholds: { investment_growth_pct: number; execution_below_pct: number; roi_below_prior: boolean };
+  thresholds: Thresholds;
 }
 export interface VersionSummary { number: number; created_at: string; author: string; investment: number; turnover: number; roi: number | null; comment: string; documents: number; brands: number }
 export interface Doc {
@@ -51,7 +51,7 @@ export interface Doc {
 export interface Draft {
   periods: Period[]; base_number: number | null; cells: { brand_id: string; period_key: string; investment: number; turnover: number }[];
   justification: string; prior: Record<string, PriorView | null>; prior_label: string;
-  thresholds: { investment_growth_pct: number; execution_below_pct: number; roi_below_prior: boolean };
+  thresholds: Thresholds;
 }
 
 export interface RouteStepView {
@@ -78,3 +78,10 @@ export type Condition = { kind: 'INVESTMENT_GTE'; amount: number } | { kind: 'GR
 export interface StepDef { title: string; assignee: Assignee; conditions: Condition[]; deadline_days: number; assignee_text?: string; conditions_text?: string[] }
 export interface RouteTemplate { id: string; name: string; description: string; is_default: boolean; steps: StepDef[]; tolerance_investment_pct: number; tolerance_turnover_pct: number; revision: number; updated_at: string; in_progress: number }
 export interface RouteRule { id?: string; priority?: number; template_id: string; campaign_type_id: string | null; network_group_id: string | null; type_name?: string | null; group_name?: string | null }
+
+/** Правила сравнения с прошлым годом: включатель и порог у каждого правила. */
+export interface Thresholds {
+  investment_growth_on: boolean; investment_growth_pct: number;
+  execution_below_on: boolean; execution_below_pct: number;
+  roi_below_prior: boolean; roi_drop_pct: number;
+}

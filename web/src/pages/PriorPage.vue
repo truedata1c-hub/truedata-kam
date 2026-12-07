@@ -19,20 +19,63 @@
         <div v-for="(i, n) in issues.slice(0, 15)" :key="n">{{ i.row ? `строка ${i.row}${i.column ? `, ${i.column}` : ''}: ` : '' }}{{ i.message }}</div>
         <div v-if="issues.length > 15">…и ещё {{ issues.length - 15 }}</div></div>
     </div>
+    <div v-if="report" class="banner info importReport" style="margin-bottom: 12px">
+      <Icon :id="report.changes_total || !report.replaced ? 'check-circle' : 'info-circle'" :size="15" />
+      <div class="grow">
+        <div><b>{{ reportTitle }}</b><span v-if="report.at" class="muted"> · {{ fmtTime(report.at) }}{{ report.by ? `, ${report.by}` : '' }}</span></div>
+        <div>{{ reportText }}</div>
+        <template v-if="report.changes_total">
+          <button class="tdBtn compact" style="margin-top: 6px" @click="showChanges = !showChanges">
+            <Icon :id="showChanges ? 'chevron-up' : 'chevron-down'" :size="13" /> {{ showChanges ? 'Скрыть изменения' : `Показать изменения · ${report.changes_total}` }}</button>
+          <table v-if="showChanges" class="miniTable changes">
+            <thead><tr><th>Сеть · бренд</th><th>Квартал</th><th>Показатель</th><th class="num">Было, {{ cur.sign }}</th><th class="num">Стало, {{ cur.sign }}</th></tr></thead>
+            <tbody>
+              <tr v-for="(c, i) in report.changes" :key="i">
+                <td>{{ c.network }} · {{ c.brand }}</td>
+                <td>{{ c.quarter }} кв.</td>
+                <template v-if="c.kind === 'changed'">
+                  <td>{{ METRIC[c.metric!] }}</td>
+                  <td class="num muted">{{ fmtFull(c.before) }}</td>
+                  <td class="num"><b>{{ fmtFull(c.after) }}</b></td>
+                </template>
+                <td v-else colspan="3" :class="c.kind === 'added' ? 'added' : 'removed'">{{ c.kind === 'added' ? 'Новая строка' : 'Строки нет в файле — удалена' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-if="showChanges && report.changes_total > report.changes.length" class="muted" style="margin-top: 4px">Показаны первые {{ report.changes.length }} из {{ report.changes_total }}.</div>
+        </template>
+      </div>
+    </div>
     <div class="miniWrap">
-      <table class="miniTable">
+      <table class="miniTable priorTable">
         <thead><tr><th>Сеть</th><th class="num">Брендов</th><th class="num">План инвестиций</th><th class="num">Факт инвестиций</th><th class="num">План оборота</th><th class="num">Факт оборота</th><th class="num">Выполнение</th><th class="num">ROI факт</th></tr></thead>
         <tbody>
-          <tr v-for="n in data?.networks ?? []" :key="n.network_id">
-            <td style="font-weight: 500">{{ n.network }}</td>
-            <td class="num">{{ n.brands }}</td>
-            <td class="num">{{ fmtShort(n.plan_investment) }}</td>
-            <td class="num">{{ fmtShort(n.fact_investment) }}</td>
-            <td class="num">{{ fmtShort(n.plan_turnover) }}</td>
-            <td class="num">{{ fmtShort(n.fact_turnover) }}</td>
-            <td class="num">{{ n.plan_turnover ? fmtPct((n.fact_turnover / n.plan_turnover) * 100) : '—' }}</td>
-            <td class="num">{{ n.fact_investment ? fmtRoi(n.fact_turnover / n.fact_investment) : '—' }}</td>
-          </tr>
+          <template v-for="n in data?.networks ?? []" :key="n.network_id">
+            <tr class="netRow" :class="{ open: open.has(n.network_id) }" tabindex="0" :aria-expanded="open.has(n.network_id)"
+                @click="toggle(n.network_id)" @keydown.enter.prevent="toggle(n.network_id)" @keydown.space.prevent="toggle(n.network_id)">
+              <td><span class="netName"><Icon :id="open.has(n.network_id) ? 'chevron-down' : 'chevron-right'" :size="14" class="chev" />{{ n.network }}
+                <span v-if="touchedNets.has(n.network_id)" class="dot" title="Изменено последней загрузкой"></span></span></td>
+              <td class="num">{{ n.brands }}</td>
+              <td class="num">{{ fmtShort(n.plan_investment) }}</td>
+              <td class="num">{{ fmtShort(n.fact_investment) }}</td>
+              <td class="num">{{ fmtShort(n.plan_turnover) }}</td>
+              <td class="num">{{ fmtShort(n.fact_turnover) }}</td>
+              <td class="num">{{ execution(n) }}</td>
+              <td class="num">{{ roiOf(n) }}</td>
+            </tr>
+            <template v-if="open.has(n.network_id)">
+              <tr v-for="b in brandsOf(n.network_id)" :key="b.brand_id" class="brandRow">
+                <td><span class="brandName">{{ b.brand }}<span v-if="touched.has(`${n.network_id}|${b.brand_id}`)" class="dot" title="Изменено последней загрузкой"></span></span></td>
+                <td></td>
+                <td class="num">{{ fmtShort(b.plan_investment) }}</td>
+                <td class="num">{{ fmtShort(b.fact_investment) }}</td>
+                <td class="num">{{ fmtShort(b.plan_turnover) }}</td>
+                <td class="num">{{ fmtShort(b.fact_turnover) }}</td>
+                <td class="num">{{ execution(b) }}</td>
+                <td class="num">{{ roiOf(b) }}</td>
+              </tr>
+            </template>
+          </template>
           <tr v-if="data && !data.networks.length"><td colspan="8" class="muted">За {{ year }} год данных нет. Скачайте шаблон, заполните и загрузите.</td></tr>
         </tbody>
       </table>
@@ -46,14 +89,21 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
 import { base, announceTitle } from '../store';
-import { fmtPct, fmtRoi, fmtShort } from '../format';
+import { fmtPct, fmtRoi, fmtShort, fmtTime } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
 
+interface Sums { plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null }
+type Metric = keyof Sums;
+interface Change { network_id: string; brand_id: string; network: string; brand: string; quarter: number; kind: 'changed' | 'added' | 'removed'; metric: Metric | null; before: number | null; after: number | null }
+interface Report { year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number; changes: Change[]; changes_total: number; touched: [string, string][]; at?: string; by?: string }
 interface Summary {
   year: number; years: { year: number; rows: number }[];
-  networks: { network_id: string; network: string; brands: number; plan_investment: number; fact_investment: number; plan_turnover: number; fact_turnover: number }[];
+  networks: ({ network_id: string; network: string; brands: number } & Sums)[];
+  brands: ({ network_id: string; brand_id: string; brand: string } & Sums)[];
+  last_import: Report | null;
 }
+const METRIC: Record<Metric, string> = { plan_investment: 'План инвестиций', fact_investment: 'Факт инвестиций', plan_turnover: 'План оборота', fact_turnover: 'Факт оборота' };
 const $q = useQuasar();
 const data = ref<Summary | null>(null);
 const year = ref(String(new Date().getFullYear() - 1));
@@ -61,6 +111,27 @@ const uploading = ref(false);
 const issues = ref<{ row: number; column: string; message: string }[]>([]);
 const issuesTitle = ref('');
 const fileInput = ref<HTMLInputElement | null>(null);
+const open = ref(new Set<string>());
+const showChanges = ref(false);
+const report = computed(() => data.value?.last_import ?? null);
+const touched = computed(() => new Set((report.value?.touched ?? []).map(([n, b]) => `${n}|${b}`)));
+const touchedNets = computed(() => new Set((report.value?.touched ?? []).map(([n]) => n)));
+const nfFull = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const fmtFull = (v: number | null) => (v === null ? 'пусто' : nfFull.format(v));
+const plural = (n: number, one: string, few: string, many: string) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+const reportTitle = computed(() => (report.value?.at ? 'Последняя загрузка' : 'Загрузка завершена'));
+const reportText = computed(() => {
+  const r = report.value!;
+  const rows = `${r.rows} ${plural(r.rows, 'строка', 'строки', 'строк')}`;
+  if (!r.replaced) return `Загружено ${rows}. Раньше данных за ${r.year} год не было.`;
+  if (!r.changes_total) return `Загружено ${rows}. Данные не изменились — файл совпадает с загруженным ранее.`;
+  const parts = [`изменено ${r.changed_rows}`, `добавлено ${r.added}`, `удалено ${r.removed}`];
+  return `Загружено ${rows}: ${parts.join(', ')}. Затронутые сети и бренды отмечены точкой.`;
+});
+function toggle(id: string) { const s = new Set(open.value); if (!s.delete(id)) s.add(id); open.value = s; }
+const brandsOf = (id: string) => data.value?.brands.filter((b) => b.network_id === id) ?? [];
+const execution = (x: Sums) => (x.plan_turnover && x.fact_turnover !== null ? fmtPct((x.fact_turnover / x.plan_turnover) * 100) : '—');
+const roiOf = (x: Sums) => (x.fact_investment && x.fact_turnover !== null ? fmtRoi(x.fact_turnover / x.fact_investment) : '—');
 const now = new Date().getFullYear();
 const yearOptions = computed(() => [...new Set([now, now - 1, now - 2, ...(data.value?.years.map((y) => y.year) ?? [])])].sort((a, b) => b - a).map((y) => ({ label: String(y), value: String(y) })));
 const templateUrl = computed(() => api.url(`${base()}/prior-periods/template.xlsx?year=${year.value}`));
@@ -78,9 +149,12 @@ async function onFile(e: Event) {
     const form = new FormData();
     form.append('year', year.value);
     form.append('file', f);
-    const r = await api.upload<{ rows: number; replaced: number }>(`${base()}/prior-periods/import`, form);
-    $q.notify({ type: 'positive', message: `Загружено строк: ${r.data.rows}${r.data.replaced ? ` (заменено ${r.data.replaced})` : ''}` });
+    const r = await api.upload<Report>(`${base()}/prior-periods/import`, form);
+    $q.notify({ type: 'positive', message: `Загружено строк: ${r.data.rows}` });
     await load();
+    // Сразу после загрузки — список изменений открыт, затронутые сети развёрнуты.
+    showChanges.value = r.data.changes_total > 0;
+    open.value = new Set(r.data.touched.map(([n]) => n));
   } catch (x) {
     const err = x as ApiError;
     issuesTitle.value = err.message;
@@ -89,7 +163,7 @@ async function onFile(e: Event) {
     uploading.value = false;
   }
 }
-watch(year, () => { issues.value = []; void load(); });
+watch(year, () => { issues.value = []; open.value = new Set(); showChanges.value = false; void load(); });
 onMounted(async () => {
   announceTitle('Прошлые периоды');
   const first = await api.get<Summary>(`${base()}/prior-periods`);
@@ -97,3 +171,19 @@ onMounted(async () => {
   data.value = first;
 });
 </script>
+
+<style scoped>
+.importReport .grow { flex: 1; min-width: 0; }
+.changes { margin-top: 8px; background: #fff; border: 1px solid var(--line); border-radius: 8px; border-collapse: separate; border-spacing: 0; overflow: hidden; }
+.changes td.added { color: var(--green); }
+.changes td.removed { color: var(--red); }
+.netRow { cursor: pointer; }
+.netRow:hover td, .netRow:focus-visible td { background: #f9fafb; }
+.netRow:focus-visible { outline: none; }
+.netRow td:first-child { font-weight: 500; }
+.netName, .brandName { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.chev { color: var(--muted); flex: none; }
+.brandRow td { background: #fcfcfd; color: var(--text-2); }
+.brandRow td:first-child { padding-left: 30px; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); flex: none; }
+</style>

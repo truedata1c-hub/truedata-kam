@@ -156,10 +156,10 @@ export function highlightsFor(t: Thresholds, cur: { investment: number; turnover
   if (!prior) return ['NO_PRIOR'];
   const h: string[] = [];
   const r = roi(cur.investment, cur.turnover);
-  if (prior.fact_investment && cur.investment > prior.fact_investment * (1 + t.investment_growth_pct / 100)) h.push('INVESTMENT_GROWTH');
+  if (t.investment_growth_on && prior.fact_investment && cur.investment > prior.fact_investment * (1 + t.investment_growth_pct / 100)) h.push('INVESTMENT_GROWTH');
   if (!prior.fact_investment && cur.investment > 0) h.push('INVESTMENT_NEW');
-  if (t.roi_below_prior && r !== null && prior.fact_roi !== null && r < prior.fact_roi) h.push('ROI_BELOW_PRIOR');
-  if (prior.execution_pct !== null && prior.execution_pct < t.execution_below_pct) h.push('PRIOR_UNDERPERFORMED');
+  if (t.roi_below_prior && r !== null && prior.fact_roi !== null && r < prior.fact_roi * (1 - t.roi_drop_pct / 100)) h.push('ROI_BELOW_PRIOR');
+  if (t.execution_below_on && prior.execution_pct !== null && prior.execution_pct < t.execution_below_pct) h.push('PRIOR_UNDERPERFORMED');
   return h;
 }
 

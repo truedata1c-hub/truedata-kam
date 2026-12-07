@@ -17,6 +17,60 @@ const yearOf = (v: unknown) => {
   return y;
 };
 
+const METRICS = ['plan_investment', 'fact_investment', 'plan_turnover', 'fact_turnover'] as const;
+type Metric = (typeof METRICS)[number];
+type Vals = (number | null)[];
+
+/** Изменение одной ячейки при загрузке: было → стало. Строка, которой не было, — added; исчезнувшая — removed. */
+export interface PriorChange {
+  network_id: string; brand_id: string; network: string; brand: string; quarter: number;
+  kind: 'changed' | 'added' | 'removed'; metric: Metric | null; before: number | null; after: number | null;
+}
+/** Отчёт о загрузке хранится в журнале (после загрузки) и показывается на странице до следующей загрузки. */
+export interface ImportReport {
+  year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number;
+  changes: PriorChange[]; changes_total: number; touched: [string, string][];
+  at?: string; by?: string;
+}
+const CHANGES_SHOWN = 50;
+const same = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < 0.005);
+
+function diff(year: number, before: Map<string, Vals>, after: Map<string, Vals>, names: (k: string) => { network: string; brand: string }): ImportReport {
+  const changes: PriorChange[] = [];
+  const touched = new Set<string>();
+  let changedRows = 0, added = 0, removed = 0;
+  const base = (k: string) => { const [network_id, brand_id, q] = k.split('|') as [string, string, string]; return { network_id, brand_id, quarter: Number(q), ...names(k) }; };
+  for (const [k, v] of after) {
+    const old = before.get(k);
+    if (!old) { added++; touched.add(k.split('|').slice(0, 2).join('|')); changes.push({ ...base(k), kind: 'added', metric: null, before: null, after: null }); continue; }
+    let rowChanged = false;
+    METRICS.forEach((m, i) => {
+      if (same(old[i] ?? null, v[i] ?? null)) return;
+      rowChanged = true;
+      changes.push({ ...base(k), kind: 'changed', metric: m, before: old[i] ?? null, after: v[i] ?? null });
+    });
+    if (rowChanged) { changedRows++; touched.add(k.split('|').slice(0, 2).join('|')); }
+  }
+  for (const k of before.keys()) if (!after.has(k)) { removed++; touched.add(k.split('|').slice(0, 2).join('|')); changes.push({ ...base(k), kind: 'removed', metric: null, before: null, after: null }); }
+  const order = { changed: 0, added: 1, removed: 2 } as const;
+  changes.sort((a, b) => order[a.kind] - order[b.kind] || a.network.localeCompare(b.network, 'ru') || a.brand.localeCompare(b.brand, 'ru') || a.quarter - b.quarter);
+  return {
+    year, rows: after.size, replaced: before.size, changed_rows: changedRows, added, removed,
+    changes: changes.slice(0, CHANGES_SHOWN), changes_total: changes.length,
+    touched: [...touched].map((t) => t.split('|') as [string, string]),
+  };
+}
+
+/** Отчёт о последней загрузке года — из журнала. */
+async function lastImport(ctx: Ctx, year: number): Promise<ImportReport | null> {
+  const { rows } = await ctx.db.query<{ after: ImportReport; recorded_at: string; actor_name: string }>(
+    `select e.after, e.recorded_at, u.display_name actor_name from kam.audit_event e left join kam.app_user u on u.id = e.actor
+      where e.client_id=$1 and e.entity_type='prior_period' and e.action='IMPORT' and (e.after->>'year')::int = $2 and e.after ? 'changes'
+      order by e.recorded_at desc limit 1`, [ctx.clientId, year]);
+  const r = rows[0];
+  return r ? { ...r.after, at: r.recorded_at, by: r.actor_name } : null;
+}
+
 export async function summary(ctx: Ctx, year: unknown) {
   requirePermission(ctx, 'ADMIN');
   const { rows: years } = await ctx.db.query<{ year: number; rows: number; loaded_at: string }>(
@@ -28,7 +82,14 @@ export async function summary(ctx: Ctx, year: unknown) {
             sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
        from kam.prior_period p join kam.network n on n.client_id = p.client_id and n.id = p.network_id
       where p.client_id=$1 and p.year=$2 group by n.id, n.name order by n.name`, [ctx.clientId, y]);
-  return { year: y, years, networks: rows };
+  // Бренды сети — для разворота строки сети; суммы за год.
+  const { rows: brands } = await ctx.db.query(
+    `select p.network_id, b.id brand_id, b.name brand,
+            sum(p.plan_investment)::float8 plan_investment, sum(p.fact_investment)::float8 fact_investment,
+            sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
+       from kam.prior_period p join kam.brand b on b.client_id = p.client_id and b.id = p.brand_id
+      where p.client_id=$1 and p.year=$2 group by p.network_id, b.id, b.name order by b.name`, [ctx.clientId, y]);
+  return { year: y, years, networks: rows, brands, last_import: await lastImport(ctx, y) };
 }
 
 export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {
@@ -74,14 +135,23 @@ export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<Command
   if (issues.length) return { status: 422, body: { error: { code: 'IMPORT_ERRORS', message: `Найдено ошибок: ${issues.length}. Данные не изменены.`, field: 'file', details: { issues: issues.slice(0, 200) as ParseIssue[] } } } };
   if (!ready.length) throw invalid('file', 'В файле нет строк с данными.', 'EMPTY_IMPORT');
   return withTx(ctx.db, async (tx: Tx) => {
-    const before = (await tx.query<{ n: number }>('select count(*)::int n from kam.prior_period where client_id=$1 and year=$2', [ctx.clientId, year])).rows[0]!.n;
+    const old = (await tx.query<{ network_id: string; brand_id: string; quarter: number } & Record<Metric, string | null>>(
+      `select network_id, brand_id, quarter, ${METRICS.join(', ')} from kam.prior_period where client_id=$1 and year=$2`, [ctx.clientId, year])).rows;
+    const num = (v: string | number | null) => (v === null ? null : Number(v));
+    const before = new Map(old.map((r) => [`${r.network_id}|${r.brand_id}|${r.quarter}`, METRICS.map((m) => num(r[m]))]));
+    const after = new Map(ready.map((r) => [`${r.network_id}|${r.brand_id}|${r.quarter}`, r.vals.map((v) => num(v))]));
+    const netNames = new Map((await tx.query<{ id: string; name: string }>('select id, name from kam.network where client_id=$1', [ctx.clientId])).rows.map((r) => [r.id, r.name]));
+    const brandNames = new Map((await tx.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1', [ctx.clientId])).rows.map((r) => [r.id, r.name]));
+    const report = diff(year, before, after, (k) => { const [n, b] = k.split('|') as [string, string]; return { network: netNames.get(n) ?? '', brand: brandNames.get(b) ?? '' }; });
+    // Первая загрузка года — сравнивать не с чем: отмечать строки и перечислять «добавленные» бессмысленно.
+    if (!before.size) { report.changes = []; report.changes_total = 0; report.touched = []; }
     await tx.query('delete from kam.prior_period where client_id=$1 and year=$2', [ctx.clientId, year]);
     await tx.query(
       `insert into kam.prior_period(client_id, network_id, brand_id, year, quarter, plan_investment, fact_investment, plan_turnover, fact_turnover, loaded_by)
        select $1, x.network_id, x.brand_id, $2, x.quarter, x.v[1], x.v[2], x.v[3], x.v[4], $3
          from jsonb_to_recordset($4::jsonb) as x(network_id uuid, brand_id uuid, quarter int, v numeric[])`,
       [ctx.clientId, year, ctx.principal.userId, JSON.stringify(ready.map((r) => ({ network_id: r.network_id, brand_id: r.brand_id, quarter: r.quarter, v: r.vals })))]);
-    await audit(tx, ctx, { entityType: 'prior_period', action: 'IMPORT', before: { year, rows: before }, after: { year, rows: ready.length } });
-    return { status: 200, body: { year, rows: ready.length, replaced: before } };
+    await audit(tx, ctx, { entityType: 'prior_period', action: 'IMPORT', before: { year, rows: before.size }, after: report });
+    return { status: 200, body: report };
   });
 }

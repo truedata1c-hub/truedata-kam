@@ -83,7 +83,7 @@ function changeText(b: { total: Money; prior: PriorView | null }) {
 function toneOf(b: { total: Money; prior: PriorView | null }) {
   const d = change(b);
   if (d === null) return '';
-  if (props.metric === 'investment') return d > props.version.thresholds.investment_growth_pct ? 'warn' : '';
+  if (props.metric === 'investment') return props.version.thresholds.investment_growth_on && d > props.version.thresholds.investment_growth_pct ? 'warn' : '';
   return d < 0 ? 'bad' : 'good';
 }
 function periodTotal(key: string): Money {
