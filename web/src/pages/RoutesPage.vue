@@ -16,9 +16,10 @@
           <button v-if="!t.is_default" class="linkBtn" style="margin-left: 12px" @click="archive(t)">Удалить</button>
         </div>
         <div class="panelBody">
-          <div v-if="t.is_default || t.in_progress" class="chips" style="margin-bottom: 8px">
-            <span v-if="t.is_default" class="pill purple">по умолчанию</span>
-            <span v-if="t.in_progress" class="pill amber">идёт согласований: {{ t.in_progress }}</span>
+          <div class="tplApplies">{{ appliesText(t) }}</div>
+          <div v-if="(t.is_default && !defaultInName(t)) || t.in_progress" class="chips" style="margin-bottom: 8px">
+            <span v-if="t.is_default && !defaultInName(t)" class="pill purple">по умолчанию</span>
+            <span v-if="t.in_progress" class="pill amber">{{ t.in_progress }} {{ plural(t.in_progress, 'согласование', 'согласования', 'согласований') }} в работе</span>
           </div>
           <div v-if="t.description" class="note" style="margin-bottom: 8px">{{ t.description }}</div>
           <ol class="tplSteps">
@@ -31,7 +32,9 @@
               </div>
             </li>
           </ol>
-          <div class="cellSub" style="margin-top: 8px">Допуски новой версии: инвестиции +{{ t.tolerance_investment_pct }} %, оборот −{{ t.tolerance_turnover_pct }} %</div>
+          <div class="cellSub tplTolerance">{{ toleranceText(t) }}
+            <q-tooltip max-width="320px">Если после «Согласовано внутри» КАМ добавит новую версию в этих пределах, согласование сохраняется. Если инвестиции выросли или оборот снизился сильнее — кампания возвращается в переговоры.</q-tooltip>
+          </div>
         </div>
       </div>
     </div>
@@ -87,6 +90,8 @@ const $q = useQuasar();
 const templates = ref<RouteTemplate[]>([]);
 const rules = ref<RouteRule[]>([]);
 let savedRules = '';
+/** Сохранённые правила: «Применяется» в карточках показывает действующую настройку, а не несохранённую правку таблицы. */
+const savedList = ref<RouteRule[]>([]);
 const roles = ref<any[]>([]);
 const users = ref<any[]>([]);
 const dlg = ref(false);
@@ -105,6 +110,24 @@ async function load() {
   templates.value = r.items;
   rules.value = r.rules.map((x) => ({ template_id: x.template_id, campaign_type_id: x.campaign_type_id, network_group_id: x.network_group_id }));
   savedRules = strip(rules.value);
+  savedList.value = rules.value.map((x) => ({ ...x }));
+}
+const typeName = (id: string) => state.ref?.types.find((x) => x.id === id)?.name ?? '—';
+const groupName = (id: string) => state.ref?.groups.find((x) => x.id === id)?.name ?? '—';
+const ruleText = (x: RouteRule) =>
+  `${x.campaign_type_id ? `тип «${typeName(x.campaign_type_id)}»` : 'любой тип'}, ${x.network_group_id ? `группа «${groupName(x.network_group_id)}»` : 'любая группа сетей'}`;
+/** Когда шаблон срабатывает — по сохранённым правилам выбора (связь шаблонов и правил видна прямо в карточке). */
+function appliesText(t: RouteTemplate): string {
+  const own = savedList.value.filter((x) => x.template_id === t.id).map(ruleText);
+  if (t.is_default) return own.length ? `Применяется: ${own.join('; ')}, а также ко всем кампаниям, которые не подошли под правила выбора.` : 'Применяется ко всем кампаниям, которые не подошли под правила выбора.';
+  return own.length ? `Применяется: ${own.join('; ')}.` : 'Не применяется: нет правила выбора с этим шаблоном.';
+}
+const defaultInName = (t: RouteTemplate) => t.name.trim().toLowerCase() === 'по умолчанию';
+const pct = (v: number) => v.toLocaleString('ru-RU');
+function toleranceText(t: RouteTemplate): string {
+  const inv = Number(t.tolerance_investment_pct) || 0;
+  const turn = Number(t.tolerance_turnover_pct) || 0;
+  return `Согласование сохраняется при новой версии: инвестиции — ${inv ? `рост до ${pct(inv)} %` : 'без роста'}, оборот — ${turn ? `снижение до ${pct(turn)} %` : 'без снижения'}.`;
 }
 function edit(t: RouteTemplate | null) { current.value = t; dlg.value = true; }
 async function afterSave() { dlg.value = false; $q.notify({ type: 'positive', message: 'Шаблон сохранён' }); await load(); }
@@ -130,6 +153,9 @@ onMounted(async () => {
 .tplSteps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; }
 .tplSteps .dot { width: 20px; height: 20px; border-radius: 50%; background: var(--purple-soft); color: var(--purple); display: grid; place-items: center; font-size: 11px; font-weight: 600; }
 .miniTable :deep(.selectCtl) { width: 100%; }
+.miniTable td { vertical-align: middle; }
 .actionCell { white-space: nowrap; }
+.tplApplies { font-size: 11.5px; line-height: 16px; color: var(--text-2); margin-bottom: 8px; }
+.tplTolerance { margin-top: 8px; cursor: help; }
 .pageHead { display: flex; gap: 12px; align-items: flex-start; }
 </style>
