@@ -175,3 +175,11 @@ a.tdBtn { text-decoration: none; }
 .companiesTable .q-table th:nth-child(4), .companiesTable .q-table td:nth-child(4) { width: 28%; }
 .companiesTable .nw { white-space: nowrap; }
 .companiesTable .adminEmail { overflow-wrap: anywhere; }
+
+/* Архив в окне карточки (роль, сеть, тип): обычная строка с флажком, без рамки-карточки — это состояние записи,
+   а не ещё один вариант выбора, поэтому не растягивается на всю ширину и не стоит в списке полномочий. */
+.archiveLine { display: inline-flex; align-items: flex-start; gap: 8px; cursor: pointer; margin-top: 2px; }
+.archiveLine input { margin-top: 1px; }
+.archiveLine b { display: block; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--text); }
+.archiveLine small { display: block; font-size: 11px; line-height: 15px; color: var(--muted); }
+

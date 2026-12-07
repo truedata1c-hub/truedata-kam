@@ -36,7 +36,7 @@
               <div class="fieldHint">Сколько колонок в таблице сумм версии: 12 месяцев, 4 квартала, 2 полугодия и т. д. Нельзя менять у типа, который уже используется в кампаниях.</div></div>
             <div class="full"><label class="fieldLabel" for="tp-days">Срок согласования, дней до начала периода</label>
               <NumInput for="tp-days" v-model="editing.control_days" :decimals="0" aria-label="Срок согласования, дней до начала периода" /></div>
-            <div v-if="editing.id" class="full"><label class="choice" :class="{ on: editing.archived }"><input v-model="editing.archived" type="checkbox" /><span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Тип не предлагается для новых кампаний. Снимите флажок, чтобы вернуть его.' : 'Тип перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label></div>
+            <div v-if="editing.id" class="full"><label class="archiveLine"><input v-model="editing.archived" type="checkbox" /><span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Тип не предлагается для новых кампаний. Снимите флажок, чтобы вернуть его.' : 'Тип перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
           <button type="submit" hidden />
