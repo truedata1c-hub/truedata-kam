@@ -5,7 +5,12 @@
         <div><div class="dlgTitle">{{ user.display_name }}</div>
           <div class="dlgSub">{{ user.email }}{{ user.sso ? ' · входит из платформы' : '' }}</div>
         </div>
-        <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+        <div class="spacer" />
+        <button v-if="canImpersonate" class="tdBtn compact" :disabled="busy" @click="impersonate">
+          <Icon id="user-01" :size="14" /> Войти как сотрудник
+          <q-tooltip max-width="280px">Только в демо-компании. Откроется модуль глазами сотрудника; вернуться к своей учётной записи — кнопкой в полосе сверху.</q-tooltip>
+        </button>
+        <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
       </div>
       <div class="subTabs" role="tablist">
         <button v-for="t in tabs" :key="t.key" role="tab" :aria-selected="tab === t.key" :class="{ active: tab === t.key }" @click="tab = t.key">{{ t.label }}</button>
@@ -113,7 +118,7 @@
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, loadMe, state } from '../store';
+import { base, company, loadMe, reloadTo, state } from '../store';
 import { useCommand } from '../command';
 import { PERMISSION_LABEL, SCOPE_LABEL, fmtDate } from '../format';
 import type { Role, User } from '../types';
@@ -124,6 +129,14 @@ const props = defineProps<{ user: User; users: User[]; roles: Role[] }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
 const $q = useQuasar();
 const { err, busy, run } = useCommand();
+// Вход под сотрудником (§13.5.1): демо-компания, не сам себя, не другой администратор, сотрудник действует.
+const targetAdmin = computed(() => props.user.role_ids.some((id) => props.roles.find((r) => r.id === id)?.permissions.includes('ADMIN')));
+const canImpersonate = computed(() => Boolean(company.value?.demo) && !state.me?.impersonator && !props.user.me
+  && props.user.active && !props.user.disabled && !targetAdmin.value);
+async function impersonate() {
+  const r = await run(() => api.post<{ client_id: string }>(`${base()}/users/${props.user.id}/impersonate`, {}));
+  if (r) reloadTo(`/?client=${r.data.client_id}#/portfolio`);
+}
 const tabs = [{ key: 'profile', label: 'Профиль' }, { key: 'roles', label: 'Роли' }, { key: 'manager', label: 'Руководитель' }, { key: 'networks', label: 'Сети' }, { key: 'access', label: 'Доступ' }];
 const tab = ref('profile');
 const displayName = ref(props.user.display_name);

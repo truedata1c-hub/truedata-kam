@@ -194,3 +194,9 @@ a.tdBtn { text-decoration: none; }
 /* Регион сети вне справочника (старый ручной ввод) — заметен, чтобы заменить на значение из списка. */
 .regionChip { background: var(--hover); color: var(--ink); font-size: 12px; }
 .regionChip.unknown { background: var(--amber-soft, #fffaeb); color: #b54708; }
+
+/* Режим «от имени»: постоянная полоса над страницей, чтобы нельзя было забыть, под кем работаешь. */
+.impBar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px;
+  background: var(--amber-soft); border: 1px solid #f2d49b; color: #7a4e14; font-size: 13px; }
+.impBar .spacer { flex: 1; }
+.impBar .tdBtn { flex: none; }

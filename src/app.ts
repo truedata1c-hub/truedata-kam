@@ -6,8 +6,8 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import type { Db, Tx } from './db.js';
 import { ApiError, fromPg, notFound } from './errors.js';
-import { changePassword, login, logout, principalFromToken, SESSION_TTL_HOURS, type Principal } from './auth.js';
-import { type Ctx, loadAccess } from './access.js';
+import { adminSessionValid, changePassword, createImpersonationSession, login, logout, principalFromToken, SESSION_TTL_HOURS, type Principal } from './auth.js';
+import { type Ctx, loadAccess, requirePermission } from './access.js';
 import { type CommandResult, isUuid, runCommand } from './commands.js';
 import { consumeToken, type SsoConfig } from './sso.js';
 import { demoPlatform, type DemoPlatformConfig } from './demoPlatform.js';
@@ -45,6 +45,8 @@ export interface AppOptions {
 }
 
 const COOKIE = 'kam_session';
+/** Собственная сессия администратора на время работы «от имени» сотрудника — для возврата без пароля. */
+const RETURN_COOKIE = 'kam_return';
 const BASE = '/api/kam/v1';
 
 declare module 'fastify' {
@@ -139,8 +141,34 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${BASE}/auth/logout`, async (req, reply) => {
     const token = tokenOf(req);
     if (token) await logout(opts.db, token);
+    // Выход из режима «от имени» закрывает и сессию администратора: «Выйти» значит выйти совсем.
+    const back = req.cookies[RETURN_COOKIE];
+    if (back) await logout(opts.db, back);
     reply.clearCookie(COOKIE, { path: '/' });
+    reply.clearCookie(RETURN_COOKIE, { path: '/' });
     return { ok: true };
+  });
+
+  /** Возврат из режима «от имени» к своей учётной записи (§13.5.1). */
+  app.post(`${BASE}/auth/impersonation/stop`, async (req, reply) => {
+    const p = me(req);
+    if (!p.impersonator) throw new ApiError(409, 'NOT_IMPERSONATING', 'Вы работаете под своей учётной записью.');
+    const token = tokenOf(req)!;
+    const back = req.cookies[RETURN_COOKIE];
+    const clientId = [...p.clientIds][0] ?? null;
+    const expires = back ? await adminSessionValid(opts.db, back, p.impersonator.userId) : null;
+    if (clientId) {
+      await opts.db.query(`insert into kam.audit_event(client_id, id, entity_type, entity_id, action, actor, request_id)
+        values ($1, gen_random_uuid(), 'user', $2, 'IMPERSONATE_STOP', $3, $4)`, [clientId, p.userId, p.impersonator.userId, req.id]);
+    }
+    await logout(opts.db, token);
+    reply.clearCookie(RETURN_COOKIE, { path: '/' });
+    if (!back || !expires) {
+      reply.clearCookie(COOKIE, { path: '/' });
+      return { ok: true, relogin: true, client_id: clientId };
+    }
+    setSession(reply, back);
+    return { ok: true, relogin: false, client_id: clientId };
   });
 
   /** Сквозной вход: платформа открывает /sso?token=… во встроенном окне; модуль ставит сессию и открывает рабочую область. */
@@ -183,11 +211,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       list.push({ ...c, tax_id_label: companies.TAX_ID[c.country].label, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort() });
     }
     return { user_id: p.userId, email: p.email, display_name: p.displayName, must_change_password: p.mustChangePassword, via: p.via,
-      platform_admin: p.platformAdmin, brand: brandOf(req), companies: list };
+      platform_admin: p.platformAdmin, brand: brandOf(req), companies: list,
+      impersonator: p.impersonator ? { user_id: p.impersonator.userId, display_name: p.impersonator.displayName } : null };
   });
 
   app.post(`${BASE}/me/password`, async (req) => {
     const p = me(req);
+    if (p.impersonator) throw new ApiError(403, 'IMPERSONATING', 'Пароль сотрудника нельзя сменить из режима «от имени». Вернитесь к своей учётной записи.');
     const b = (req.body ?? {}) as { current_password?: unknown; new_password?: unknown };
     if (typeof b.current_password !== 'string' || typeof b.new_password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Укажите текущий и новый пароль.');
     await changePassword(opts.db, p.userId, tokenOf(req) ?? null, b.current_password, b.new_password);
@@ -365,6 +395,36 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get(`${C}/users`, async (req) => admin.listUsers(await ctxOf(req)));
   app.post(`${C}/users`, command((tx, ctx, req) => admin.inviteUser(tx, ctx, body(req))));
   app.patch(`${C}/users/:id`, command((tx, ctx, req) => admin.updateUser(tx, ctx, param(req, 'id'), body(req))));
+  // Вход под сотрудником — только в демо-компании и только администратором компании (§13.5.1).
+  app.post(`${C}/users/:id/impersonate`, async (req, reply) => {
+    const ctx = await ctxOf(req);
+    const targetId = param(req, 'id');
+    if (!isUuid(targetId)) throw notFound();
+    const p = ctx.principal;
+    if (p.impersonator) throw new ApiError(409, 'IMPERSONATING', 'Сначала вернитесь к своей учётной записи.');
+    requirePermission(ctx, 'ADMIN');
+    const { rows: [client] } = await opts.db.query<{ demo: boolean }>('select demo from kam.client where id=$1', [ctx.clientId]);
+    if (!client?.demo) throw new ApiError(403, 'NOT_DEMO', 'Входить под сотрудником можно только в демо-компании.');
+    if (targetId === p.userId) throw new ApiError(422, 'SELF', 'Это ваша учётная запись.');
+    const { rows: [t] } = await opts.db.query<{ name: string; admin: boolean; disabled: boolean; platform_admin: boolean }>(
+      `select m.display_name name, u.disabled, u.platform_admin,
+              exists (select 1 from kam.user_business_role ur join kam.business_role r on r.client_id = ur.client_id and r.id = ur.role_id and not r.archived
+                       where ur.client_id = m.client_id and ur.user_id = m.user_id and 'ADMIN' = any(r.permissions)) admin
+         from kam.membership m join kam.app_user u on u.id = m.user_id
+        where m.client_id=$1 and m.user_id=$2 and m.active`, [ctx.clientId, targetId]);
+    if (!t) throw notFound();
+    if (t.disabled) throw new ApiError(422, 'USER_DISABLED', 'Сотрудник отключён — под ним нельзя войти.');
+    // Под другим администратором не входим: иначе режим «от имени» стал бы способом получить чужие права.
+    if (t.admin || t.platform_admin) throw new ApiError(422, 'TARGET_ADMIN', 'Под другим администратором войти нельзя.');
+    const own = tokenOf(req);
+    if (!own || req.headers.authorization?.startsWith('Bearer ')) throw new ApiError(400, 'COOKIE_REQUIRED', 'Вход под сотрудником доступен только в интерфейсе модуля.');
+    const s = await createImpersonationSession(opts.db, own, p.userId, targetId, ctx.clientId);
+    await opts.db.query(`insert into kam.audit_event(client_id, id, entity_type, entity_id, action, after, actor, request_id)
+      values ($1, gen_random_uuid(), 'user', $2, 'IMPERSONATE_START', $3, $4, $5)`, [ctx.clientId, targetId, JSON.stringify({ display_name: t.name }), p.userId, req.id]);
+    reply.setCookie(RETURN_COOKIE, own, { path: '/', httpOnly: true, sameSite: 'lax', secure: opts.secureCookies ?? false, maxAge: SESSION_TTL_HOURS * 3600 });
+    setSession(reply, s.token);
+    return { ok: true, client_id: ctx.clientId, display_name: t.name };
+  });
   app.post(`${C}/users/:id/password-reset`, command((tx, ctx, req) => admin.resetPassword(tx, ctx, param(req, 'id'))));
   app.put(`${C}/users/:id/manager`, command((tx, ctx, req) => admin.setManager(tx, ctx, param(req, 'id'), body(req))));
   app.post(`${C}/users/:id/assignments`, command((tx, ctx, req) => admin.addAssignment(tx, ctx, param(req, 'id'), body(req))));

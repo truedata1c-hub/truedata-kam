@@ -20,6 +20,8 @@ export interface Principal {
   via: 'PASSWORD' | 'SSO';
   /** Администратор TrueData (роль уровня стенда, §13.2): раздел «Компании», без доступа к данным компаний. */
   platformAdmin: boolean;
+  /** Сессия «от имени»: администратор демо-компании работает как этот сотрудник (§13.5.1). */
+  impersonator: { userId: string; displayName: string } | null;
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -93,6 +95,27 @@ export function temporaryPassword(): string {
   return Array.from(randomBytes(16), (b) => alphabet[b % alphabet.length]).join('');
 }
 
+/**
+ * Сессия «от имени» сотрудника (§13.5.1): живёт не дольше сессии администратора и с тем же способом входа,
+ * действует только в одной демо-компании. Права проверяет вызывающий код.
+ */
+export async function createImpersonationSession(db: Db, adminToken: string, impersonatorId: string, userId: string, clientId: string): Promise<Session> {
+  const { rows: [admin] } = await db.query<{ expires_at: Date; via: 'PASSWORD' | 'SSO' }>(
+    'select expires_at, via from kam.session where token_hash=$1 and user_id=$2 and impersonator_id is null and expires_at > now()', [tokenHash(adminToken), impersonatorId]);
+  if (!admin) throw new ApiError(401, 'UNAUTHENTICATED', 'Сессия администратора истекла. Войдите заново.');
+  const token = randomBytes(32).toString('base64url');
+  await db.query('insert into kam.session(token_hash, user_id, expires_at, via, impersonator_id, client_id) values ($1,$2,$3,$4,$5,$6)',
+    [tokenHash(token), userId, admin.expires_at, admin.via, impersonatorId, clientId]);
+  return { token, expiresAt: admin.expires_at, mustChangePassword: false };
+}
+
+/** Действующая собственная сессия администратора, к которой возвращаемся из режима «от имени». */
+export async function adminSessionValid(db: Db, token: string, userId: string): Promise<Date | null> {
+  const { rows } = await db.query<{ expires_at: Date }>(
+    'select expires_at from kam.session where token_hash=$1 and user_id=$2 and impersonator_id is null and expires_at > now()', [tokenHash(token), userId]);
+  return rows[0]?.expires_at ?? null;
+}
+
 export async function logout(db: Db, token: string): Promise<void> {
   await db.query('delete from kam.session where token_hash = $1', [tokenHash(token)]);
 }
@@ -104,21 +127,31 @@ export async function logout(db: Db, token: string): Promise<void> {
  */
 export async function principalFromToken(db: Db, token: string | undefined, clientId?: string, brand?: string): Promise<Principal | null> {
   if (!token) return null;
-  const { rows } = await db.query<{ id: string; email: string; display_name: string; member_name: string | null; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; client_id: string | null; platform_admin: boolean }>(
-    `select u.id, u.email, u.display_name, m.display_name member_name, u.must_change_password, s.via, c.id client_id, u.platform_admin
+  const { rows } = await db.query<{ id: string; email: string; display_name: string; member_name: string | null; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; client_id: string | null; platform_admin: boolean; impersonator_id: string | null; impersonator_name: string | null }>(
+    `select u.id, u.email, u.display_name, m.display_name member_name, u.must_change_password, s.via, c.id client_id, u.platform_admin,
+            s.impersonator_id, coalesce(im.display_name, iu.display_name) impersonator_name
        from kam.session s join kam.app_user u on u.id = s.user_id
+       left join kam.app_user iu on iu.id = s.impersonator_id
+       left join kam.membership im on im.user_id = s.impersonator_id and im.client_id = s.client_id
        left join kam.membership m on m.user_id = u.id and m.active
        left join kam.client c on c.id = m.client_id and not c.disabled
              and (c.login_mode = 'PLATFORM_AND_PASSWORD' or s.via = 'SSO') and ($2::text is null or c.brand = $2)
-      where s.token_hash = $1 and s.expires_at > now() and not u.disabled`, [tokenHash(token), brand ?? null]);
+             -- Сессия «от имени» открывает только свою демо-компанию; если компанию перестали считать демо — ни одной.
+             and (s.client_id is null or (c.id = s.client_id and c.demo))
+      where s.token_hash = $1 and s.expires_at > now() and not u.disabled
+        and (s.impersonator_id is null or not iu.disabled)`, [tokenHash(token), brand ?? null]);
   const first = rows[0];
   if (!first) return null;
   const usable = rows.filter((r) => r.client_id);
   const member = usable.length === 1 ? usable[0] : usable.find((r) => r.client_id === clientId);
+  const impersonator = first.impersonator_id ? { userId: first.impersonator_id, displayName: first.impersonator_name ?? '' } : null;
   return {
     userId: first.id, email: first.email, displayName: member?.member_name ?? first.display_name, via: first.via,
-    mustChangePassword: first.via === 'PASSWORD' && first.must_change_password, platformAdmin: first.platform_admin,
+    // Под чужой учётной записью её временный пароль не мешает: менять его администратор всё равно не может.
+    mustChangePassword: !impersonator && first.via === 'PASSWORD' && first.must_change_password,
+    platformAdmin: !impersonator && first.platform_admin,
     clientIds: new Set(usable.map((r) => r.client_id!)),
+    impersonator,
   };
 }
 

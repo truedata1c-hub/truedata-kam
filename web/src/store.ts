@@ -8,7 +8,9 @@ export interface Company {
   country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 }
 export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string; embed_origins?: string[] }
-export interface Me { user_id: string; email: string; display_name: string; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; platform_admin: boolean; brand: Brand['code']; companies: Company[] }
+export interface Me { user_id: string; email: string; display_name: string; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; platform_admin: boolean; brand: Brand['code']; companies: Company[];
+  /** Администратор, работающий «от имени» этого сотрудника в демо-компании; null — своя учётная запись. */
+  impersonator: { user_id: string; display_name: string } | null }
 export interface RefNetwork { id: string; name: string; regions: string[]; group_id: string | null; legal_entities: number }
 export interface Reference {
   /** Регионы страны компании — справочник для аптечных сетей (названия как в MDM). */
@@ -48,6 +50,13 @@ export const cur = computed(() => ({
   tax: company.value?.tax_id_label ?? 'ИНН',
   product: state.brand.product,
 }));
+
+/** Полная перезагрузка по адресу: смена учётной записи не должна оставить в памяти данные прежней. */
+export function reloadTo(url: string) {
+  const u = new URL(url, location.href);
+  if (u.pathname + u.search === location.pathname + location.search) { location.hash = u.hash; location.reload(); }
+  else location.href = u.href;
+}
 
 export async function loadBrand() {
   try { state.brand = await api.get<Brand>('/brand'); } catch { /* бренд по умолчанию */ }

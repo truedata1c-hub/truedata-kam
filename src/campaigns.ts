@@ -170,8 +170,10 @@ export async function getCampaign(ctx: Ctx, id: string) {
       where le.client_id = $1 and le.network_id = $2 and (le.active or ce.legal_entity_id is not null)
       order by le.name`, [ctx.clientId, c.network_id, c.id]);
   const { rows: events } = await ctx.db.query(
-    `select e.id, e.kind, e.from_stage, e.to_stage, e.comment, e.payload, e.at, u.display_name actor_name
+    `select e.id, e.kind, e.from_stage, e.to_stage, e.comment, e.payload, e.at,
+            u.display_name || coalesce(' (вошёл ' || i.display_name || ')', '') actor_name
        from kam.campaign_event e left join kam.employee_profile u on u.client_id = e.client_id and u.id = e.actor
+       left join kam.employee_profile i on i.client_id = e.client_id and i.id = e.impersonator
       where e.client_id = $1 and e.campaign_id = $2 order by e.at desc, e.id`, [ctx.clientId, c.id]);
   const overdue = Boolean(c.is_overdue);
   return {

@@ -5,6 +5,12 @@
 
   <!-- Встроенный режим: модуль внутри страницы платформы, меню и профиль — платформенные. -->
   <div v-else-if="embedded" class="embedShell">
+    <div v-if="state.me.impersonator" class="impBar" role="status">
+      <Icon id="user-01" :size="15" />
+      <span>Вы работаете как <b>{{ state.me.display_name }}</b>. Действия записываются на сотрудника с пометкой «вошёл {{ state.me.impersonator.display_name }}».</span>
+      <div class="spacer" />
+      <button class="tdBtn compact" :disabled="stopping" @click="stopImpersonation">Вернуться к своей учётной записи</button>
+    </div>
     <div class="embedNav">
       <div class="tdTabs" role="tablist" aria-label="Разделы переговоров">
         <button v-for="t in embedTabs" :key="t.page" role="tab" :class="{ active: t.active }" :aria-selected="t.active" :disabled="t.disabled" @click="go(t.page)">
@@ -77,6 +83,12 @@
     </aside>
 
     <main class="content">
+      <div v-if="state.me.impersonator" class="impBar" role="status">
+        <Icon id="user-01" :size="15" />
+        <span>Вы работаете как <b>{{ state.me.display_name }}</b>. Действия записываются на сотрудника с пометкой «вошёл {{ state.me.impersonator.display_name }}».</span>
+        <div class="spacer" />
+        <button class="tdBtn compact" :disabled="stopping" @click="stopImpersonation">Вернуться к своей учётной записи</button>
+      </div>
       <header class="topbar">
         <div class="crumb">
           <button aria-label="К портфелю" @click="go('portfolio')"><Icon id="home-02" :size="15" /></button>
@@ -102,7 +114,7 @@
                 <div class="muted">{{ company?.roles.join(', ') || 'роли не назначены' }}</div>
               </div>
               <q-separator />
-              <q-item v-if="state.me.via === 'PASSWORD'" v-close-popup clickable @click="pwdDlg = true">
+              <q-item v-if="state.me.via === 'PASSWORD' && !state.me.impersonator" v-close-popup clickable @click="pwdDlg = true">
                 <q-item-section avatar style="min-width: 28px"><Icon id="lock-01" :size="16" /></q-item-section>
                 <q-item-section>Сменить пароль</q-item-section>
               </q-item>
@@ -124,7 +136,7 @@
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, provide } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, setUnauthorizedHandler } from './api';
-import { state, company, embedded, isAdmin, can, loadBrand, loadMe, loadRef, selectCompany, go, readRoute, refreshPending, type Page } from './store';
+import { state, company, embedded, isAdmin, can, loadBrand, reloadTo, loadMe, loadRef, selectCompany, go, readRoute, refreshPending, type Page } from './store';
 import { initials } from './format';
 import LoginPage from './pages/LoginPage.vue';
 import PortfolioPage from './pages/PortfolioPage.vue';
@@ -231,6 +243,16 @@ const pwdDlg = ref(false);
 async function onPasswordChanged() {
   pwdDlg.value = false;
   await loadMe();
+}
+
+// Возврат из режима «от имени»: полная перезагрузка, чтобы не осталось данных сотрудника; если своя сессия истекла — вход заново.
+const stopping = ref(false);
+async function stopImpersonation() {
+  stopping.value = true;
+  try {
+    const r = await api.post<{ relogin: boolean; client_id: string | null }>('/auth/impersonation/stop', {});
+    reloadTo(r.data.relogin ? '/' : `/?client=${r.data.client_id ?? ''}#/admin/users`);
+  } catch { stopping.value = false; }
 }
 
 async function logout() {

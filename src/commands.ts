@@ -144,19 +144,19 @@ export interface AuditInput {
 
 export async function audit(tx: Tx, ctx: Ctx, e: AuditInput): Promise<void> {
   await tx.query(
-    `insert into kam.audit_event(client_id, id, entity_type, entity_id, action, before, after, reason, actor, request_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    `insert into kam.audit_event(client_id, id, entity_type, entity_id, action, before, after, reason, actor, request_id, impersonator)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [ctx.clientId, randomUUID(), e.entityType, e.entityId ?? null, e.action,
       e.before === undefined ? null : JSON.stringify(e.before), e.after === undefined ? null : JSON.stringify(e.after),
-      e.reason ?? null, ctx.principal.userId, ctx.requestId]);
+      e.reason ?? null, ctx.principal.userId, ctx.requestId, ctx.principal.impersonator?.userId ?? null]);
 }
 
 export async function campaignEvent(tx: Tx, ctx: Ctx, campaignId: string, kind: string,
   o: { from?: string | null; to?: string | null; comment?: string | null; payload?: unknown } = {}): Promise<void> {
   await tx.query(
     // clock_timestamp, а не now(): события одной транзакции (например, два перехода этапа подряд) упорядочены по времени.
-    `insert into kam.campaign_event(client_id, id, campaign_id, kind, from_stage, to_stage, comment, payload, actor, at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9, clock_timestamp())`,
+    `insert into kam.campaign_event(client_id, id, campaign_id, kind, from_stage, to_stage, comment, payload, actor, at, impersonator)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9, clock_timestamp(), $10)`,
     [ctx.clientId, randomUUID(), campaignId, kind, o.from ?? null, o.to ?? null, o.comment ?? null,
-      o.payload === undefined ? null : JSON.stringify(o.payload), ctx.principal.userId]);
+      o.payload === undefined ? null : JSON.stringify(o.payload), ctx.principal.userId, ctx.principal.impersonator?.userId ?? null]);
 }

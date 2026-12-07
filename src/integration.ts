@@ -109,7 +109,7 @@ export async function integrationCtx(db: Db, sso: SsoConfig | null, req: Fastify
   const member = (await db.query('select 1 from kam.membership where client_id=$1 and user_id=$2 and active', [client.id, user.id])).rowCount;
   if (!member) throw notFound();
   if (!isUuid(campaignId)) throw notFound();
-  const principal = { userId: user.id, email: user.email, displayName: user.display_name, clientIds: new Set([client.id]), mustChangePassword: false, via: 'SSO' as const, platformAdmin: false };
+  const principal = { userId: user.id, email: user.email, displayName: user.display_name, clientIds: new Set([client.id]), mustChangePassword: false, via: 'SSO' as const, platformAdmin: false, impersonator: null };
   const ctx: Ctx = { db, principal, clientId: client.id, requestId: req.id, access: await loadAccess(db, principal, client.id) };
   await assertHandoff(db, ctx, campaignId, o.stage ?? true);
   return ctx;
