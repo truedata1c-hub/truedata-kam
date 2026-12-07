@@ -54,7 +54,7 @@
 
       <!-- Прошлые раунды -->
       <div v-if="pastRounds.length" class="pastRounds">
-        <button class="linkBtn" @click="showPast = !showPast"><Icon :id="showPast ? 'chevron-up' : 'chevron-down'" :size="13" /> Предыдущие раунды · {{ pastRounds.length }}</button>
+        <button class="tdBtn compact" @click="showPast = !showPast"><Icon :id="showPast ? 'chevron-up' : 'chevron-down'" :size="13" /> Предыдущие раунды · {{ pastRounds.length }}</button>
         <div v-if="showPast">
           <div v-for="r in pastRounds" :key="r.id" class="pastRound">
             <div class="pastHead"><b>Раунд {{ r.round }}</b> · v{{ r.version }} · {{ fmtDate(r.submitted_at) }}<span class="pill" :class="ROUND[r.status].tone">{{ ROUND[r.status].label }}</span></div>
@@ -212,7 +212,6 @@ async function doWithdraw() {
 .sectionLabel { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-weight: 600; color: var(--ink); }
 .comment { padding: 6px 8px; border-radius: 6px; background: #f9fafb; color: var(--text); white-space: pre-wrap; }
 .pastRounds { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
-.pastRounds .linkBtn { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-2); }
 .pastRound { margin-top: 10px; }
 .pastHead { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
 </style>

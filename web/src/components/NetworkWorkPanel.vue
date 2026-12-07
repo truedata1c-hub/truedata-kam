@@ -23,7 +23,7 @@
                 <td>{{ a.contact_name ?? '—' }}<div v-if="a.contact_position" class="cellSub">{{ a.contact_position }}</div></td>
                 <td><div v-if="a.purpose">{{ a.purpose }}</div><div v-if="a.outcome" class="cellSub outcome">Итог: {{ a.outcome }}</div></td>
                 <td><span class="pill" :class="STATUS[a.status].tone">{{ STATUS[a.status].label }}</span></td>
-                <td class="actionCell"><button v-if="canEditActivities" class="linkBtn" @click="openActivity(a)">{{ a.status === 'PLANNED' ? 'Итог' : 'Изменить' }}</button></td>
+                <td class="actionCell"><button v-if="canEditActivities" class="tdBtn compact" @click="openActivity(a)">{{ a.status === 'PLANNED' ? 'Итог' : 'Изменить' }}</button></td>
               </tr>
             </tbody>
           </table>
@@ -41,7 +41,7 @@
                 <td>{{ c.position || '—' }}</td>
                 <td class="mono">{{ c.phone || '—' }}</td>
                 <td>{{ c.email || '—' }}</td>
-                <td class="actionCell"><template v-if="canEditContacts && !c.archived_at"><button class="linkBtn" @click="openContact(c)">Изменить</button><button class="linkBtn" @click="archiveContact(c)">В архив</button></template></td>
+                <td class="actionCell"><template v-if="canEditContacts && !c.archived_at"><button class="tdBtn compact" @click="openContact(c)">Изменить</button><button class="tdBtn compact" @click="archiveContact(c)">В архив</button></template></td>
               </tr>
             </tbody>
           </table>

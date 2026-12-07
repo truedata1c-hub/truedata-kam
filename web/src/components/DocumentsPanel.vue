@@ -4,8 +4,8 @@
       <div class="panelTitle">Документы</div>
       <span class="note">{{ active.length }} · любые форматы до 50 МБ</span>
       <div class="spacer" />
-      <button v-if="archived.length" class="linkBtn" style="font-size: 12px" @click="showArchived = !showArchived">{{ showArchived ? 'Скрыть архив' : `Архив (${archived.length})` }}</button>
-      <button v-if="canUpload" class="tdBtn accent" @click="openUpload"><Icon id="upload-01" :size="15" /><span>Загрузить</span></button>
+      <button v-if="archived.length" class="tdBtn compact" @click="showArchived = !showArchived">{{ showArchived ? 'Скрыть архив' : `Архив (${archived.length})` }}</button>
+      <button v-if="canUpload" class="tdBtn" @click="openUpload"><Icon id="upload-01" :size="15" /><span>Загрузить</span></button>
     </div>
     <div class="panelBody">
       <div v-if="!shown.length" class="muted">Документов пока нет. Загрузите предложение, ответ сети или протокол встречи — файлы хранятся как есть.</div>
@@ -22,9 +22,9 @@
               <td>{{ DOC_KIND[d.kind] }}</td>
               <td>{{ d.uploaded_by_name }}<div class="cellSub">{{ fmtTime(d.uploaded_at) }}</div></td>
               <td class="actionCell">
-                <button v-if="d.previewable" class="linkBtn" @click="preview = d">Открыть</button>
-                <a class="linkBtn" :href="fileUrl(d, false)" download>Скачать</a>
-                <button v-if="canUpload && !d.archived_at" class="linkBtn" @click="archiveOf = d; reason = ''">В архив</button>
+                <button v-if="d.previewable" class="tdBtn compact" @click="preview = d">Открыть</button>
+                <a class="tdBtn compact" :href="fileUrl(d, false)" download>Скачать</a>
+                <button v-if="canUpload && !d.archived_at" class="tdBtn compact" @click="archiveOf = d; reason = ''">В архив</button>
               </td>
             </tr>
           </tbody>
@@ -159,6 +159,4 @@ async function doArchive() {
 .dropZone { display: flex; align-items: center; gap: 10px; padding: 14px; border: 1px dashed var(--control); border-radius: 8px; cursor: pointer; color: var(--muted); }
 .dropZone:hover { background: var(--hover); }
 .dropZone.has { border-style: solid; color: var(--text); }
-a.linkBtn { text-decoration: none; }
-.actionCell .linkBtn + .linkBtn, .actionCell a + .linkBtn, .actionCell .linkBtn + a { margin-left: 14px; }
 </style>

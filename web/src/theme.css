@@ -129,8 +129,12 @@ body .q-body--prevent-scroll { overflow: hidden; }
 .tdBtn.accent:hover { background: var(--purple-soft); }
 .tdBtn.ghost { border-color: transparent; box-shadow: none; background: transparent; color: var(--muted); }
 .tdBtn.ghost:hover { background: var(--hover); color: var(--text); }
-.tdBtn.danger { border-color: transparent; box-shadow: none; background: transparent; color: var(--red); }
-.tdBtn.danger:hover { background: var(--red-soft); }
+.tdBtn.danger { border-color: #fecdca; background: #fff; color: var(--red); }
+.tdBtn.danger:hover { background: var(--red-soft); border-color: #fda29b; }
+/* Компактная кнопка — действие в строке таблицы, в шапке карточки. Как в портале: действия — кнопки, не подчёркнутые ссылки. */
+.tdBtn.compact { height: 26px; padding: 0 10px; border-radius: 7px; font-size: 12px; }
+.tdBtn.compact + .tdBtn.compact, .tdBtn.compact + a.tdBtn.compact, a.tdBtn.compact + .tdBtn.compact { margin-left: 6px; }
+a.tdBtn { text-decoration: none; }
 .tdBtn.block { width: 100%; height: 36px; font-size: 13px; }
 
 /* Статусы — как дельты в KPI-карточках портала */
@@ -290,5 +294,5 @@ html { scrollbar-gutter: stable; }
    Видимый фокус с клавиатуры — только мягкий фон, как при наведении. Поля ввода показывают фокус своей рамкой поля. */
 button:focus, a:focus, [role="tab"]:focus, [tabindex]:focus, label:focus, summary:focus { outline: none; }
 button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, [tabindex]:not(input):not(textarea):focus-visible { outline: none; box-shadow: none; }
-.tdBtn:focus-visible, .linkBtn:focus-visible, .tdTabs button:focus-visible, .subTabs button:focus-visible, .navItem:focus-visible, .avatar:focus-visible, .iconBtn:focus-visible { background: var(--hover); }
+.tdBtn:focus-visible, .tdTabs button:focus-visible, .subTabs button:focus-visible, .navItem:focus-visible, .avatar:focus-visible, .iconBtn:focus-visible { background: var(--hover); }
 input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--hover); }

@@ -34,7 +34,7 @@
             <td><span class="cellSub" style="max-width: 380px">{{ m.subject }}</span></td>
             <td><span class="pill" :class="STATUS[m.status]?.tone">{{ STATUS[m.status]?.label }}</span>
               <div v-if="m.attempts" class="cellSub">попыток: {{ m.attempts }}</div><div v-if="m.last_error" class="cellSub" :title="m.last_error">{{ m.last_error }}</div></td>
-            <td class="actionCell"><button v-if="['FAILED', 'RETRY', 'EXPIRED'].includes(m.status)" class="linkBtn" @click="retry(m.id)">Повторить</button></td>
+            <td class="actionCell"><button v-if="['FAILED', 'RETRY', 'EXPIRED'].includes(m.status)" class="tdBtn compact" @click="retry(m.id)">Повторить</button></td>
           </tr>
           <tr v-if="!(data?.recent ?? []).length"><td colspan="5" class="muted">Писем пока нет.</td></tr>
         </tbody>

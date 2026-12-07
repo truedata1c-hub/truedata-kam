@@ -16,7 +16,7 @@
               <td>{{ s.deputy_name }}</td>
               <td>{{ fmtDate(s.from) }} – {{ fmtDate(s.to) }} <span v-if="s.active" class="pill green">сейчас</span></td>
               <td><span class="cellSub">{{ s.comment || '—' }}</span></td>
-              <td class="actionCell"><button v-if="!s.past && (admin || s.user_id === myId)" class="linkBtn" @click="end(s.id)">{{ s.active ? 'Завершить' : 'Удалить' }}</button></td>
+              <td class="actionCell"><button v-if="!s.past && (admin || s.user_id === myId)" class="tdBtn compact" @click="end(s.id)">{{ s.active ? 'Завершить' : 'Удалить' }}</button></td>
             </tr>
             <tr v-if="!items.length"><td colspan="5" class="muted">Замещений нет.</td></tr>
           </tbody>

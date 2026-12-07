@@ -21,8 +21,8 @@
               <template v-else>{{ b.name }}<span v-if="b.archived" class="pill red" style="margin-left: 6px">в архиве</span></template>
             </td>
             <td class="actionCell">
-              <template v-if="edit?.id === b.id"><button class="linkBtn accent" @click="rename(b)">Сохранить</button><button class="linkBtn" @click="edit = null">Отмена</button></template>
-              <template v-else><button class="linkBtn" @click="edit = { id: b.id, name: b.name }">Переименовать</button><button class="linkBtn" @click="archive(b)">{{ b.archived ? 'Вернуть' : 'В архив' }}</button></template>
+              <template v-if="edit?.id === b.id"><button class="tdBtn compact" @click="rename(b)">Сохранить</button><button class="tdBtn compact" @click="edit = null">Отмена</button></template>
+              <template v-else><button class="tdBtn compact" @click="edit = { id: b.id, name: b.name }">Переименовать</button><button class="tdBtn compact" @click="archive(b)">{{ b.archived ? 'Вернуть' : 'В архив' }}</button></template>
             </td>
           </tr>
         </tbody>

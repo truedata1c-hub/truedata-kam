@@ -6,7 +6,7 @@
       <div class="bellMenu">
         <div class="bellHead">
           <b>Уведомления</b><div class="spacer" />
-          <button v-if="unread" class="linkBtn accent" @click="readAll">Прочитать все</button>
+          <button v-if="unread" class="tdBtn compact" @click="readAll">Прочитать все</button>
         </div>
         <div class="bellList">
           <button v-for="n in items" :key="n.id" v-close-popup class="bellItem" :class="{ unread: !n.read_at }" @click="open(n)">
@@ -15,7 +15,7 @@
           </button>
           <div v-if="!items.length" class="muted" style="padding: 16px">Уведомлений нет.</div>
         </div>
-        <div class="bellFoot"><button v-close-popup class="linkBtn" @click="prefsOpen = true">Настроить письма</button></div>
+        <div class="bellFoot"><button v-close-popup class="tdBtn compact" @click="prefsOpen = true">Настроить письма</button></div>
       </div>
     </q-menu>
   </button>

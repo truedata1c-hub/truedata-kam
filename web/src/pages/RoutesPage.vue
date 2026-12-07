@@ -12,8 +12,8 @@
       <div v-for="t in templates" :key="t.id" class="panel tplCard">
         <div class="panelHead">
           <div class="panelTitle" style="flex: 1; min-width: 0">{{ t.name }}</div>
-          <button class="linkBtn" @click="edit(t)">Изменить</button>
-          <button v-if="!t.is_default" class="linkBtn" style="margin-left: 12px" @click="archive(t)">Удалить</button>
+          <button class="tdBtn compact" @click="edit(t)">Изменить</button>
+          <button v-if="!t.is_default" class="tdBtn compact danger" @click="archive(t)">Удалить</button>
         </div>
         <div class="panelBody">
           <div class="tplApplies">{{ appliesText(t) }}</div>

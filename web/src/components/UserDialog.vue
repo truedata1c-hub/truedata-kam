@@ -63,7 +63,7 @@
                 <tr v-for="a in user.assignments" :key="a.id">
                   <td>{{ a.network_name }}</td>
                   <td>с {{ fmtDate(a.from) }}{{ a.to ? ` по ${fmtDate(a.to)}` : '' }}</td>
-                  <td class="actionCell"><button class="linkBtn" :disabled="busy" @click="chooseEnd(a)">Открепить</button></td>
+                  <td class="actionCell"><button class="tdBtn compact" :disabled="busy" @click="chooseEnd(a)">Открепить</button></td>
                 </tr>
                 <tr v-if="!user.assignments.length"><td colspan="3" class="muted">Сотрудник не закреплён ни за одной сетью.</td></tr>
               </tbody>
@@ -81,7 +81,7 @@
           <div class="toolbar" style="margin-top: 12px">
             <TdSelect v-model="newNetwork" :disable="busy" :options="networkOptions" placeholder="Сеть" aria-label="Сеть" style="width: 260px" />
             <q-input v-model="newFrom" :disable="busy" type="date" outlined dense hide-bottom-space class="dateIn" aria-label="С даты" />
-            <button class="tdBtn accent" :disabled="busy || !newNetwork" @click="addAssignment"><Icon id="plus" :size="15" /><span>Закрепить</span></button>
+            <button class="tdBtn" :disabled="busy || !newNetwork" @click="addAssignment"><Icon id="plus" :size="15" /><span>Закрепить</span></button>
           </div>
         </template>
 

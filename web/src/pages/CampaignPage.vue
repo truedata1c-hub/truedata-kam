@@ -105,7 +105,7 @@
                     <td class="num">{{ fmtShort(v.turnover) }}</td>
                     <td class="num">{{ fmtRoi(v.roi) }}</td>
                     <td><span class="cellSub">{{ v.comment || '—' }}</span></td>
-                    <td class="actionCell"><button v-if="version?.number !== v.number" class="linkBtn" @click="openVersion(v.number)">Показать</button></td>
+                    <td class="actionCell"><button v-if="version?.number !== v.number" class="tdBtn compact" @click="openVersion(v.number)">Показать</button></td>
                   </tr>
                 </tbody>
               </table>

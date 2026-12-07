@@ -59,7 +59,7 @@
                 <tbody>
                   <tr v-for="e in current?.legal_entities ?? []" :key="e.id" :class="{ inactive: !e.active }">
                     <td class="mono">{{ e.inn }}</td><td>{{ e.name }}</td>
-                    <td class="actionCell"><button class="linkBtn" :disabled="busy" @click="toggleEntity(e)">{{ e.active ? 'Сделать неактивным' : 'Вернуть' }}</button></td>
+                    <td class="actionCell"><button class="tdBtn compact" :disabled="busy" @click="toggleEntity(e)">{{ e.active ? 'Сделать неактивным' : 'Вернуть' }}</button></td>
                   </tr>
                   <tr v-if="!current?.legal_entities.length"><td colspan="3" class="muted">Юрлиц нет. Добавьте {{ cur.tax }} — без них кампанию по сети создать нельзя.</td></tr>
                 </tbody>
@@ -68,7 +68,7 @@
             <div class="toolbar" style="margin-top: 10px">
               <q-input v-model="entity.inn" outlined dense maxlength="12" style="width: 140px" :placeholder="cur.tax" :aria-label="cur.tax" hide-bottom-space :error="err.field === 'inn'" />
               <q-input v-model="entity.name" outlined dense maxlength="250" style="flex: 1; min-width: 220px" placeholder="ООО «…»" aria-label="Наименование" hide-bottom-space />
-              <button class="tdBtn accent" :disabled="busy || !entity.inn || !entity.name" @click="addEntity"><Icon id="plus" :size="15" /><span>Добавить</span></button>
+              <button class="tdBtn" :disabled="busy || !entity.inn || !entity.name" @click="addEntity"><Icon id="plus" :size="15" /><span>Добавить</span></button>
             </div>
           </template>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
