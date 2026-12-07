@@ -35,7 +35,7 @@
           <li v-for="s in view.preview.steps" :key="s.position" :class="{ skipped: !s.included, broken: s.error }">
             <span class="dot">{{ s.position }}</span>
             <div>
-              <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">пропуск</span></div>
+              <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">не требуется</span></div>
               <div class="cellSub">{{ s.assignee_rule }}<template v-if="s.condition_text"> · если {{ s.condition_text }}</template></div>
               <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }} · {{ s.deadline_days }} {{ plural(s.deadline_days, 'раб. день', 'раб. дня', 'раб. дней') }}</div>
               <div v-if="s.assign_note" class="cellSub warnText">{{ s.assign_note }}</div>

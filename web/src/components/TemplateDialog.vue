@@ -3,7 +3,7 @@
     <div class="q-card tdDialog xwide">
       <div class="dlgHead">
         <div><div class="dlgTitle">{{ template ? `Шаблон «${template.name}»` : 'Новый шаблон маршрута' }}</div>
-          <div class="dlgSub">Шаги идут по порядку. Шаг с условием пропускается, если условие не выполнено. Правка шаблона не меняет уже отправленные кампании.</div></div>
+          <div class="dlgSub">Шаги идут по порядку. Шаг с условием не требуется, если условие не выполнено. Правка шаблона не меняет уже отправленные кампании.</div></div>
         <div class="spacer" /><button class="iconBtn" aria-label="Закрыть" @click="emit('close')"><Icon id="x-close" :size="18" /></button>
       </div>
       <div class="dlgBody">
@@ -32,23 +32,11 @@
               <div class="stepRow">
                 <div>
                   <label class="fieldLabel">Исполнитель</label>
-                  <TdSelect v-model="s.kind" :options="KIND_OPTIONS" :aria-label="`Исполнитель шага ${i + 1}`" />
-                </div>
-                <div v-if="s.kind === 'MANAGER'">
-                  <label class="fieldLabel">Уровень</label>
-                  <TdSelect v-model="s.level" :options="LEVELS" :aria-label="`Уровень руководителя шага ${i + 1}`" />
-                </div>
-                <div v-else-if="s.kind === 'ROLE'">
-                  <label class="fieldLabel">Роль</label>
-                  <TdSelect v-model="s.role_id" :options="roleOptions" placeholder="Выберите роль" :aria-label="`Роль шага ${i + 1}`" />
-                </div>
-                <div v-else>
-                  <label class="fieldLabel">Пользователь</label>
-                  <TdSelect v-model="s.user_id" :options="userOptions" placeholder="Выберите пользователя" :aria-label="`Пользователь шага ${i + 1}`" />
+                  <TdSelect :model-value="assigneeOf(s)" :options="assigneeOptions" placeholder="Выберите исполнителя" :aria-label="`Исполнитель шага ${i + 1}`" @update:model-value="setAssignee(s, $event)" />
                 </div>
                 <div>
-                  <label class="fieldLabel">Срок, раб. дней</label>
-                  <NumInput v-model="s.deadline_days" :decimals="0" :aria-label="`Срок шага ${i + 1}`" />
+                  <label class="fieldLabel">Срок, раб. дн.</label>
+                  <NumInput v-model="s.deadline_days" :decimals="0" :aria-label="`Срок шага ${i + 1}, рабочих дней`" />
                 </div>
               </div>
               <label v-if="s.kind === 'ROLE'" class="inlineCheck"><input v-model="s.scoped" type="checkbox" /> Только сотрудники роли, которые видят сеть кампании</label>
@@ -95,7 +83,7 @@
               <li v-for="s in preview.steps" :key="s.position" :class="{ skipped: !s.included }">
                 <span class="dot">{{ s.position }}</span>
                 <div>
-                  <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">пропуск</span></div>
+                  <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">не требуется</span></div>
                   <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }}</div>
                   <div v-if="s.assign_note" class="cellSub warnText">{{ s.assign_note }}</div>
                   <div v-if="s.skip_reason" class="cellSub">{{ s.skip_reason }}</div>
@@ -136,10 +124,27 @@ const COND_LABEL: Record<CondKind, string> = {
   INVESTMENT_GTE: 'Инвестиции не меньше', GROWTH_GTE: 'Рост инвестиций к факту прошлого периода не меньше', ROI_BELOW_PRIOR: 'ROI ниже факта прошлого периода',
   TYPE_IN: 'Тип кампании', NETWORK_IN: 'Сеть', GROUP_IN: 'Группа сетей', BRAND_IN: 'Бренд в разбивке',
 };
-const KIND_OPTIONS = [{ label: 'Руководитель ответственного', value: 'MANAGER' }, { label: 'Бизнес-роль', value: 'ROLE' }, { label: 'Конкретный пользователь', value: 'USER' }];
-const LEVELS = [1, 2, 3, 4, 5].map((n) => ({ label: n === 1 ? 'непосредственный' : `${n}-й уровень`, value: n }));
+// Исполнитель шага — одно поле: руководитель ответственного нужного уровня, роль или конкретный сотрудник.
+// Раньше было два поля, и второе меняло подпись («Уровень» / «Роль» / «Пользователь») — это путало.
+const LEVEL_TEXT = (n: number) => (n === 1 ? 'Руководитель ответственного' : `Руководитель ответственного, ${n}-й уровень`);
 const roleOptions = computed(() => props.roles.filter((r) => !r.archived && r.permissions.includes('APPROVE')).map((r) => ({ label: r.name, value: r.id })));
 const userOptions = computed(() => props.users.filter((u) => u.active && !u.disabled).map((u) => ({ label: u.display_name, value: u.id })));
+const assigneeOptions = computed(() => [
+  ...[1, 2, 3, 4, 5].map((n) => ({ label: LEVEL_TEXT(n), value: `M:${n}` })),
+  ...roleOptions.value.map((r) => ({ label: `Роль «${r.label}»`, value: `R:${r.value}` })),
+  ...userOptions.value.map((u) => ({ label: `Сотрудник: ${u.label}`, value: `U:${u.value}` })),
+]);
+function assigneeOf(s: EditStep): string | null {
+  if (s.kind === 'MANAGER') return `M:${s.level}`;
+  if (s.kind === 'ROLE') return s.role_id ? `R:${s.role_id}` : null;
+  return s.user_id ? `U:${s.user_id}` : null;
+}
+function setAssignee(s: EditStep, v: unknown) {
+  const [k, id] = String(v ?? '').split(/:(.*)/s);
+  if (k === 'M') { s.kind = 'MANAGER'; s.level = Number(id) || 1; }
+  else if (k === 'R') { s.kind = 'ROLE'; s.role_id = id || null; }
+  else if (k === 'U') { s.kind = 'USER'; s.user_id = id || null; }
+}
 function idOptions(kind: CondKind) {
   const ref = state.ref;
   const list = kind === 'TYPE_IN' ? ref?.types : kind === 'NETWORK_IN' ? ref?.networks : kind === 'GROUP_IN' ? ref?.groups : ref?.brands;
@@ -225,7 +230,7 @@ onMounted(async () => {
 .stepCard { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
 .stepTop { display: flex; gap: 6px; align-items: center; }
 .stepNo { width: 22px; height: 22px; border-radius: 50%; background: var(--purple-soft); color: var(--purple); display: grid; place-items: center; font-weight: 600; font-size: 12px; flex: none; }
-.stepRow { display: grid; grid-template-columns: 1fr 1fr 130px; gap: 10px; margin-top: 8px; }
+.stepRow { display: grid; grid-template-columns: minmax(0, 1fr) 96px; gap: 10px; margin-top: 8px; }
 .stepRow :deep(.selectCtl) { width: 100%; }
 .inlineCheck { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--text-2); }
 .inlineCheck input { accent-color: var(--purple); }
@@ -247,5 +252,5 @@ onMounted(async () => {
 .who { font-size: 12px; color: var(--text); }
 .warnText { color: #b54708; }
 .badText { color: var(--red); }
-@media (max-width: 900px) { .tplGrid { grid-template-columns: 1fr; } .stepRow { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .tplGrid { grid-template-columns: 1fr; } .stepRow { grid-template-columns: minmax(0, 1fr) 96px; } }
 </style>
