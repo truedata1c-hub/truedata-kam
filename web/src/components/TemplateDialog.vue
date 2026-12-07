@@ -14,11 +14,14 @@
               <div class="defaultCell"><label class="checkLine"><input v-model="form.is_default" type="checkbox" :disabled="template?.is_default" />
                 <span class="clip">Шаблон по умолчанию <span class="muted">— если правила не подошли</span></span>
                 <q-tooltip :delay="300">Применяется к кампаниям, для которых не подошло ни одно правило выбора шаблона.</q-tooltip></label></div>
-              <div class="full"><label class="fieldLabel" for="tp-desc">Описание</label><q-input for="tp-desc" v-model="form.description" outlined dense maxlength="500" hide-bottom-space aria-label="Описание" /></div>
-              <div><label class="fieldLabel" for="tp-ti">Допуск роста инвестиций новой версии, %</label><NumInput for="tp-ti" v-model="form.tolerance_investment_pct" :decimals="1" aria-label="Допуск роста инвестиций" /></div>
-              <div><label class="fieldLabel" for="tp-tt">Допуск снижения оборота, %</label><NumInput for="tp-tt" v-model="form.tolerance_turnover_pct" :decimals="1" aria-label="Допуск снижения оборота" /></div>
+              <div class="full routeLine"><span class="muted">Маршрут:</span> {{ routeSummary || 'добавьте шаги' }}</div>
+              <div class="full">
+                <div class="tolHead">Согласование сохраняется при новой версии, если:</div>
+                <div class="tolRow"><span>инвестиции выросли не больше чем на</span><NumInput v-model="form.tolerance_investment_pct" :decimals="1" suffix="%" aria-label="Допуск роста инвестиций, %" style="width: 100px" /></div>
+                <div class="tolRow"><span>оборот снизился не больше чем на</span><NumInput v-model="form.tolerance_turnover_pct" :decimals="1" suffix="%" aria-label="Допуск снижения оборота, %" style="width: 100px" /></div>
+              </div>
             </div>
-            <div class="fieldHint" style="margin-top: 4px">Допуски: если после «Согласовано внутри» КАМ добавит версию в этих пределах, согласование сохраняется; иначе кампания возвращается в переговоры.</div>
+            <div class="fieldHint" style="margin-top: 4px">Это допуски для версии, добавленной после «Согласовано внутри». Если изменения больше — кампания возвращается в переговоры.</div>
 
             <div class="stepsHead"><b>Шаги маршрута</b><div class="spacer" /><button class="tdBtn" :disabled="form.steps.length >= 10" @click="addStep"><Icon id="plus" :size="15" /><span>Шаг</span></button></div>
             <div v-for="(s, i) in form.steps" :key="s.key" class="stepCard">
@@ -126,6 +129,18 @@ const COND_LABEL: Record<CondKind, string> = {
 };
 // Исполнитель шага — одно поле: руководитель ответственного нужного уровня, роль или конкретный сотрудник.
 // Раньше было два поля, и второе меняло подпись («Уровень» / «Роль» / «Пользователь») — это путало.
+/** Сводка маршрута для заголовка окна — собирается из шагов, поэтому всегда совпадает с ними (вместо свободного описания). */
+const routeSummary = computed(() => form.steps.map((st) => {
+  const conds = st.conditions.map(condShort).filter(Boolean);
+  return `${st.title.trim() || 'Шаг без названия'}${conds.length ? ` (если ${conds.join(', ')})` : ''}`;
+}).join(' → '));
+function condShort(c: Condition & Record<string, any>): string {
+  if (c.kind === 'INVESTMENT_GTE') return c.amount ? `инвестиции от ${fmtShort(Number(c.amount))}` : '';
+  if (c.kind === 'GROWTH_GTE') return c.pct ? `рост инвестиций от ${String(c.pct).replace('.', ',')} %` : '';
+  if (c.kind === 'ROI_BELOW_PRIOR') return 'ROI ниже прошлого года';
+  const n = Array.isArray(c.ids) ? c.ids.length : 0;
+  return n ? `${COND_LABEL[c.kind as CondKind].toLowerCase()}: выбрано ${n}` : '';
+}
 const LEVEL_TEXT = (n: number) => (n === 1 ? 'Руководитель ответственного' : `Руководитель ответственного, ${n}-й уровень`);
 const roleOptions = computed(() => props.roles.filter((r) => !r.archived && r.permissions.includes('APPROVE')).map((r) => ({ label: r.name, value: r.id })));
 const userOptions = computed(() => props.users.filter((u) => u.active && !u.disabled).map((u) => ({ label: u.display_name, value: u.id })));
@@ -238,6 +253,9 @@ onMounted(async () => {
 .condRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 7px; background: #f9fafb; }
 .condLabel { font-size: 12px; color: var(--text); }
 .addCond { justify-self: start; }
+.routeLine { font-size: 12px; line-height: 18px; color: var(--ink); padding: 6px 0 2px; }
+.tolHead { font-size: 12px; line-height: 18px; color: var(--text); font-weight: 500; margin-bottom: 4px; }
+.tolRow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); margin-top: 6px; }
 /* Флажок в строке с полем «Название»: высота поля, без рамки-карточки, подпись в одну строку. */
 .defaultCell { display: flex; align-items: flex-end; min-width: 0; }
 .checkLine { height: 30px; display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; font-size: 12px; color: var(--text); font-weight: 500; }

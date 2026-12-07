@@ -21,7 +21,6 @@
             <span v-if="t.is_default && !defaultInName(t)" class="pill purple">по умолчанию</span>
             <span v-if="t.in_progress" class="pill amber">{{ t.in_progress }} {{ plural(t.in_progress, 'согласование', 'согласования', 'согласований') }} в работе</span>
           </div>
-          <div v-if="t.description" class="note" style="margin-bottom: 8px">{{ t.description }}</div>
           <ol class="tplSteps">
             <li v-for="(s, i) in t.steps" :key="i">
               <span class="dot">{{ i + 1 }}</span>
