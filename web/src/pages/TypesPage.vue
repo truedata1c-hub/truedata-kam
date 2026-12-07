@@ -62,7 +62,7 @@ interface CType { id: string; name: string; period_split: string; control_days: 
 const $q = useQuasar();
 const rows = ref<CType[]>([]);
 const editing = ref<(Omit<CType, 'id'> & { id: string | null }) | null>(null);
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 const splitOptions = Object.entries(SPLIT_LABEL).map(([value, label]) => ({ value, label }));
 const columns = [
   { name: 'name', label: 'Тип', field: 'name', align: 'left' as const },
@@ -72,7 +72,7 @@ const columns = [
   { name: 'order', label: '', field: 'sort_order', align: 'right' as const },
 ];
 function open(t: CType | null) {
-  err.message = '';
+  resetErr();
   editing.value = t ? { ...t } : { id: null, name: '', period_split: 'QUARTER', control_days: 14, archived: false, sort_order: rows.value.length };
 }
 // Порядок типов — как в этой таблице: так же они идут в списках выбора типа (новая кампания, фильтры, правила маршрутов).

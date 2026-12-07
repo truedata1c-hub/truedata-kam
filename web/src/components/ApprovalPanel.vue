@@ -121,7 +121,7 @@ import type { ApprovalStep, ApprovalView } from '../types';
 const props = defineProps<{ campaignId: string; etag: string; view: ApprovalView | null }>();
 const emit = defineEmits<{ changed: [] }>();
 const $q = useQuasar();
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 const submitDlg = ref(false);
 const withdrawDlg = ref(false);
 const decision = ref<'APPROVE' | 'REJECT' | null>(null);
@@ -174,7 +174,7 @@ const StepList = defineComponent({
   },
 });
 
-function openDecision(d: 'APPROVE' | 'REJECT') { comment.value = ''; err.message = ''; decision.value = d; }
+function openDecision(d: 'APPROVE' | 'REJECT') { comment.value = ''; resetErr(); decision.value = d; }
 async function done(message: string) {
   submitDlg.value = false; withdrawDlg.value = false; decision.value = null; comment.value = '';
   $q.notify({ type: 'positive', message });

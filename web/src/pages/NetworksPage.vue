@@ -113,7 +113,7 @@ const editing = ref<{ id: string | null; name: string; regions: string; group_id
 const entity = reactive({ inn: '', name: '' });
 const groupDlg = ref(false);
 const groupName = ref('');
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 
 const columns = [
   { name: 'name', label: 'Сеть', field: 'name', align: 'left' as const, sortable: true },
@@ -131,7 +131,7 @@ const filtered = computed(() => {
 });
 
 function open(n: Network | null) {
-  err.message = '';
+  resetErr();
   editing.value = n ? { id: n.id, name: n.name, regions: n.regions.join(', '), group_id: n.group_id, archived: n.archived } : { id: null, name: '', regions: '', group_id: null, archived: false };
 }
 async function load() {

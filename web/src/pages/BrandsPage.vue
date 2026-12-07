@@ -50,14 +50,14 @@ interface Brand { id: string; name: string; archived: boolean; campaigns?: numbe
 const $q = useQuasar();
 const rows = ref<Brand[]>([]);
 const editing = ref<{ id: string | null; name: string; archived: boolean } | null>(null);
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 const columns = [
   { name: 'name', label: 'Бренд', field: 'name', align: 'left' as const, sortable: true },
   { name: 'used', label: 'Кампаний', field: 'campaigns', align: 'left' as const, sortable: true },
 ];
 
 function open(b: Brand | null) {
-  err.message = ''; err.field = null;
+  resetErr();
   editing.value = b ? { id: b.id, name: b.name, archived: b.archived } : { id: null, name: '', archived: false };
 }
 async function load() { rows.value = (await api.get<{ items: Brand[] }>(`${base()}/brands`)).items; }

@@ -43,7 +43,7 @@ import type { Doc } from '../types';
 
 const props = defineProps<{ action: 'CONFIRM' | 'FINALIZE'; campaignId: string; etag: string; documents: Doc[] }>();
 const emit = defineEmits<{ close: []; done: [stage: string]; uploaded: [] }>();
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 const CFG = {
   CONFIRM: { title: 'Сеть подтвердила условия', sub: 'Приложите письмо или протокол, где сеть соглашается с условиями, или подписанный договор.', button: 'Подтверждено сетью', kinds: ['NETWORK_CONFIRMATION', 'SIGNED_CONTRACT'] },
   FINALIZE: { title: 'Финальные условия', sub: 'Финальный файл условий хранится в кампании; позже он будет выгружаться в систему исполнения контрактов по шаблону.', button: 'Зафиксировать финальные условия', kinds: ['FINAL_TERMS', 'SIGNED_CONTRACT'] },
@@ -62,7 +62,7 @@ async function onFile(e: Event) {
   (e.target as HTMLInputElement).value = '';
   if (!f) return;
   uploading.value = true;
-  err.message = '';
+  resetErr();
   try {
     const form = new FormData();
     form.append('kind', newKind.value);

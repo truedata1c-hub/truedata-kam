@@ -451,7 +451,7 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
   // Деление периода задаёт столбцы разбивки версий: менять его у используемого типа нельзя.
   if (before.period_split !== b.period_split) {
     const used = (await tx.query('select 1 from kam.campaign where client_id=$1 and type_id=$2 limit 1', [ctx.clientId, id])).rowCount;
-    if (used) throw invalid('period_split', 'Тип уже используется в кампаниях — деление периода менять нельзя. Создайте новый тип.', 'TYPE_IN_USE');
+    if (used) throw invalid('period_split', 'Тип уже используется в кампаниях, поэтому «Суммы в предложении» менять нельзя. Создайте новый тип.', 'TYPE_IN_USE');
   }
   const archived = b.archived === undefined ? before.archived : Boolean(b.archived);
   await tx.query('update kam.campaign_type set name=$3, period_split=$4, control_days=$5, archived=$6, sort_order=$7 where client_id=$1 and id=$2',

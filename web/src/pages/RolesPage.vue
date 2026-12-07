@@ -80,7 +80,7 @@ const $q = useQuasar();
 const rows = ref<Role[]>([]);
 const loading = ref(false);
 const editing = ref<{ id: string | null; name: string; description: string; permissions: string[]; scope: string; archived: boolean } | null>(null);
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 
 const columns = [
   { name: 'name', label: 'Роль', field: 'name', align: 'left' as const, sortable: true },
@@ -90,7 +90,7 @@ const columns = [
 ];
 
 function open(r: Role | null) {
-  err.message = '';
+  resetErr();
   editing.value = r ? { id: r.id, name: r.name, description: r.description, permissions: [...r.permissions], scope: r.scope, archived: r.archived }
     : { id: null, name: '', description: '', permissions: [], scope: 'OWN', archived: false };
 }

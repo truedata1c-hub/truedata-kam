@@ -108,7 +108,7 @@ const editOf = ref<User | null>(null);
 const inviteDlg = ref(false);
 const inv = reactive({ email: '', name: '', roles: [] as string[] });
 const issued = ref<{ temporary_password: string | null } | null>(null);
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 
 const columns = [
   { name: 'name', label: 'Сотрудник', field: 'display_name', align: 'left' as const, sortable: true },
@@ -147,7 +147,7 @@ function closeInvite() {
   inviteDlg.value = false;
   issued.value = null;
   Object.assign(inv, { email: '', name: '', roles: [] });
-  err.message = '';
+  resetErr();
 }
 
 onMounted(() => { announceTitle('Пользователи'); void load(); });

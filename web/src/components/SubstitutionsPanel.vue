@@ -69,7 +69,7 @@ const dlg = ref(false);
 const myId = computed(() => state.me?.user_id ?? '');
 const today = new Date().toISOString().slice(0, 10);
 const form = reactive({ user_id: '' as string | null, deputy_id: null as string | null, from: today, to: today, comment: '' });
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 const peopleOptions = computed(() => people.value.map((p) => ({ label: p.name, value: p.id })));
 
 async function load() {
@@ -79,7 +79,7 @@ async function load() {
 }
 function open() {
   Object.assign(form, { user_id: myId.value, deputy_id: null, from: today, to: today, comment: '' });
-  err.message = '';
+  resetErr();
   dlg.value = true;
 }
 async function save() {

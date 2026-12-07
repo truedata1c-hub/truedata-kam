@@ -232,7 +232,7 @@ const CompanyFields = defineComponent({
 const $q = useQuasar();
 const rows = ref<CompanyRow[]>([]);
 const sellers = ref<{ brand: BrandCode; seller_entity: string }[]>([]);
-const { err, busy, run } = useCommand();
+const { err, busy, run, reset: resetErr } = useCommand();
 const columns = [
   { name: 'name', label: 'Компания', field: 'name', align: 'left' as const },
   { name: 'brand', label: 'Бренд и продавец', field: 'brand', align: 'left' as const },
@@ -251,7 +251,7 @@ async function load() {
 // Создание
 const creating = ref<(Form & { code: string; admin_email: string; admin_name: string; temporary_password: boolean }) | null>(null);
 function openNew() {
-  err.message = '';
+  resetErr();
   creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', admin_email: '', admin_name: '', temporary_password: false };
 }
 const shownPassword = ref<{ email: string; password: string } | null>(null);
@@ -278,7 +278,7 @@ const keyEmails = reactive<Record<string, string>>({});
 const confirmCode = ref('');
 const events = ref<PlatformEvent[]>([]);
 async function openCard(c: CompanyRow) {
-  err.message = '';
+  resetErr();
   card.value = c;
   tab.value = 'main';
   Object.assign(form, { name: c.name, country: c.country, currency: c.currency, seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, disabled: c.disabled });

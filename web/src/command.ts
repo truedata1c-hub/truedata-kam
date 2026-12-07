@@ -32,5 +32,7 @@ export function useCommand() {
       busy.value = false;
     }
   }
-  return { err, busy, run };
+  /** Сбросить ошибку целиком (текст и подсветку поля) — при открытии окна, чтобы не тянуть ошибку прошлого окна. */
+  function reset() { err.field = null; err.message = ''; err.code = ''; err.details = {}; }
+  return { err, busy, run, reset };
 }
