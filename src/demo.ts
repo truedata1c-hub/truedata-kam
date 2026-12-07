@@ -707,11 +707,12 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
       `insert into kam.route_template(client_id, id, name, description, is_default, steps, tolerance_investment_pct, tolerance_turnover_pct) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
       [o.clientId, ids[t.key], t.name, t.description, t.def, JSON.stringify(t.steps), t.tolInv, t.tolTurn]);
   }
-  for (const [priority, key] of [[10, 'annual'], [20, 'promo']] as const) {
-    const has = (await tx.query('select 1 from kam.route_rule where client_id=$1 and campaign_type_id=$2', [o.clientId, o.typeIds[key]])).rowCount;
+  // Тип → шаблон. Дополнительные условия (допсоглашение посреди года) идут по пути годовых условий: от порога — финансовый директор.
+  for (const [priority, typeKey, templateKey] of [[10, 'annual', 'annual'], [15, 'extra', 'annual'], [20, 'promo', 'promo']] as const) {
+    const has = (await tx.query('select 1 from kam.route_rule where client_id=$1 and campaign_type_id=$2', [o.clientId, o.typeIds[typeKey]])).rowCount;
     if (!has) {
       await tx.query('insert into kam.route_rule(client_id, id, priority, template_id, campaign_type_id) values ($1,$2,$3,$4,$5)',
-        [o.clientId, randomUUID(), priority, ids[key], o.typeIds[key]]);
+        [o.clientId, randomUUID(), priority, ids[templateKey], o.typeIds[typeKey]]);
     }
   }
   // Финансовый директор в отпуске — его шаги решает финансовый контролёр.
