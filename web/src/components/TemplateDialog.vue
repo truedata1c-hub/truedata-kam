@@ -11,8 +11,9 @@
           <div>
             <div class="formGrid">
               <div><label class="fieldLabel" for="tp-name">Название<span class="req">*</span></label><q-input for="tp-name" v-model="form.name" outlined dense maxlength="120" hide-bottom-space :error="err.field === 'name'" aria-label="Название" /></div>
-              <div style="display: flex; align-items: flex-end"><label class="choice" :class="{ on: form.is_default }" style="width: 100%"><input v-model="form.is_default" type="checkbox" :disabled="template?.is_default" />
-                <span><b>Шаблон по умолчанию</b><small>Для кампаний без подходящего правила.</small></span></label></div>
+              <div class="defaultCell"><label class="checkLine"><input v-model="form.is_default" type="checkbox" :disabled="template?.is_default" />
+                <span class="clip">Шаблон по умолчанию <span class="muted">— если правила не подошли</span></span>
+                <q-tooltip :delay="300">Применяется к кампаниям, для которых не подошло ни одно правило выбора шаблона.</q-tooltip></label></div>
               <div class="full"><label class="fieldLabel" for="tp-desc">Описание</label><q-input for="tp-desc" v-model="form.description" outlined dense maxlength="500" hide-bottom-space aria-label="Описание" /></div>
               <div><label class="fieldLabel" for="tp-ti">Допуск роста инвестиций новой версии, %</label><q-input for="tp-ti" v-model.number="form.tolerance_investment_pct" type="number" min="0" max="100" outlined dense hide-bottom-space aria-label="Допуск роста инвестиций" /></div>
               <div><label class="fieldLabel" for="tp-tt">Допуск снижения оборота, %</label><q-input for="tp-tt" v-model.number="form.tolerance_turnover_pct" type="number" min="0" max="100" outlined dense hide-bottom-space aria-label="Допуск снижения оборота" /></div>
@@ -61,11 +62,13 @@
                   <span v-if="c.kind === 'INVESTMENT_GTE' && c.amount" class="cellSub">{{ fmtShort(c.amount) }}</span>
                   <button class="iconBtn" aria-label="Убрать условие" @click="s.conditions.splice(j, 1)"><Icon id="x-close" :size="14" /></button>
                 </div>
-                <q-btn-dropdown v-if="freeConds(s).length" flat dense no-caps class="addCond" label="+ условие включения" dropdown-icon="none">
-                  <q-list dense>
-                    <q-item v-for="k in freeConds(s)" :key="k" v-close-popup clickable @click="addCond(s, k)"><q-item-section>{{ COND_LABEL[k] }}</q-item-section></q-item>
-                  </q-list>
-                </q-btn-dropdown>
+                <button v-if="freeConds(s).length" type="button" class="tdBtn compact addCond"><Icon id="plus" :size="14" /><span>Условие включения</span>
+                  <q-menu anchor="bottom left" self="top left">
+                    <q-list dense>
+                      <q-item v-for="k in freeConds(s)" :key="k" v-close-popup clickable @click="addCond(s, k)"><q-item-section>{{ COND_LABEL[k] }}</q-item-section></q-item>
+                    </q-list>
+                  </q-menu>
+                </button>
               </div>
             </div>
             <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -228,7 +231,13 @@ onMounted(async () => {
 .conds { margin-top: 8px; display: grid; gap: 6px; }
 .condRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 7px; background: #f9fafb; }
 .condLabel { font-size: 12px; color: var(--text); }
-.addCond { justify-self: start; color: var(--purple); font-size: 12px; padding: 0 4px; min-height: 24px; }
+.addCond { justify-self: start; }
+/* Флажок в строке с полем «Название»: высота поля, без рамки-карточки, подпись в одну строку. */
+.defaultCell { display: flex; align-items: flex-end; min-width: 0; }
+.checkLine { height: 30px; display: flex; align-items: center; gap: 8px; min-width: 0; cursor: pointer; font-size: 12px; color: var(--text); font-weight: 500; }
+.checkLine input { flex: none; margin: 0; }
+.checkLine .clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.checkLine .muted { font-weight: 400; }
 .routeSteps { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
 .routeSteps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; }
 .routeSteps .dot { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--control); display: grid; place-items: center; font-size: 11px; color: var(--muted); background: #fff; }
