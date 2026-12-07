@@ -55,7 +55,7 @@
                 <td class="sticky"><b>{{ b.name }}</b><div v-if="highlightOf(b.id)" class="cellSub warnText">{{ highlightOf(b.id) }}</div></td>
                 <td v-for="(p, ci) in draft.periods" :key="p.key" class="cellIn">
                   <input :value="values[key(b.id, p.key)]?.[metric] ?? ''" inputmode="decimal" :aria-label="`${b.name}, ${p.label}`"
-                         @input="(e) => setVal(b.id, p.key, (e.target as HTMLInputElement).value)" @paste="(e) => onPaste(e, ri, ci)" />
+                         @input="(e) => setVal(b.id, p.key, regroupInput(e.target as HTMLInputElement))" @paste="(e) => onPaste(e, ri, ci)" />
                 </td>
                 <td class="num"><b>{{ fmtNum(rowTotal(b.id)[metric]) }}</b></td>
                 <td class="num muted">{{ fmtNum(priorOf(b.id)) }}</td>
@@ -114,7 +114,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
-import { DOC_KIND, fmtRoi, fmtRub, fmtShort, HIGHLIGHT } from '../format';
+import { DOC_KIND, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, numberToText, regroupInput } from '../format';
 import type { Doc, Draft, Money, PriorView } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
@@ -207,7 +207,7 @@ function removeRow(id: string) {
 function fill(cells: { brand_id: string; period_key: string; investment: number; turnover: number }[]) {
   for (const c of cells) {
     ensureRow(c.brand_id);
-    values[key(c.brand_id, c.period_key)] = { investment: c.investment ? String(c.investment) : '', turnover: c.turnover ? String(c.turnover) : '' };
+    values[key(c.brand_id, c.period_key)] = { investment: c.investment ? numberToText(c.investment) : '', turnover: c.turnover ? numberToText(c.turnover) : '' };
   }
 }
 // Вставка блока из Excel: строки — бренды вниз от текущей, столбцы — периоды вправо.
@@ -220,7 +220,7 @@ function onPaste(e: ClipboardEvent, ri: number, ci: number) {
   lines.forEach((cols, dr) => {
     const row = rows.value[ri + dr];
     if (!row) return;
-    cols.forEach((v, dc) => { const p = periods[ci + dc]; if (p) setVal(row.id, p.key, v.trim()); });
+    cols.forEach((v, dc) => { const p = periods[ci + dc]; if (p) setVal(row.id, p.key, groupNumberText(v.trim())); });
   });
 }
 

@@ -25,9 +25,9 @@
               <TdSelect v-model="editing.period_split" :options="splitOptions" style="width: 100%" aria-label="Деление периода" :error="err.field === 'period_split'" />
               <div class="fieldHint">Нельзя менять у типа, который уже используется в кампаниях.</div></div>
             <div><label class="fieldLabel" for="tp-days">Контрольная дата, дней до начала</label>
-              <q-input for="tp-days" v-model.number="editing.control_days" type="number" min="0" max="365" outlined dense aria-label="Дней до начала" hide-bottom-space /></div>
+              <NumInput for="tp-days" v-model="editing.control_days" :decimals="0" aria-label="Дней до начала" /></div>
             <div><label class="fieldLabel" for="tp-sort">Порядок в списках</label>
-              <q-input for="tp-sort" v-model.number="editing.sort_order" type="number" outlined dense aria-label="Порядок" hide-bottom-space /></div>
+              <NumInput for="tp-sort" v-model="editing.sort_order" :decimals="0" aria-label="Порядок" /></div>
             <div v-if="editing.id" class="full"><label class="choice" :class="{ on: editing.archived }"><input v-model="editing.archived" type="checkbox" /><span><b>В архиве</b><small>Не предлагается для новых кампаний.</small></span></label></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -47,6 +47,7 @@ import { base, loadRef, announceTitle } from '../store';
 import { useCommand } from '../command';
 import { SPLIT_LABEL, plural } from '../format';
 import Icon from '../components/Icon.vue';
+import NumInput from '../components/NumInput.vue';
 import TdSelect from '../components/TdSelect.vue';
 
 interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number }

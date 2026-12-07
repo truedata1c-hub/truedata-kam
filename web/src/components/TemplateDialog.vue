@@ -15,8 +15,8 @@
                 <span class="clip">Шаблон по умолчанию <span class="muted">— если правила не подошли</span></span>
                 <q-tooltip :delay="300">Применяется к кампаниям, для которых не подошло ни одно правило выбора шаблона.</q-tooltip></label></div>
               <div class="full"><label class="fieldLabel" for="tp-desc">Описание</label><q-input for="tp-desc" v-model="form.description" outlined dense maxlength="500" hide-bottom-space aria-label="Описание" /></div>
-              <div><label class="fieldLabel" for="tp-ti">Допуск роста инвестиций новой версии, %</label><q-input for="tp-ti" v-model.number="form.tolerance_investment_pct" type="number" min="0" max="100" outlined dense hide-bottom-space aria-label="Допуск роста инвестиций" /></div>
-              <div><label class="fieldLabel" for="tp-tt">Допуск снижения оборота, %</label><q-input for="tp-tt" v-model.number="form.tolerance_turnover_pct" type="number" min="0" max="100" outlined dense hide-bottom-space aria-label="Допуск снижения оборота" /></div>
+              <div><label class="fieldLabel" for="tp-ti">Допуск роста инвестиций новой версии, %</label><NumInput for="tp-ti" v-model="form.tolerance_investment_pct" :decimals="1" aria-label="Допуск роста инвестиций" /></div>
+              <div><label class="fieldLabel" for="tp-tt">Допуск снижения оборота, %</label><NumInput for="tp-tt" v-model="form.tolerance_turnover_pct" :decimals="1" aria-label="Допуск снижения оборота" /></div>
             </div>
             <div class="fieldHint" style="margin-top: 4px">Допуски: если после «Согласовано внутри» КАМ добавит версию в этих пределах, согласование сохраняется; иначе кампания возвращается в переговоры.</div>
 
@@ -48,15 +48,15 @@
                 </div>
                 <div>
                   <label class="fieldLabel">Срок, раб. дней</label>
-                  <q-input v-model.number="s.deadline_days" type="number" min="1" max="60" outlined dense hide-bottom-space :aria-label="`Срок шага ${i + 1}`" />
+                  <NumInput v-model="s.deadline_days" :decimals="0" :aria-label="`Срок шага ${i + 1}`" />
                 </div>
               </div>
               <label v-if="s.kind === 'ROLE'" class="inlineCheck"><input v-model="s.scoped" type="checkbox" /> Только сотрудники роли, которые видят сеть кампании</label>
               <div class="conds">
                 <div v-for="(c, j) in s.conditions" :key="j" class="condRow">
                   <span class="condLabel">{{ COND_LABEL[c.kind] }}</span>
-                  <q-input v-if="c.kind === 'INVESTMENT_GTE'" v-model.number="c.amount" type="number" min="0" outlined dense hide-bottom-space :suffix="cur.sign" aria-label="Порог инвестиций" style="width: 180px" />
-                  <q-input v-else-if="c.kind === 'GROWTH_GTE'" v-model.number="c.pct" type="number" outlined dense hide-bottom-space suffix="%" aria-label="Рост инвестиций" style="width: 120px" />
+                  <NumInput v-if="c.kind === 'INVESTMENT_GTE'" v-model="c.amount" :decimals="2" :suffix="cur.sign" aria-label="Порог инвестиций" style="width: 180px" />
+                  <NumInput v-else-if="c.kind === 'GROWTH_GTE'" v-model="c.pct" :decimals="1" suffix="%" aria-label="Рост инвестиций" style="width: 120px" />
                   <q-select v-else-if="c.kind !== 'ROI_BELOW_PRIOR'" v-model="c.ids" :options="idOptions(c.kind)" multiple emit-value map-options use-chips outlined dense options-dense hide-bottom-space
                     :aria-label="COND_LABEL[c.kind]" style="flex: 1; min-width: 220px" />
                   <span v-if="c.kind === 'INVESTMENT_GTE' && c.amount" class="cellSub">{{ fmtShort(c.amount) }}</span>
@@ -123,6 +123,7 @@ import { base, state } from '../store';
 import { useCommand } from '../command';
 import { fmtShort } from '../format';
 import Icon from './Icon.vue';
+import NumInput from './NumInput.vue';
 import TdSelect from './TdSelect.vue';
 import type { Condition, RouteStepView, RouteTemplate, StepDef } from '../types';
 

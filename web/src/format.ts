@@ -74,3 +74,47 @@ export const DOC_KIND: Record<string, string> = {
   OUR_OFFER: 'Наше предложение', NETWORK_OFFER: 'Встречное предложение сети', MEETING_MINUTES: 'Протокол встречи', CALCULATION: 'Расчёт',
   NETWORK_CONFIRMATION: 'Подтверждение сети', SIGNED_CONTRACT: 'Подписанный договор', FINAL_TERMS: 'Финальные условия', CONTRACT_FILE: 'Файл для договора', OTHER: 'Прочее',
 };
+
+/**
+ * Число в поле ввода — всегда с разделителями разрядов (решение Сергея 07.12.2026): «10 000 000», «1 234,5».
+ * Оставляет цифры и одну десятичную запятую (точка тоже считается запятой), группирует целую часть неразрывными пробелами.
+ */
+export function groupNumberText(raw: string, decimals = 2): string {
+  const s = raw.replace(/[^\d,.]/g, '').replace(/\./g, ',');
+  const i = s.indexOf(',');
+  let int = (i < 0 ? s : s.slice(0, i)).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  const frac = i < 0 || decimals === 0 ? null : s.slice(i + 1).replace(/\D/g, '').slice(0, decimals);
+  if (int === '' && frac !== null) int = '0';
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return frac === null ? grouped : `${grouped},${frac}`;
+}
+/** Число из текста поля: пробелы любые, запятая — десятичная. Пустое — null. */
+export function parseNumberText(text: string): number | null {
+  const t = text.replace(/\s/g, '').replace(',', '.');
+  if (t === '' || t === '.') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+/** Текст поля для числа из данных. */
+export const numberToText = (v: number | null | undefined, decimals = 2) =>
+  v === null || v === undefined || Number.isNaN(v) ? '' : groupNumberText(String(Number(v.toFixed(decimals))).replace('.', ','), decimals);
+/**
+ * Переформатировать поле на месте, сохранив курсор: после него должно остаться столько же цифр и запятых, сколько было.
+ * Возвращает новый текст поля.
+ */
+export function regroupInput(el: HTMLInputElement, decimals = 2): string {
+  const caret = el.selectionStart ?? el.value.length;
+  const significant = el.value.slice(0, caret).replace(/[^\d,.]/g, '').length;
+  const next = groupNumberText(el.value, decimals);
+  if (next !== el.value) {
+    el.value = next;
+    placeCaret(el, next, significant);
+  }
+  return next;
+}
+export function placeCaret(el: HTMLInputElement, text: string, significant: number) {
+  let seen = 0;
+  let pos = 0;
+  while (pos < text.length && seen < significant) { if (/[\d,]/.test(text[pos]!)) seen++; pos++; }
+  if (document.activeElement === el) el.setSelectionRange(pos, pos);
+}

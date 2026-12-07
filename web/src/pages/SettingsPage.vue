@@ -10,12 +10,12 @@
       <div class="formGrid">
         <div>
           <label class="fieldLabel" for="st-growth">Рост инвестиций бренда к факту прошлого периода, %</label>
-          <q-input for="st-growth" v-model.number="form.investment_growth_pct" type="number" min="0" max="1000" outlined dense hide-bottom-space aria-label="Порог роста инвестиций" :error="err.field === 'investment_growth_pct'" />
+          <NumInput for="st-growth" v-model="form.investment_growth_pct" :decimals="1" aria-label="Порог роста инвестиций" :error="err.field === 'investment_growth_pct'" />
           <div class="fieldHint">Выше порога — подсветка «Рост инвестиций».</div>
         </div>
         <div>
           <label class="fieldLabel" for="st-exec">Выполнение плана оборота прошлого периода ниже, %</label>
-          <q-input for="st-exec" v-model.number="form.execution_below_pct" type="number" min="0" max="200" outlined dense hide-bottom-space aria-label="Порог выполнения плана" :error="err.field === 'execution_below_pct'" />
+          <NumInput for="st-exec" v-model="form.execution_below_pct" :decimals="1" aria-label="Порог выполнения плана" :error="err.field === 'execution_below_pct'" />
           <div class="fieldHint">Ниже порога — подсветка «План прошлого не выполнен».</div>
         </div>
         <div class="full">
@@ -39,6 +39,7 @@ import { api } from '../api';
 import { base, announceTitle } from '../store';
 import { useCommand } from '../command';
 import MailSettings from '../components/MailSettings.vue';
+import NumInput from '../components/NumInput.vue';
 import BackupStatus from '../components/BackupStatus.vue';
 
 interface T { investment_growth_pct: number; execution_below_pct: number; roi_below_prior: boolean }
