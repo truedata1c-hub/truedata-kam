@@ -75,7 +75,17 @@
             <div class="panelTitle" style="margin-bottom: 6px">Предпросмотр</div>
             <div class="note" style="margin-bottom: 8px">Выберите кампанию — увидите, какие шаги и какие люди получатся по её текущей версии.</div>
             <q-select v-model="previewCampaign" :options="campaignOptions" outlined dense options-dense emit-value map-options use-input fill-input hide-selected input-debounce="0"
-              placeholder="Найти кампанию" aria-label="Кампания для предпросмотра" hide-bottom-space @filter="filterCampaigns" />
+              placeholder="Найти кампанию" aria-label="Кампания для предпросмотра" hide-bottom-space popup-content-style="max-width: 420px" @filter="filterCampaigns">
+              <template #option="scope">
+                <q-item v-bind="scope.itemProps">
+                  <q-item-section>
+                    <q-item-label>{{ scope.opt.label }}</q-item-label>
+                    <q-item-label caption>{{ scope.opt.caption }}</q-item-label>
+                  </q-item-section>
+                </q-item>
+              </template>
+            </q-select>
+            <div v-if="selectedCaption" class="cellSub" style="margin-top: 4px">{{ selectedCaption }}</div>
             <button class="tdBtn" style="margin-top: 8px; width: 100%" :disabled="!previewCampaign || previewBusy" @click="runPreview"><Icon id="refresh-cw-01" :size="14" /><span>Показать маршрут</span></button>
             <div v-if="previewError" class="formError">{{ previewError }}</div>
             <ol v-if="preview" class="routeSteps">
@@ -163,14 +173,15 @@ async function save() {
 }
 
 // Предпросмотр
-const campaigns = ref<{ label: string; value: string }[]>([]);
-const campaignOptions = ref<{ label: string; value: string }[]>([]);
+const campaigns = ref<{ label: string; caption: string; value: string }[]>([]);
+const campaignOptions = ref<{ label: string; caption: string; value: string }[]>([]);
 const previewCampaign = ref<string | null>(null);
+const selectedCaption = computed(() => campaigns.value.find((c) => c.value === previewCampaign.value)?.caption ?? '');
 const preview = ref<{ steps: RouteStepView[]; has_version: boolean } | null>(null);
 const previewError = ref('');
 const previewBusy = ref(false);
 function filterCampaigns(val: string, update: (fn: () => void) => void) {
-  update(() => { const q = val.toLowerCase(); campaignOptions.value = campaigns.value.filter((c) => c.label.toLowerCase().includes(q)).slice(0, 100); });
+  update(() => { const q = val.toLowerCase(); campaignOptions.value = campaigns.value.filter((c) => `${c.label} ${c.caption}`.toLowerCase().includes(q)).slice(0, 100); });
 }
 async function runPreview() {
   previewBusy.value = true; previewError.value = '';
@@ -182,8 +193,9 @@ async function runPreview() {
   } finally { previewBusy.value = false; }
 }
 onMounted(async () => {
-  const r = await api.get<{ items: { id: string; network_name: string; title: string; number: number; stage: string }[] }>(`${base()}/campaigns`, { stage: 'ACTIVE' });
-  campaigns.value = r.items.map((c) => ({ label: `${c.network_name} — ${c.title} (К-${String(c.number).padStart(4, '0')})`, value: c.id }));
+  const r = await api.get<{ items: { id: string; network_name: string; title: string; number: number; stage: string; owner_name: string; investment: number | null }[] }>(`${base()}/campaigns`, { stage: 'ACTIVE' });
+  // В подписи — КАМ и инвестиции текущей версии: по ним выбирают кампанию, чтобы проверить пороги и исполнителей.
+  campaigns.value = r.items.map((c) => ({ label: `${c.network_name} — ${c.title} (К-${String(c.number).padStart(4, '0')})`, caption: `${c.owner_name} · ${c.investment == null ? 'без версии' : `инвестиции ${fmtShort(c.investment)}`}`, value: c.id }));
   campaignOptions.value = campaigns.value.slice(0, 100);
 });
 </script>

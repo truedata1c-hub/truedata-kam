@@ -151,7 +151,8 @@ a.tdBtn { text-decoration: none; }
 .q-field--outlined .q-field__control { border-radius: 8px; padding: 0 12px; background: #fff; }
 .q-field--outlined .q-field__control:before { border-color: var(--control); }
 .q-field--outlined:hover .q-field__control:before { border-color: #98a2b3; }
-.q-field--outlined.q-field--highlighted .q-field__control:after { border-width: 1px; border-color: #98a2b3; }
+/* Поле в фокусе — фиолетовая рамка самого поля, как в портале (это рамка поля, а не обводка фокуса вокруг кнопки). */
+.q-field--outlined.q-field--highlighted .q-field__control:after { border-width: 2px; border-color: var(--purple); }
 .q-field--dense .q-field__control, .q-field--dense .q-field__marginal { min-height: 30px; height: 30px; }
 .q-field--auto-height.q-field--dense .q-field__control,
 .q-field--auto-height.q-field--dense .q-field__native { min-height: 30px; }
@@ -176,7 +177,9 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Выпадающий список */
 .q-menu { border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 16px -4px rgba(16,24,40,.08), 0 4px 6px -2px rgba(16,24,40,.03); }
 .q-menu .q-item { min-height: 32px; font-size: 12px; color: var(--ink); padding: 6px 12px; }
-.q-menu .q-item--active, .q-menu .q-manual-focusable--focused { color: var(--ink); background: var(--hover); }
+/* Выпадающий список как в портале: выбранный пункт — фиолетовый текст на светло-фиолетовом, наведение — серый фон. */
+.q-menu .q-manual-focusable--focused { color: var(--ink); background: var(--hover); }
+.q-menu .q-item--active, .q-menu .q-item--active.q-manual-focusable--focused { color: var(--purple); background: var(--purple-soft); }
 .q-menu .q-item.selected { font-weight: 600; }
 
 /* Подпись над полем */

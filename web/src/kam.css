@@ -166,7 +166,7 @@ a.tdBtn { text-decoration: none; }
 
 /* Раздел «Компании» */
 .tdInput { width: 100%; height: 36px; border: 1px solid var(--control); border-radius: 8px; padding: 0 12px; font: inherit; font-size: 13px; color: var(--ink); background: #fff; outline: none; }
-.tdInput:focus { border-color: var(--purple-line); }
+.tdInput:focus { border-color: var(--purple); box-shadow: inset 0 0 0 1px var(--purple); }
 .tdInput[aria-invalid="true"] { border-color: var(--red); }
 .sectionLabel { font-size: 13px; font-weight: 600; color: var(--ink); margin: 6px 0 4px; }
 
