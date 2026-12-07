@@ -201,7 +201,7 @@ test('прошлые периоды: шаблон, ошибки без изме�
   const tpl = await env.app.inject({ method: 'GET', url: `${C(env)}/prior-periods/template.xlsx?year=2026`, headers: auth });
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(tpl.rawPayload as unknown as ArrayBuffer);
-  const ws = wb.getWorksheet('Прошлый период')!;
+  const ws = wb.getWorksheet('Данные прошлого года')!;
   const rows = ws.rowCount;
   ws.addRow(['Нет такой сети', 'Кардиовел', 2026, 1, 1, 1, 1, 1]);
   let mp = multipart({ year: '2026' }, { name: 'p.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });

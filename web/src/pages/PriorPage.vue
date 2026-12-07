@@ -2,8 +2,8 @@
   <div>
     <div class="pageHead">
       <div style="flex: 1">
-        <div class="pageTitle">Прошлые периоды</div>
-        <div class="note">План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются версии предложения; согласующий видит отклонения. Позже данные будут приходить из {{ cur.product }} автоматически.</div>
+        <div class="pageTitle">Данные прошлого года</div>
+        <div class="note">План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются кампании следующего года: для кампаний {{ thisYear + 1 }} года загрузите {{ thisYear }} год. Согласующий видит отклонения. Позже данные будут приходить из {{ cur.product }} автоматически.</div>
       </div>
     </div>
     <div class="toolbar" style="margin-bottom: 12px">
@@ -106,6 +106,7 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
+const thisYear = new Date().getFullYear();
 import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
@@ -215,7 +216,7 @@ async function onFile(e: Event) {
 }
 watch(year, () => { issues.value = []; open.value = new Set(); openBrands.value = new Set(); showChanges.value = false; void load(); });
 onMounted(async () => {
-  announceTitle('Прошлые периоды');
+  announceTitle('Данные прошлого года');
   const first = await api.get<Summary>(`${base()}/prior-periods`);
   year.value = String(first.year);
   data.value = first;

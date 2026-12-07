@@ -1,4 +1,4 @@
-// Шаблоны Excel модуля со строгой структурой (ТЗ §6.2, §6.3): разбивка версии и прошлые периоды.
+// Шаблоны Excel модуля со строгой структурой (ТЗ §6.2, §6.3): разбивка версии и данные прошлого года.
 // Это не разбор произвольных документов: модуль читает только свои шаблоны и сообщает ошибки по ячейкам.
 
 import ExcelJS from 'exceljs';
@@ -192,7 +192,8 @@ export async function parseVersion(buf: Buffer, periods: Period[], brands: { id:
   return { cells: [...cells.values()], issues };
 }
 
-// Прошлые периоды ----------------------------------------------------------
+// Данные прошлого года ------------------------------------------------------
+export const PRIOR_SHEET = 'Данные прошлого года';
 
 export const priorColumns = (sign = '₽') => ['Сеть', 'Бренд', 'Год', 'Квартал', `План инвестиций, ${sign}`, `Факт инвестиций, ${sign}`, `План оборота, ${sign}`, `Факт оборота, ${sign}`];
 export const PRIOR_COLUMNS = priorColumns();
@@ -202,7 +203,7 @@ export interface PriorRowOut { network: string; brand: string; year: number; qua
 export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, 'row'>[]; networks: string[]; brands: string[]; currency?: Currency }): Promise<Buffer> {
   const cur = o.currency ?? 'RUB';
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Прошлый период', { views: [{ state: 'frozen', ySplit: 1 }] });
+  const ws = wb.addWorksheet(PRIOR_SHEET, { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.addRow(priorColumns(CURRENCY_SIGN[cur]));
   ws.getRow(1).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; });
   [26, 22, 8, 10, 20, 20, 20, 20].forEach((w, i) => { ws.getColumn(i + 1).width = w; if (i >= 4) ws.getColumn(i + 1).numFmt = MONEY; });
@@ -228,8 +229,9 @@ export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, '
 export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promise<{ rows: PriorRowOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
-  const ws = wb.getWorksheet('Прошлый период') ?? wb.worksheets[0];
-  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: 'В файле нет листа «Прошлый период».' }] };
+  // Шаблоны до v0.7.14 назывались «Прошлый период» — принимаем оба названия листа.
+  const ws = wb.getWorksheet(PRIOR_SHEET) ?? wb.getWorksheet('Прошлый период') ?? wb.worksheets[0];
+  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: `В файле нет листа «${PRIOR_SHEET}».` }] };
   const head = PRIOR_COLUMNS.map((_, i) => text(ws.getRow(1).getCell(i + 1).value).toLowerCase());
   if (head[0] !== 'сеть' || head[1] !== 'бренд' || head[2] !== 'год' || head[3] !== 'квартал') {
     return { rows: [], issues: [{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: ' + priorColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };

@@ -167,7 +167,7 @@ const adminNav: { page: Page; label: string; icon: string }[] = [
   { page: 'types', label: 'Типы кампаний', icon: 'calendar' },
   { page: 'routes', label: 'Маршруты согласования', icon: 'git-merge' },
   { page: 'substitutions', label: 'Замещения', icon: 'users-01' },
-  { page: 'prior', label: 'Прошлые периоды', icon: 'clock-rewind' },
+  { page: 'prior', label: 'Данные прошлого года', icon: 'clock-rewind' },
   { page: 'settings', label: 'Настройки', icon: 'grid-01' },
   { page: 'audit', label: 'Журнал изменений', icon: 'file-05' },
 ];

@@ -345,13 +345,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     documents.sendFile(await ctxOf(req), param(req, 'id'), param(req, 'docId'), (req.query as { inline?: string }).inline === '1', reply, frameAncestors));
   app.post(`${C}/campaigns/:id/documents/:docId/archive`, command((tx, ctx, req) => documents.archive(tx, ctx, param(req, 'id'), param(req, 'docId'), body(req))));
 
-  // Прошлые периоды и настройки
+  // Данные прошлого года и настройки
   app.get(`${C}/prior-periods`, async (req) => prior.summary(await ctxOf(req), (req.query as { year?: string }).year));
   app.get(`${C}/prior-periods/template.xlsx`, async (req, reply) => {
     const year = (req.query as { year?: string }).year;
     const buf = await prior.template(await ctxOf(req), year);
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    reply.header('content-disposition', `attachment; filename="prior.xlsx"; filename*=UTF-8''${encodeURIComponent(`Прошлый период ${year}.xlsx`)}`);
+    reply.header('content-disposition', `attachment; filename="prior.xlsx"; filename*=UTF-8''${encodeURIComponent(`Данные прошлого года ${year}.xlsx`)}`);
     return reply.send(buf);
   });
   app.post(`${C}/prior-periods/import`, async (req, reply) => send(reply, await prior.importFile(await ctxOf(req), req)));
