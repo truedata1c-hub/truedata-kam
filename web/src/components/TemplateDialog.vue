@@ -122,7 +122,7 @@ const COND_LABEL: Record<CondKind, string> = {
   INVESTMENT_GTE: 'Инвестиции не меньше', GROWTH_GTE: 'Рост инвестиций к факту прошлого периода не меньше', ROI_BELOW_PRIOR: 'ROI ниже факта прошлого периода',
   TYPE_IN: 'Тип кампании', NETWORK_IN: 'Сеть', GROUP_IN: 'Группа сетей', BRAND_IN: 'Бренд в разбивке',
 };
-const KIND_OPTIONS = [{ label: 'Руководитель автора', value: 'MANAGER' }, { label: 'Бизнес-роль', value: 'ROLE' }, { label: 'Конкретный пользователь', value: 'USER' }];
+const KIND_OPTIONS = [{ label: 'Руководитель ответственного', value: 'MANAGER' }, { label: 'Бизнес-роль', value: 'ROLE' }, { label: 'Конкретный пользователь', value: 'USER' }];
 const LEVELS = [1, 2, 3, 4, 5].map((n) => ({ label: n === 1 ? 'непосредственный' : `${n}-й уровень`, value: n }));
 const roleOptions = computed(() => props.roles.filter((r) => !r.archived && r.permissions.includes('APPROVE')).map((r) => ({ label: r.name, value: r.id })));
 const userOptions = computed(() => props.users.filter((u) => u.active && !u.disabled).map((u) => ({ label: u.display_name, value: u.id })));

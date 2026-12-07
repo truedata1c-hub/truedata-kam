@@ -143,7 +143,7 @@ export { fmtMoney } from './money.js';
 const names = (ids: string[], m: Map<string, string>) => ids.map((x) => m.get(x) ?? '—').join(', ');
 
 function assigneeText(a: Assignee, d: Dir): string {
-  if (a.kind === 'MANAGER') return a.level === 1 ? 'Руководитель автора' : `Руководитель автора уровня ${a.level}`;
+  if (a.kind === 'MANAGER') return a.level === 1 ? 'Руководитель ответственного' : `Руководитель ответственного уровня ${a.level}`;
   if (a.kind === 'ROLE') return `Роль «${d.roles.get(a.role_id)?.name ?? '—'}»${a.scoped ? ' с доступом к сети' : ''}`;
   return d.users.get(a.user_id)?.name ?? 'Пользователь недоступен';
 }

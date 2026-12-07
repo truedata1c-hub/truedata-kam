@@ -45,7 +45,7 @@
         <!-- Руководитель -->
         <template v-else-if="tab === 'manager'">
           <div class="note" style="margin-bottom: 12px">Текущий руководитель: <b>{{ user.manager?.name ?? 'не назначен' }}</b><span v-if="user.manager"> · с {{ fmtDate(user.manager.from) }}</span>.
-            Руководитель видит все кампании сотрудника. Если в маршруте согласования есть шаг «Руководитель автора», кампании сотрудника на этом шаге согласует его руководитель.</div>
+            Руководитель видит все кампании сотрудника и согласует их на шаге «Руководитель ответственного», если такой шаг есть в маршруте.</div>
           <div class="formGrid">
             <div><label class="fieldLabel">Новый руководитель</label>
               <TdSelect v-model="managerId" clearable :options="managerOptions" placeholder="Без руководителя" style="width: 100%" aria-label="Руководитель" /></div>
