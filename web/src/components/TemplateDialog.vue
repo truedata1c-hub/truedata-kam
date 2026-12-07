@@ -73,7 +73,7 @@
 
           <div class="previewCol">
             <div class="panelTitle" style="margin-bottom: 6px">Предпросмотр</div>
-            <div class="note" style="margin-bottom: 8px">Выберите кампанию — увидите, какие шаги и какие люди получатся по её текущей версии.</div>
+            <div class="note" style="margin-bottom: 8px">Выберите кампанию — увидите, какие шаги и какие люди получатся по её текущей версии. Маршрут пересчитывается при каждом изменении шаблона.</div>
             <q-select v-model="previewCampaign" :options="campaignOptions" outlined dense options-dense emit-value map-options use-input fill-input hide-selected input-debounce="0"
               placeholder="Найти кампанию" aria-label="Кампания для предпросмотра" hide-bottom-space popup-content-style="max-width: 420px" @filter="filterCampaigns">
               <template #option="scope">
@@ -86,7 +86,7 @@
               </template>
             </q-select>
             <div v-if="selectedCaption" class="cellSub" style="margin-top: 4px">{{ selectedCaption }}</div>
-            <button class="tdBtn" style="margin-top: 8px; width: 100%" :disabled="!previewCampaign || previewBusy" @click="runPreview"><Icon id="refresh-cw-01" :size="14" /><span>Показать маршрут</span></button>
+            <div v-if="previewBusy" class="cellSub" style="margin-top: 8px">Считаем маршрут…</div>
             <div v-if="previewError" class="formError">{{ previewError }}</div>
             <ol v-if="preview" class="routeSteps">
               <li v-for="s in preview.steps" :key="s.position" :class="{ skipped: !s.included }">
@@ -114,7 +114,7 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
@@ -183,14 +183,28 @@ const previewBusy = ref(false);
 function filterCampaigns(val: string, update: (fn: () => void) => void) {
   update(() => { const q = val.toLowerCase(); campaignOptions.value = campaigns.value.filter((c) => `${c.label} ${c.caption}`.toLowerCase().includes(q)).slice(0, 100); });
 }
+// Предпросмотр без кнопки: сразу при выборе кампании и заново после правки шагов (с паузой, чтобы не считать на каждую букву).
+// Ответ на устаревший запрос отбрасывается — на экране всегда маршрут по последней версии формы.
+let previewSeq = 0;
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+watch(previewCampaign, (id) => { clearTimeout(previewTimer); if (id) void runPreview(); else { preview.value = null; previewError.value = ''; } });
+watch(() => JSON.stringify([form.name, form.steps.map(toDef)]), () => {
+  if (!previewCampaign.value) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => void runPreview(), 600);
+});
 async function runPreview() {
-  previewBusy.value = true; previewError.value = '';
+  const seq = ++previewSeq;
+  previewBusy.value = true;
   try {
-    preview.value = (await api.post(`${base()}/route-templates/preview`, { campaign_id: previewCampaign.value, name: form.name, steps: form.steps.map(toDef) })).data;
+    const data = (await api.post(`${base()}/route-templates/preview`, { campaign_id: previewCampaign.value, name: form.name, steps: form.steps.map(toDef) })).data;
+    if (seq !== previewSeq) return;
+    preview.value = data; previewError.value = '';
   } catch (e) {
+    if (seq !== previewSeq) return;
     preview.value = null;
     previewError.value = e instanceof ApiError ? e.message : (e as Error).message;
-  } finally { previewBusy.value = false; }
+  } finally { if (seq === previewSeq) previewBusy.value = false; }
 }
 onMounted(async () => {
   const r = await api.get<{ items: { id: string; network_name: string; title: string; number: number; stage: string; owner_name: string; investment: number | null }[] }>(`${base()}/campaigns`, { stage: 'ACTIVE' });
