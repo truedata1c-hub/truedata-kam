@@ -113,9 +113,9 @@ const { err, busy, run } = useCommand();
 const columns = [
   { name: 'name', label: 'Сотрудник', field: 'display_name', align: 'left' as const, sortable: true },
   { name: 'roles', label: 'Роли', field: 'role_ids', align: 'left' as const },
-  { name: 'manager', label: 'Руководитель', field: (r: User) => r.manager?.name ?? '', align: 'left' as const, sortable: true },
+  { name: 'manager', label: 'Руководитель', field: (r: User) => r.manager?.name ?? '', align: 'left' as const, sortable: true, classes: 'nowrap', headerClasses: 'nowrap' },
   { name: 'networks', label: 'Закреплён за сетями', field: (r: User) => r.assignments.length, align: 'left' as const, sortable: true },
-  { name: 'state', label: 'Состояние', field: 'last_login_at', align: 'left' as const },
+  { name: 'state', label: 'Состояние', field: 'last_login_at', align: 'left' as const, classes: 'nowrap', headerClasses: 'nowrap' },
 ];
 const roleName = (id: string) => roles.value.find((r) => r.id === id)?.name ?? '—';
 const adminRoleIds = computed(() => new Set(roles.value.filter((r) => r.permissions.includes('ADMIN')).map((r) => r.id)));

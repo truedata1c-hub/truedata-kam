@@ -25,8 +25,8 @@ export const SCOPE_LABEL: Record<string, string> = { OWN: 'Свои сети', S
 export const SCOPE_HINT: Record<string, string> = {
   OWN: 'Кампании сетей, за которыми закреплён сотрудник.',
   SUBORDINATES: 'Свои сети и сети всех сотрудников ниже по оргструктуре.',
-  ALL: 'Все кампании клиента.',
-  BRANDS: 'Все кампании; суммы — по назначенным брендам, остальное итогом (с шага 2).',
+  ALL: 'Все кампании компании.',
+  BRANDS: 'Все кампании; суммы видны по назначенным сотруднику брендам, остальные бренды — одной строкой «Прочие бренды».',
 };
 
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso).toLocaleDateString('ru-RU') : '—');

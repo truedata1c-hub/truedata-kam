@@ -200,7 +200,11 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 .tdTable .q-table tbody tr:hover td { background: var(--hover); }
 .tdTable .q-table__bottom { font-size: 12px; color: var(--muted); border-color: var(--line); min-height: 44px; }
 .tdTable .q-table__bottom .q-field--dense .q-field__control { min-height: 26px; height: 26px; }
-.tdTable .q-table--no-wrap th, .tdTable .q-table--no-wrap td { white-space: normal; }
+/* Текст в ячейках переносится, чтобы таблица помещалась по ширине. Класс q-table--no-wrap Quasar ставит на сам корень таблицы
+   (тот же элемент, что .tdTable), поэтому селектор без пробела — с пробелом правило не срабатывало. */
+.tdTable.q-table--no-wrap th, .tdTable.q-table--no-wrap td { white-space: normal; }
+/* Короткие значения (имена, даты, суммы, статусы) не переносятся: колонка получает class 'nowrap' в описании колонок. */
+.tdTable.q-table--no-wrap td.nowrap, .tdTable.q-table--no-wrap th.nowrap { white-space: nowrap; }
 .cellSub { font-size: 11px; line-height: 15px; color: var(--muted); }
 
 /* Простая таблица внутри карточки */
@@ -292,6 +296,21 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Место под вертикальную полосу прокрутки зарезервировано: при переходе между короткой и длинной страницей
    содержимое не сдвигается вбок (на Windows и на Mac с мышью полоса прокрутки занимает место). */
 html { scrollbar-gutter: stable; }
+
+/* Флажки: тонкая скруглённая рамка, отмеченный — фиолетовый с белой галочкой (как в остальном интерфейсе). */
+input[type="checkbox"] { appearance: none; -webkit-appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border: 1px solid #d0d5dd;
+  border-radius: 4px; background: #fff center / 10px 10px no-repeat; cursor: pointer; vertical-align: middle; transition: background-color .12s, border-color .12s; }
+input[type="checkbox"]:hover:not(:disabled) { border-color: var(--purple, #6941c6); }
+input[type="checkbox"]:checked { background-color: var(--purple, #6941c6); border-color: var(--purple, #6941c6);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+input[type="checkbox"]:disabled { background-color: #f2f4f7; border-color: #e4e7ec; cursor: default; }
+input[type="checkbox"]:checked:disabled { background-color: #b9a6ea; border-color: #b9a6ea; }
+/* Переключатель (выбор одного из нескольких) — та же рамка и размер, что у флажка, круглый, с фиолетовой точкой. */
+input[type="radio"] { appearance: none; -webkit-appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border: 1px solid #d0d5dd;
+  border-radius: 50%; background: #fff; cursor: pointer; vertical-align: middle; transition: background-color .12s, border-color .12s; }
+input[type="radio"]:hover:not(:disabled) { border-color: var(--purple); }
+input[type="radio"]:checked { border-color: var(--purple); background: radial-gradient(circle, var(--purple) 0 3.5px, #fff 4px); }
+input[type="radio"]:disabled { background-color: #f2f4f7; border-color: #e4e7ec; cursor: default; }
 
 /* ---------- Фокус: без рамок и обводок ни по клику, ни с клавиатуры (решение Сергея 25–26.11, как в MDM) ----------
    Видимый фокус с клавиатуры — только мягкий фон, как при наведении. Поля ввода показывают фокус своей рамкой поля. */
