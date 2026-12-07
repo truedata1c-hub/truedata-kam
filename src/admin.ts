@@ -387,7 +387,16 @@ export async function saveLegalEntity(tx: Tx, ctx: Ctx, networkId: string, id: s
 
 export async function listBrands(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
-  const { rows } = await ctx.db.query('select id, name, archived from kam.brand where client_id=$1 order by archived, name', [ctx.clientId]);
+  // campaigns / active — в скольких кампаниях бренд есть в версиях предложения (всего и в работе).
+  const { rows } = await ctx.db.query(
+    `select b.id, b.name, b.archived,
+            count(distinct v.campaign_id)::int campaigns,
+            count(distinct v.campaign_id) filter (where c.stage <> all(array['CANCELLED','CLOSED']))::int active
+       from kam.brand b
+       left join kam.offer_version_cell x on x.client_id = b.client_id and x.brand_id = b.id
+       left join kam.offer_version v on v.client_id = x.client_id and v.id = x.version_id
+       left join kam.campaign c on c.client_id = v.client_id and c.id = v.campaign_id
+      where b.client_id=$1 group by b.client_id, b.id order by b.archived, b.name`, [ctx.clientId]);
   return { items: rows };
 }
 

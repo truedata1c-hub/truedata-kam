@@ -46,10 +46,6 @@
               <TdSelect v-model="editing.group_id" clearable :options="groupOptions" placeholder="Без группы" style="width: 100%" aria-label="Группа" /></div>
             <div class="full"><label class="fieldLabel" for="nw-reg">Регионы</label>
               <q-input for="nw-reg" v-model="editing.regions" outlined dense aria-label="Регионы" hide-bottom-space placeholder="Через запятую: Москва, Московская область" /></div>
-            <div v-if="editing.id" class="full">
-              <label class="archiveLine"><input v-model="editing.archived" type="checkbox" />
-                <span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Сеть не предлагается для новых кампаний. Снимите флажок, чтобы вернуть её.' : 'Сеть перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label>
-            </div>
           </div>
           <template v-if="editing.id">
             <div class="panelTitle" style="margin: 18px 0 8px">Юрлица сети</div>
@@ -58,7 +54,7 @@
                 <thead><tr><th style="width: 130px">{{ cur.tax }}</th><th>Наименование</th><th style="width: 130px"></th></tr></thead>
                 <tbody>
                   <tr v-for="e in current?.legal_entities ?? []" :key="e.id" :class="{ inactive: !e.active }">
-                    <td class="mono">{{ e.inn }}</td><td>{{ e.name }}</td>
+                    <td class="mono mid">{{ e.inn }}</td><td class="mid">{{ e.name }}</td>
                     <td class="actionCell"><button class="tdBtn compact" :disabled="busy" @click="toggleEntity(e)">{{ e.active ? 'Сделать неактивным' : 'Вернуть' }}</button></td>
                   </tr>
                   <tr v-if="!current?.legal_entities.length"><td colspan="3" class="muted">Юрлиц нет. Добавьте {{ cur.tax }} — без них кампанию по сети создать нельзя.</td></tr>
@@ -71,6 +67,10 @@
               <button class="tdBtn" :disabled="busy || !entity.inn || !entity.name" @click="addEntity"><Icon id="plus" :size="15" /><span>Добавить</span></button>
             </div>
           </template>
+          <div v-if="editing.id" style="margin-top: 16px">
+              <label class="archiveLine"><input v-model="editing.archived" type="checkbox" />
+                <span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Сеть не предлагается для новых кампаний. Снимите флажок, чтобы вернуть её.' : 'Сеть перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label>
+            </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
         <div class="dlgFoot">
@@ -166,3 +166,7 @@ async function addGroup() {
 }
 onMounted(() => { announceTitle('Сети и юрлица'); void load(); });
 </script>
+
+<style scoped>
+.miniTable td.mid { vertical-align: middle; }
+</style>
