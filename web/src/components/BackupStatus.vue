@@ -1,5 +1,5 @@
 <template>
-  <div class="panel" style="padding: 16px; margin-top: 12px">
+  <div class="panel" style="padding: 16px; max-width: 980px">
     <div class="toolbar"><div class="panelTitle">Резервные копии</div><div class="spacer" />
       <span v-if="d?.configured" class="pill" :class="d.stale || d.last?.ok === false ? 'red' : 'green'">{{ d.stale || d.last?.ok === false ? 'нужна проверка' : 'в порядке' }}</span>
       <button class="iconBtn" aria-label="Обновить" @click="load"><Icon id="refresh-cw-01" :size="14" /></button></div>

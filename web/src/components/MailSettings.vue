@@ -1,9 +1,9 @@
 <template>
-  <div class="panel" style="padding: 16px; margin-top: 12px">
+  <div class="panel" style="padding: 16px; max-width: 980px">
     <div class="toolbar"><div class="panelTitle">Почтовый канал</div><div class="spacer" />
       <span class="pill" :class="data?.smtp ? 'green' : 'amber'">{{ data?.smtp ? 'подключён' : 'не подключён' }}</span></div>
     <div class="note" style="margin: 4px 0 12px">Уведомления в системе работают всегда. Письма ставятся в очередь; пока сервер не подключён, они ждут со статусом «канал не настроен» и уйдут после подключения. При ошибке — повтор через 1, 2, 4, 8 и 16 минут.</div>
-    <div class="formGrid">
+    <div class="mailGrid">
       <div><label class="fieldLabel" for="ml-h">Сервер SMTP</label><q-input for="ml-h" v-model="form.host" outlined dense placeholder="smtp.company.ru" hide-bottom-space aria-label="Сервер SMTP" :error="err.field === 'host'" /></div>
       <div style="display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: end">
         <div><label class="fieldLabel" for="ml-p">Порт</label><q-input for="ml-p" v-model.number="form.port" type="number" outlined dense hide-bottom-space aria-label="Порт" :error="err.field === 'port'" /></div>
@@ -12,7 +12,7 @@
       <div><label class="fieldLabel" for="ml-u">Пользователь</label><q-input for="ml-u" v-model="form.user" outlined dense hide-bottom-space autocomplete="off" aria-label="Пользователь SMTP" /></div>
       <div><label class="fieldLabel" for="ml-pw">Пароль</label><q-input for="ml-pw" v-model="form.password" type="password" outlined dense hide-bottom-space autocomplete="new-password"
         :placeholder="data?.smtp?.has_password ? 'сохранён — оставьте пустым' : ''" aria-label="Пароль SMTP" /></div>
-      <div class="full"><label class="fieldLabel" for="ml-f">Отправитель</label><q-input for="ml-f" v-model="form.from" outlined dense hide-bottom-space :placeholder="`${cur.product} <kam@company.ru>`" aria-label="Отправитель" :error="err.field === 'from'" /></div>
+      <div class="wide"><label class="fieldLabel" for="ml-f">Отправитель</label><q-input for="ml-f" v-model="form.from" outlined dense hide-bottom-space :placeholder="`${cur.product} <kam@company.ru>`" aria-label="Отправитель" :error="err.field === 'from'" /></div>
     </div>
     <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
     <div class="toolbar" style="margin-top: 12px">
@@ -86,6 +86,9 @@ onMounted(load);
 </script>
 
 <style scoped>
+.mailGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 320px)); gap: 12px 24px; }
+.mailGrid .wide { grid-column: 1 / -1; max-width: 664px; }
+@media (max-width: 800px) { .mailGrid { grid-template-columns: 1fr; } }
 .inlineCheck { display: flex; gap: 6px; align-items: center; height: 30px; font-size: 12px; color: var(--text-2); }
 .inlineCheck input { accent-color: var(--purple); }
 </style>
