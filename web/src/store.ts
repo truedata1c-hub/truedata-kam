@@ -11,6 +11,8 @@ export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: st
 export interface Me { user_id: string; email: string; display_name: string; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; platform_admin: boolean; brand: Brand['code']; companies: Company[] }
 export interface RefNetwork { id: string; name: string; regions: string[]; group_id: string | null; legal_entities: number }
 export interface Reference {
+  /** Регионы страны компании — справочник для аптечных сетей (названия как в MDM). */
+  regions: string[];
   time_zone: string;
   networks: RefNetwork[]; groups: { id: string; name: string }[];
   types: { id: string; name: string; period_split: string; control_days: number }[];

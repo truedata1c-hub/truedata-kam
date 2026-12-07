@@ -144,6 +144,22 @@ test('сети и юрлица: проверка ИНН, дубль ИНН, жу
   await assert.rejects(env.db.query('update kam.audit_event set action=$1', ['X']));
 });
 
+test('регионы сети — из справочника страны; прежнее значение вне справочника можно оставить', async () => {
+  const ref = (await call(`${C(env)}/reference`, { as: 'admin' })).json;
+  assert.ok(ref.regions.includes('г. Москва') && ref.regions.includes('Республика Татарстан') && !ref.regions.includes('Москва'));
+  const bad = await call(`${C(env)}/networks`, { as: 'admin', body: { name: 'Сеть с опечаткой', regions: ['Масква'] } });
+  assert.equal(bad.status, 422);
+  assert.equal(bad.json.error.field, 'regions');
+  const net = await call(`${C(env)}/networks`, { as: 'admin', body: { name: 'Сеть регионов', regions: ['г. Москва'] } });
+  assert.equal(net.status, 201);
+  // Старый ручной ввод («МО») не мешает сохранить сеть, пока его не заменили; новое значение вне справочника — нельзя.
+  await env.db.query(`update kam.network set regions = '{г. Москва,МО}' where id=$1`, [net.json.id]);
+  const keep = await call(`${C(env)}/networks/${net.json.id}`, { as: 'admin', method: 'PUT', body: { name: 'Сеть регионов', regions: ['г. Москва', 'МО', 'Московская область'] } });
+  assert.equal(keep.status, 200);
+  const add = await call(`${C(env)}/networks/${net.json.id}`, { as: 'admin', method: 'PUT', body: { name: 'Сеть регионов', regions: ['МО', 'Подмосковье'] } });
+  assert.equal(add.json.error.field, 'regions');
+});
+
 test('тип кампании: деление периода нельзя менять, если тип используется', async () => {
   const t = (await env.db.query<{ id: string }>("select id from kam.campaign_type where client_id=$1 and name='Годовые условия'", [env.demo])).rows[0]!.id;
   const r = await call(`${C(env)}/campaign-types/${t}`, { as: 'admin', method: 'PUT', body: { name: 'Годовые условия', period_split: 'MONTH', control_days: 30 } });

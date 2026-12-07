@@ -158,6 +158,11 @@ a.tdBtn { text-decoration: none; }
 .q-field--auto-height.q-field--dense .q-field__native { min-height: 30px; }
 .q-field--auto-height.q-field--dense .q-field__native { padding: 5px 0; }
 .q-field--dense.q-textarea .q-field__control, .q-field--dense.q-field--autogrow .q-field__control { height: auto; min-height: 30px; }
+/* Выбор нескольких значений фишками: поле растёт по высоте, фишки переносятся на следующую строку. */
+.q-select--multiple.q-field--dense .q-field__control { height: auto; min-height: 30px; }
+.q-select--multiple.q-field--dense .q-field__native { flex-wrap: wrap; gap: 4px; padding: 3px 0; min-height: 28px; }
+.q-select--multiple.q-field--dense .q-field__marginal { height: auto; align-self: stretch; }
+.q-select--multiple .q-chip { margin: 0; height: 22px; }
 .q-field__native, .q-field__input, .q-field__prefix, .q-field__suffix { font-size: 12px; line-height: 18px; color: var(--ink); }
 .q-field--dense .q-field__native { min-height: 28px; padding: 5px 0; }
 .q-field--dense.q-textarea .q-field__native { padding: 6px 0; }

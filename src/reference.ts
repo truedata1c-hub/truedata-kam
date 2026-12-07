@@ -4,6 +4,8 @@ import { type Ctx, seesAll, visibleNetworkIds } from './access.js';
 import { notFound } from './errors.js';
 import { APP_TZ } from './time.js';
 import { isUuid } from './commands.js';
+import { regionNames } from './regions.js';
+import type { Country } from './companies.js';
 
 export async function reference(ctx: Ctx) {
   const visible = await visibleNetworkIds(ctx);
@@ -33,7 +35,9 @@ export async function reference(ctx: Ctx) {
         and exists (select 1 from kam.user_business_role ur join kam.business_role r on r.client_id = ur.client_id and r.id = ur.role_id
                      where ur.client_id = ka.client_id and ur.user_id = ka.user_id and not r.archived and 'CAMPAIGN_EDIT' = any(r.permissions))
       group by u.id, u.display_name order by (u.id = $3) desc, u.display_name`, [ctx.clientId, candidates, ctx.principal.userId]) : { rows: [] };
-  return { networks, groups, types, brands, owners, assignable, time_zone: APP_TZ };
+  const country = (await ctx.db.query<{ country: Country }>('select country from kam.client where id=$1', [ctx.clientId])).rows[0]?.country ?? 'RU';
+  const regions = regionNames(country).slice().sort((a, b) => a.replace(/^г\.\s?/, '').localeCompare(b.replace(/^г\.\s?/, ''), 'ru'));
+  return { networks, groups, types, brands, owners, assignable, regions, time_zone: APP_TZ };
 }
 
 /** Юрлица сети для формы кампании — только для сетей в области видимости. */

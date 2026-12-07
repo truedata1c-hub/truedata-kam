@@ -45,7 +45,15 @@
             <div><label class="fieldLabel">Группа</label>
               <TdSelect v-model="editing.group_id" clearable :options="groupOptions" placeholder="Без группы" style="width: 100%" aria-label="Группа" /></div>
             <div class="full"><label class="fieldLabel" for="nw-reg">Регионы</label>
-              <q-input for="nw-reg" v-model="editing.regions" outlined dense aria-label="Регионы" hide-bottom-space placeholder="Через запятую: Москва, Московская область" /></div>
+              <q-select for="nw-reg" v-model="editing.regions" :options="regionOptions" multiple use-chips use-input input-debounce="0" outlined dense hide-bottom-space
+                aria-label="Регионы" :placeholder="editing.regions.length ? '' : 'Начните вводить: Москва, Татарстан…'" :error="err.field === 'regions'" @filter="filterRegions">
+                <template #selected-item="sc">
+                  <q-chip dense removable :tabindex="sc.tabindex" class="regionChip" :class="{ unknown: !knownRegion(sc.opt) }" @remove="sc.removeAtIndex(sc.index)">
+                    {{ sc.opt }}<q-tooltip v-if="!knownRegion(sc.opt)">Нет в справочнике регионов — удалите и выберите регион из списка</q-tooltip></q-chip>
+                </template>
+                <template #no-option><div class="q-pa-sm muted">Регион не найден</div></template>
+              </q-select>
+              <div class="fieldHint">Регионы — из справочника страны компании, названия как в MDM.</div></div>
           </div>
           <template v-if="editing.id">
             <div class="panelTitle" style="margin: 18px 0 8px">Юрлица сети</div>
@@ -96,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { cur } from '../store';
+import { cur, state } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -114,7 +122,14 @@ const groups = ref<{ id: string; name: string }[]>([]);
 const loading = ref(false);
 const search = ref('');
 const groupFilter = ref<string | null>(null);
-const editing = ref<{ id: string | null; name: string; regions: string; group_id: string | null; archived: boolean } | null>(null);
+const editing = ref<{ id: string | null; name: string; regions: string[]; group_id: string | null; archived: boolean } | null>(null);
+// Регионы — из справочника страны компании; поиск по подстроке без «г.» и регистра.
+const allRegions = computed(() => state.ref?.regions ?? []);
+const regionOptions = ref<string[]>([]);
+const knownRegion = (r: string) => allRegions.value.includes(r);
+function filterRegions(val: string, update: (fn: () => void) => void) {
+  update(() => { const q = val.trim().toLowerCase(); regionOptions.value = q ? allRegions.value.filter((r) => r.toLowerCase().includes(q)) : allRegions.value; });
+}
 const entity = reactive({ inn: '', name: '' });
 const groupDlg = ref(false);
 const groupName = ref('');
@@ -138,7 +153,7 @@ const filtered = computed(() => {
 function open(n: Network | null) {
   resetErr();
   clearEntity();
-  editing.value = n ? { id: n.id, name: n.name, regions: n.regions.join(', '), group_id: n.group_id, archived: n.archived } : { id: null, name: '', regions: '', group_id: null, archived: false };
+  editing.value = n ? { id: n.id, name: n.name, regions: [...n.regions], group_id: n.group_id, archived: n.archived } : { id: null, name: '', regions: [], group_id: null, archived: false };
 }
 async function load() {
   loading.value = true;
@@ -158,7 +173,7 @@ async function save() {
     if (n.campaigns) lines.push(`${n.campaigns} ${plural(n.campaigns, 'кампания', 'кампании', 'кампаний')} по сети продолжат работу.`);
     if (!(await confirmAction({ title: `Перенести «${n.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
   }
-  const body = { name: e.name, regions: e.regions.split(',').map((s) => s.trim()).filter(Boolean), group_id: e.group_id, archived: e.archived };
+  const body = { name: e.name, regions: e.regions, group_id: e.group_id, archived: e.archived };
   const r = await run(() => (e.id ? api.put(`${base()}/networks/${e.id}`, body) : api.post<{ id: string }>(`${base()}/networks`, body)));
   if (!r) return;
   await load();

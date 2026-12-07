@@ -10,6 +10,7 @@ import { ensureRoleNotInRoutes } from './routes.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
 import { hashPassword, temporaryPassword } from './auth.js';
 import { TAX_ID, type Country } from './companies.js';
+import { regionNames } from './regions.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown, field: string, max: number, label: string, opt = false): string => {
@@ -328,6 +329,13 @@ function regionsOf(v: unknown): string[] {
   if (!Array.isArray(v) || !v.every((r) => typeof r === 'string')) throw malformed('regions');
   return [...new Set(v.map((r: string) => r.trim()).filter(Boolean))].slice(0, 100);
 }
+/** Регионы — из справочника страны компании (как в MDM). Прежнее значение сети, которого нет в справочнике, можно оставить. */
+async function checkRegions(tx: Tx, ctx: Ctx, regions: string[], keep: string[] = []) {
+  const country = (await tx.query<{ country: Country }>('select country from kam.client where id=$1', [ctx.clientId])).rows[0]?.country ?? 'RU';
+  const known = new Set(regionNames(country));
+  const bad = regions.filter((r) => !known.has(r) && !keep.includes(r));
+  if (bad.length) throw invalid('regions', `Регион «${bad[0]}» не найден в справочнике. Выберите регион из списка.`);
+}
 
 export async function saveNetwork(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
@@ -336,6 +344,7 @@ export async function saveNetwork(tx: Tx, ctx: Ctx, id: string | null, b: Record
   const groupId = b.group_id ? b.group_id : null;
   if (groupId !== null && !isUuid(groupId)) throw invalid('group_id', 'Выбранная группа сетей удалена. Обновите страницу.');
   if (id === null) {
+    await checkRegions(tx, ctx, regions);
     const nid = randomUUID();
     await tx.query('insert into kam.network(client_id, id, name, regions, group_id) values ($1,$2,$3,$4,$5)', [ctx.clientId, nid, name, regions, groupId]);
     await audit(tx, ctx, { entityType: 'network', entityId: nid, action: 'CREATE', after: { name, regions, group_id: groupId } });
@@ -344,6 +353,7 @@ export async function saveNetwork(tx: Tx, ctx: Ctx, id: string | null, b: Record
   if (!isUuid(id)) throw notFound();
   const before = (await tx.query('select name, regions, group_id, archived from kam.network where client_id=$1 and id=$2 for update', [ctx.clientId, id])).rows[0];
   if (!before) throw notFound();
+  await checkRegions(tx, ctx, regions, before.regions);
   const archived = b.archived === undefined ? before.archived : Boolean(b.archived);
   await tx.query('update kam.network set name=$3, regions=$4, group_id=$5, archived=$6 where client_id=$1 and id=$2', [ctx.clientId, id, name, regions, groupId, archived]);
   await audit(tx, ctx, { entityType: 'network', entityId: id, action: 'UPDATE', before, after: { name, regions, group_id: groupId, archived } });

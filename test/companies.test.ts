@@ -540,7 +540,7 @@ test('казахстанский демо-набор: сети с БИН по р
 
   const nets = await q<{ name: string; regions: string[] }>('select name, regions from kam.network where client_id=$1', kzt.id);
   assert.equal(nets.length, 12);
-  assert.ok(nets.some((x) => x.name === 'Биосфера' && x.regions.includes('Алматы')));
+  assert.ok(nets.some((x) => x.name === 'Биосфера' && x.regions.includes('г.Алматы')));
   const les = await q<{ inn: string; name: string }>('select inn, name from kam.legal_entity where client_id=$1', kzt.id);
   assert.ok(les.length >= 12);
   assert.ok(les.every((x) => binValid(x.inn)), 'все юрлица — с верным БИН');
