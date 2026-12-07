@@ -8,37 +8,37 @@
       <button v-if="canCreate" class="tdBtn primary" @click="createDlg = true"><Icon id="plus" :size="15" /><span>Создать кампанию</span></button>
     </div>
 
-    <!-- KPI в области видимости пользователя и выбранного года -->
-    <div class="kpiGrid">
+    <!-- KPI в области видимости пользователя и выбранного года: компактно, в одну строку; пояснения — в подсказках -->
+    <div class="kpiBox"><div class="kpiGrid compact">
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'ACTIVE' && !filters.overdue" @click="setStage('ACTIVE')">
         <span class="kpiLabel">Активные кампании</span>
         <span class="kpiValue">{{ kpi.active }}</span>
-        <span class="kpiSub">без отменённых и завершённых</span>
+        <q-tooltip>Все кампании, кроме отменённых и завершённых</q-tooltip>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'APPROVAL'" @click="setStage('APPROVAL')">
         <span class="kpiLabel">Ждут решения</span>
         <span class="kpiValue">{{ kpi.awaiting_decision }}</span>
-        <span class="kpiSub">на внутреннем согласовании</span>
+        <q-tooltip>Кампании на внутреннем согласовании</q-tooltip>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'AGREED'" @click="setStage('AGREED')">
         <span class="kpiLabel">Согласованы</span>
         <span class="kpiValue">{{ kpi.approved }}</span>
-        <span class="kpiSub">внутри, сетью или финально</span>
+        <q-tooltip>Условия согласованы внутри, сетью или финально</q-tooltip>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.overdue" @click="toggleOverdue">
-        <span class="kpiLabel"><Icon id="alert-triangle" :size="13" />Просрочена контрольная дата</span>
+        <span class="kpiLabel"><Icon id="alert-triangle" :size="13" />Просрочены</span>
         <span class="kpiValue" :class="{ red: kpi.overdue > 0 }">{{ kpi.overdue }}</span>
-        <span class="kpiSub">условия не согласованы вовремя</span>
+        <q-tooltip>Просрочена контрольная дата: срок прошёл, а условия не согласованы</q-tooltip>
       </button>
       <div class="kpi">
         <div class="kpiLabel">План инвестиций</div>
-        <div class="kpiValue">{{ fmtShort(kpi.investment) }}</div>
-        <div class="kpiSub">полные суммы текущих версий {{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампании', 'кампаний', 'кампаний') }}<q-tooltip>Сумма каждой кампании целиком, включая месяцы других лет. В «Аналитике» — только часть, приходящаяся на выбранный год.</q-tooltip></div>
+        <div class="kpiValue">{{ fmtShort(kpi.investment) }}<span class="kpiNote">{{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампания', 'кампании', 'кампаний') }}</span></div>
+        <q-tooltip>Полные суммы текущих версий {{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампании', 'кампаний', 'кампаний') }}: каждая кампания целиком, включая месяцы других лет. В «Аналитике» — только часть, приходящаяся на выбранный год.</q-tooltip>
       </div>
       <div class="kpi">
-        <div class="kpiLabel">Ожидаемый оборот · ROI</div>
-        <div class="kpiValue">{{ fmtShort(kpi.turnover) }}</div>
-        <div class="kpiSub">ROI {{ fmtRoi(kpi.roi) }} — оборот на 1 {{ cur.sign }} инвестиций</div>
+        <div class="kpiLabel">Ожидаемый оборот</div>
+        <div class="kpiValue">{{ fmtShort(kpi.turnover) }}<span class="kpiNote">ROI {{ fmtRoi(kpi.roi) }}</span></div>
+        <q-tooltip>ROI {{ fmtRoi(kpi.roi) }} — оборот на 1 {{ cur.sign }} инвестиций</q-tooltip>
       </div>
     </div>
 
@@ -48,7 +48,9 @@
         <span class="n">{{ kpi.by_stage[s] ?? 0 }}</span>
         <span class="l">{{ STAGE_LABEL[s] }}</span>
         <span class="bar"><i :style="{ width: barWidth(s) }" /></span>
+        <q-tooltip :delay="400">{{ STAGE_LABEL[s] }}: {{ kpi.by_stage[s] ?? 0 }}</q-tooltip>
       </button>
+    </div>
     </div>
 
     <div class="tableTools">
