@@ -31,8 +31,8 @@
               </div>
               <div class="stepRow">
                 <div>
-                  <label class="fieldLabel">Исполнитель</label>
-                  <TdSelect :model-value="assigneeOf(s)" :options="assigneeOptions" placeholder="Выберите исполнителя" :aria-label="`Исполнитель шага ${i + 1}`" @update:model-value="setAssignee(s, $event)" />
+                  <label class="fieldLabel">Согласующий</label>
+                  <TdSelect :model-value="assigneeOf(s)" :options="assigneeOptions" placeholder="Выберите согласующего" :aria-label="`Согласующий шага ${i + 1}`" @update:model-value="setAssignee(s, $event)" />
                 </div>
                 <div>
                   <label class="fieldLabel">Срок, раб. дн.</label>

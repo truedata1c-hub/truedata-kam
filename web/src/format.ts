@@ -17,7 +17,7 @@ export const PERMISSION_LABEL: Record<string, string> = {
 export const PERMISSION_HINT: Record<string, string> = {
   CAMPAIGN_EDIT: 'Создавать кампании, загружать документы и версии, отправлять на согласование.',
   CAMPAIGN_EDIT_SUBORDINATES: 'То же за сотрудников ниже по оргструктуре.',
-  APPROVE: 'Быть исполнителем шага маршрута согласования.',
+  APPROVE: 'Быть согласующим на шаге маршрута согласования.',
   ANALYTICS: 'Экран «Аналитика» в своей области видимости.',
   ADMIN: 'Пользователи, роли, оргструктура, сети, бренды, маршруты и настройки.',
 };

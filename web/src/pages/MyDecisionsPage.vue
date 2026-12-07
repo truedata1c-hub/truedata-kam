@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Мои решения</div>
-        <div class="note">Кампании, по которым вы исполнитель текущего шага согласования или замещаете исполнителя.</div>
+        <div class="note">Кампании, по которым вы согласующий текущего шага или замещаете согласующего.</div>
       </div>
     </div>
     <div class="toolbar" style="margin-bottom: 12px">

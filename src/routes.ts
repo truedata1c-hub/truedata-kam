@@ -108,7 +108,7 @@ export async function normalizeSteps(q: Q, clientId: string, raw: unknown, dir?:
       if (!u) throw invalid('steps', at + 'выберите активного пользователя.');
       if (!u.approve) throw invalid('steps', at + `у пользователя ${u.name} нет полномочия «Согласовывать».`, 'NO_ASSIGNEE');
       assignee = { kind: 'USER', user_id: a.user_id };
-    } else throw invalid('steps', at + 'выберите исполнителя.');
+    } else throw invalid('steps', at + 'выберите согласующего.');
     if (s.conditions !== undefined && !Array.isArray(s.conditions)) throw invalid('steps', at + 'некорректные условия.');
     const conditions: Condition[] = ((s.conditions ?? []) as Record<string, any>[]).map((c) => {
       switch (c?.kind) {
@@ -257,8 +257,8 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
         const role = d.roles.get(a.role_id)?.name ?? '—';
         if (visible.length) {
           const up = escalate(chainOf(submitterId));
-          if (up) { candidates = [up]; note = `Единственный исполнитель с ролью «${role}» — автор; шаг передан его руководителю.`; }
-          else error = `Единственный исполнитель с ролью «${role}» — автор, а руководителя с правом согласования нет.`;
+          if (up) { candidates = [up]; note = `Единственный согласующий с ролью «${role}» — автор; шаг передан его руководителю.`; }
+          else error = `Единственный согласующий с ролью «${role}» — автор, а руководителя с правом согласования нет.`;
         } else error = `Нет активных пользователей с ролью «${role}»${a.scoped ? ' и доступом к этой сети' : ''}.`;
       }
     } else {

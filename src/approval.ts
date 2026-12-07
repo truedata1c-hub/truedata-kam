@@ -112,7 +112,7 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const route = await computeRoute(tx, ctx.clientId, campaignId, v.id, ctx.principal.userId);
   const broken = route.steps.filter((s) => s.included && s.error);
   if (broken.length) {
-    throw new ApiError(422, 'NO_ASSIGNEE', `Маршрут согласования не собрать — не найден исполнитель. ${broken.map((s) => `шаг ${s.position} «${s.title}» — ${s.error}`).join(' ')}`, { steps: broken });
+    throw new ApiError(422, 'NO_ASSIGNEE', `Маршрут согласования не собрать — не найден согласующий. ${broken.map((s) => `шаг ${s.position} «${s.title}» — ${s.error}`).join(' ')}`, { steps: broken });
   }
   const round = (await tx.query<{ n: number }>('select coalesce(max(round),0)::int + 1 n from kam.approval where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n;
   const approvalId = randomUUID();
@@ -208,7 +208,7 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   if (ctx.principal.userId === a.submitted_by || ctx.principal.userId === locked.owner_id) throw new ApiError(403, 'SELF_APPROVAL', 'Нельзя согласовывать собственную кампанию.');
   const right = await decisionRight(tx, ctx, step.candidates, locked.owner_id);
   if (!right.ok && right.noRight) throw forbidden('В вашей роли нет права «Согласовывать».');
-  if (!right.ok) throw forbidden('Вы не исполнитель этого шага и не замещаете его исполнителя.');
+  if (!right.ok) throw forbidden('Вы не согласующий на этом шаге и не замещаете согласующего.');
   await tx.query(
     `update kam.approval_step set status=$3, decided_by=$4, decided_for=$5, decision_comment=$6, decided_at=now() where client_id=$1 and id=$2`,
     [ctx.clientId, step.id, decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', ctx.principal.userId, right.forUser, comment || null]);

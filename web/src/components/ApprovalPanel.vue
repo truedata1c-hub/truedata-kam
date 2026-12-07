@@ -29,7 +29,7 @@
       <template v-if="view.preview">
         <div v-if="mainRound" class="sectionLabel">Следующая отправка</div>
         <div v-if="view.preview.template" class="note" style="margin-bottom: 8px">
-          Шаблон «{{ view.preview.template.name }}» ({{ view.preview.template.rule }}). Исполнители определены по оргструктуре на сегодня{{ view.preview.version ? ` и версии ${view.preview.version}` : '' }}.
+          Шаблон «{{ view.preview.template.name }}» ({{ view.preview.template.rule }}). Согласующие определены по оргструктуре на сегодня{{ view.preview.version ? ` и версии ${view.preview.version}` : '' }}.
         </div>
         <ol class="routeSteps">
           <li v-for="s in view.preview.steps" :key="s.position" :class="{ skipped: !s.included, broken: s.error }">
@@ -66,7 +66,7 @@
 
     <q-dialog v-if="submitDlg" :model-value="true" @hide="submitDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Отправить на согласование</div><div class="dlgSub">Маршрут «{{ view.preview?.template?.name }}» зафиксируется с исполнителями. До первого решения отправку можно отозвать.</div></div>
+        <div class="dlgHead"><div><div class="dlgTitle">Отправить на согласование</div><div class="dlgSub">Маршрут «{{ view.preview?.template?.name }}» зафиксируется с согласующими. До первого решения отправку можно отозвать.</div></div>
           <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
           <label class="fieldLabel" for="ap-sc">Комментарий для согласующих</label>
