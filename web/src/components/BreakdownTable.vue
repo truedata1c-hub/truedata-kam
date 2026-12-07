@@ -8,7 +8,7 @@
           <th class="num total">Итого</th>
           <th class="num">{{ priorTitle }}</th>
           <th class="num">К факту</th>
-          <th>Подсветки</th>
+          <th>Предупреждения</th>
         </tr>
       </thead>
       <tbody>

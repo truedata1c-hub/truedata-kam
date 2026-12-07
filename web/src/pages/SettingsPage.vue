@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Настройки</div>
-        <div class="note">Подсветки версий, почтовый канал уведомлений и резервные копии — независимые разделы, у каждого своё сохранение.</div>
+        <div class="note">Предупреждения в предложениях, почтовый канал уведомлений и резервные копии — независимые разделы, у каждого своё сохранение.</div>
       </div>
     </div>
     <div class="tdTabs" role="tablist" aria-label="Разделы настроек" style="margin-bottom: 14px">
@@ -11,22 +11,22 @@
     </div>
 
     <div v-if="tab === 'highlights' && form" class="panel settingsPanel">
-      <div class="panelTitle">Подсветки версий</div>
-      <div class="note" style="margin: 4px 0 12px">Сравнение версии с фактом прошлого периода. Подсветки видны КАМ и согласующим и не запрещают отправку на согласование.</div>
+      <div class="panelTitle">Предупреждения в предложении</div>
+      <div class="note" style="margin: 4px 0 12px">Бренд в версии предложения помечается предупреждением, если условия заметно хуже прошлого периода. Предупреждения видят КАМ и согласующие; отправку на согласование они не запрещают.</div>
       <div class="thrGrid">
         <div>
           <label class="fieldLabel" for="st-growth">Рост инвестиций бренда к факту прошлого периода</label>
           <NumInput for="st-growth" v-model="form.investment_growth_pct" :decimals="1" suffix="%" aria-label="Порог роста инвестиций" :error="err.field === 'investment_growth_pct'" style="width: 140px" />
-          <div class="fieldHint">Выше порога — подсветка «Рост инвестиций».</div>
+          <div class="fieldHint">Выше порога — предупреждение «Рост инвестиций».</div>
         </div>
         <div>
           <label class="fieldLabel" for="st-exec">Выполнение плана оборота прошлого периода ниже</label>
           <NumInput for="st-exec" v-model="form.execution_below_pct" :decimals="1" suffix="%" aria-label="Порог выполнения плана" :error="err.field === 'execution_below_pct'" style="width: 140px" />
-          <div class="fieldHint">Ниже порога — подсветка «План прошлого не выполнен».</div>
+          <div class="fieldHint">Ниже порога — предупреждение «План прошлого не выполнен».</div>
         </div>
       </div>
       <label class="checkLine" style="margin-top: 12px"><input v-model="form.roi_below_prior" type="checkbox" />
-        <span>Подсвечивать ROI ниже факта прошлого периода <span class="muted">— ожидаемый оборот на 1 {{ cur.sign }} инвестиций меньше фактического прошлого года</span></span></label>
+        <span>Предупреждать, если ROI ниже факта прошлого периода <span class="muted">— ожидаемый оборот на 1 {{ cur.sign }} инвестиций меньше фактического прошлого года</span></span></label>
       <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
       <div class="toolbar" style="margin-top: 14px"><button class="tdBtn primary" :disabled="busy" @click="save">Сохранить</button></div>
     </div>
@@ -46,7 +46,7 @@ import MailSettings from '../components/MailSettings.vue';
 import NumInput from '../components/NumInput.vue';
 import BackupStatus from '../components/BackupStatus.vue';
 
-const TABS = [{ key: 'highlights', label: 'Подсветки версий' }, { key: 'mail', label: 'Почта' }, { key: 'backup', label: 'Резервные копии' }] as const;
+const TABS = [{ key: 'highlights', label: 'Предупреждения' }, { key: 'mail', label: 'Почта' }, { key: 'backup', label: 'Резервные копии' }] as const;
 const tab = ref<(typeof TABS)[number]['key']>('highlights');
 
 interface T { investment_growth_pct: number; execution_below_pct: number; roi_below_prior: boolean }
