@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import type { Db, Tx } from './db.js';
 import { withTx } from './db.js';
-import { invalid } from './errors.js';
+import { invalid, malformed, notFound } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
 import { type CommandResult, audit, isUuid, lockCampaignRecord } from './commands.js';
 import { readSettings, writeSetting } from './settings.js';
@@ -98,7 +98,7 @@ export async function listNotifications(ctx: Ctx, q: { unread?: string }) {
 export async function markRead(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   const all = b.all === true;
   const ids = Array.isArray(b.ids) ? b.ids.filter(isUuid) : [];
-  if (!all && !ids.length) throw invalid('ids', 'Укажите уведомления.');
+  if (!all && !ids.length) throw invalid('ids', 'Выберите уведомления.');
   const r = await tx.query(
     `update kam.notification set read_at = now() where client_id=$1 and user_id=$2 and read_at is null ${all ? '' : 'and id = any($3::uuid[])'}`,
     all ? [ctx.clientId, ctx.principal.userId] : [ctx.clientId, ctx.principal.userId, ids]);
@@ -117,9 +117,9 @@ export async function getPrefs(ctx: Ctx) {
 
 export async function savePrefs(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   const prefs = b.email;
-  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) throw invalid('email', 'Передайте настройки писем.');
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) throw malformed('email');
   for (const [k, v] of Object.entries(prefs as Record<string, unknown>)) {
-    if (!(k in KINDS) || typeof v !== 'boolean') throw invalid('email', 'Неизвестное событие.');
+    if (!(k in KINDS) || typeof v !== 'boolean') throw malformed('email');
     await tx.query(`insert into kam.notification_pref(client_id, user_id, kind, email) values ($1,$2,$3,$4)
                     on conflict (client_id, user_id, kind) do update set email = excluded.email`, [ctx.clientId, ctx.principal.userId, k, v]);
   }
@@ -223,7 +223,7 @@ export async function processOutbox(db: Db, limit = 50): Promise<{ sent: number;
 /** Повторить письмо вручную (администратор): FAILED и RETRY уходят в очередь сейчас. */
 export async function retryEmail(tx: Tx, ctx: Ctx, id: string): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  if (!isUuid(id)) throw invalid('id', 'Некорректное письмо.');
+  if (!isUuid(id)) throw notFound();
   const channel = await smtpOf(tx, ctx.clientId);
   const r = await tx.query(`update kam.email_outbox set status=$3, next_attempt_at=now(), attempts = 0 where client_id=$1 and id=$2 and status in ('FAILED','RETRY','NO_CHANNEL','EXPIRED')`,
     [ctx.clientId, id, channel ? 'QUEUED' : 'NO_CHANNEL']);

@@ -7,7 +7,7 @@ import { rm } from 'node:fs/promises';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Db, Tx } from './db.js';
 import { withTx } from './db.js';
-import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
+import { ApiError, forbidden, invalid, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, campaignEvent, isUuid, lockCampaignRecord } from './commands.js';
 import { MAX_FILE_BYTES, PREVIEWABLE, blobPath, blocked, filesDir, mimeOf, safeName, stageStream } from './files.js';
@@ -51,7 +51,7 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   const locked = (stage: string) => (o.forContract ? stage === 'CANCELLED' : CLOSED.includes(stage));
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
   if (locked(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
-  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Передайте файл формой multipart/form-data.');
+  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
   const part = await req.file({ limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5, fieldSize: 4000 } });
   if (!part) throw required('file', 'Выберите файл.');
   const field = (k: string) => {
@@ -61,7 +61,7 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   const kind = o.forContract ? 'CONTRACT_FILE' : field('kind') || 'OTHER';
   if (!(DOC_KINDS as readonly string[]).includes(kind)) throw invalid('kind', 'Выберите тип документа.');
   const comment = field('comment').trim();
-  if (comment.length > 1000) throw invalid('comment', 'Не длиннее 1000 символов.');
+  if (comment.length > 1000) throw tooLong('comment', 'Комментарий', 1000);
   const name = safeName(part.filename || 'file');
   // Пустой и запрещённый файл отклоняется сразу. Принятый файл переносится в хранилище только внутри транзакции,
   // после всех проверок и записи документа: при отказе (права, этап, ошибка базы) на диске не остаётся неучтённых файлов.
@@ -132,7 +132,7 @@ export async function archive(tx: Tx, ctx: Ctx, campaignId: string, docId: strin
   if (!isUuid(docId)) throw notFound();
   const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
   if (!reason) throw required('reason', 'Укажите причину.');
-  if (reason.length > 1000) throw invalid('reason', 'Не длиннее 1000 символов.');
+  if (reason.length > 1000) throw tooLong('reason', 'Причина', 1000);
   const d = (await tx.query<{ file_name: string; archived_at: string | null }>('select file_name, archived_at from kam.document where client_id=$1 and campaign_id=$2 and id=$3 for update',
     [ctx.clientId, campaignId, docId])).rows[0];
   if (!d) throw notFound();

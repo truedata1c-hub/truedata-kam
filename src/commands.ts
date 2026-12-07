@@ -57,8 +57,8 @@ export async function runCommand(
   req: CommandRequest,
   fn: (tx: Tx) => Promise<CommandResult>,
 ): Promise<CommandResult & { replay: boolean }> {
-  if (!req.idempotencyKey) throw new ApiError(428, 'IDEMPOTENCY_KEY_REQUIRED', 'Передайте заголовок Idempotency-Key.');
-  if (!isUuid(req.idempotencyKey)) throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key должен быть UUID.');
+  if (!req.idempotencyKey) throw new ApiError(428, 'IDEMPOTENCY_KEY_REQUIRED', 'Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.');
+  if (!isUuid(req.idempotencyKey)) throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Запрос отклонён: неверный служебный заголовок. Обновите страницу и повторите.');
   const bodyHash = createHash('sha256').update(stableStringify(req.body)).digest('hex');
   const perms = [...ctx.access.permissions].sort();
   return withTx(ctx.db, async (tx) => {
@@ -72,7 +72,7 @@ export async function runCommand(
         [ctx.clientId, ctx.principal.userId, req.idempotencyKey]);
       const prev = rows[0]!;
       if (prev.method !== req.method || prev.path !== req.path || prev.body_hash !== bodyHash) {
-        throw new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'Этот ключ уже использован для другой команды.');
+        throw new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'Запрос отклонён: повтор служебного заголовка. Обновите страницу и повторите.');
       }
       // Повтор не обходит текущую авторизацию: если полномочие отозвано, повтор отклоняется.
       if (prev.actor_roles && !prev.actor_roles.every((r) => (perms as string[]).includes(r))) {
@@ -116,13 +116,13 @@ export async function lockCampaignRecord(tx: Tx, clientId: string, id: string): 
 /** Устаревшая форма не затирает чужую правку (412). */
 export async function lockCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: string | undefined): Promise<LockedCampaign> {
   if (!isUuid(id)) throw notFound();
-  if (!ifMatch) throw new ApiError(428, 'REVISION_REQUIRED', 'Передайте заголовок If-Match с ревизией кампании.');
+  if (!ifMatch) throw new ApiError(428, 'REVISION_REQUIRED', 'Запрос отклонён: нет версии карточки. Обновите карточку и повторите.');
   const c = await lockCampaignRecord(tx, ctx.clientId, id);
   if (ifMatch.trim() !== campaignEtag(c.id, c.revision, c.owner_id)) {
     if (ifMatch.trim() === `"campaign:${c.id}:${c.revision}"` || ifMatch.trim().startsWith(`"campaign:${c.id}:${c.revision}:`)) {
       throw new ApiError(412, 'STALE_REVISION', 'Ответственный КАМ по кампании сменился: сеть передана другому сотруднику. Обновите карточку.', { current_revision: c.revision, owner_changed: true });
     }
-    throw new ApiError(412, 'STALE_REVISION', 'Кампанию уже изменили. Обновите данные и повторите.', { current_revision: c.revision });
+    throw new ApiError(412, 'STALE_REVISION', 'Кампанию уже изменил другой пользователь. Обновите карточку и повторите.', { current_revision: c.revision });
   }
   return c;
 }

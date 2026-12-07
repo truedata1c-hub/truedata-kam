@@ -79,10 +79,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (api) return reply.status(api.status).send({ error: { code: api.code, message: api.message, field: api.field, details: api.details }, request_id: req.id });
     const e = err as { statusCode?: number; code?: string; message?: string };
     if (e.statusCode === 400 && /JSON/i.test(e.message ?? '')) {
-      return reply.status(400).send({ error: { code: 'INVALID_JSON', message: 'Некорректный JSON.', field: null, details: {} }, request_id: req.id });
+      return reply.status(400).send({ error: { code: 'INVALID_JSON', message: 'Не удалось обработать запрос. Обновите страницу и повторите.', field: null, details: {} }, request_id: req.id });
     }
     if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
-      return reply.status(e.statusCode).send({ error: { code: 'BAD_REQUEST', message: 'Некорректный запрос.', field: null, details: {} }, request_id: req.id });
+      return reply.status(e.statusCode).send({ error: { code: 'BAD_REQUEST', message: 'Не удалось обработать запрос. Обновите страницу и повторите.', field: null, details: {} }, request_id: req.id });
     }
     req.log.error(err);
     return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера.', field: null, details: {} }, request_id: req.id });
@@ -130,7 +130,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.post(`${BASE}/auth/login`, async (req, reply) => {
     const b = (req.body ?? {}) as { email?: unknown; password?: unknown };
-    if (typeof b.email !== 'string' || typeof b.password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Передайте email и password.');
+    if (typeof b.email !== 'string' || typeof b.password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Укажите почту и пароль.');
     const s = await login(opts.db, b.email, b.password, req.ip);
     setSession(reply, s.token);
     return { token: s.token, expires_at: s.expiresAt.toISOString(), must_change_password: s.mustChangePassword };
@@ -189,7 +189,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${BASE}/me/password`, async (req) => {
     const p = me(req);
     const b = (req.body ?? {}) as { current_password?: unknown; new_password?: unknown };
-    if (typeof b.current_password !== 'string' || typeof b.new_password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Передайте текущий и новый пароль.');
+    if (typeof b.current_password !== 'string' || typeof b.new_password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Укажите текущий и новый пароль.');
     await changePassword(opts.db, p.userId, tokenOf(req) ?? null, b.current_password, b.new_password);
     return { ok: true };
   });
@@ -283,11 +283,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/campaigns/:id/versions/parse`, async (req) => {
     const ctx = await ctxOf(req);
     const d = await versions.versionDraft(ctx, param(req, 'id'));
-    if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Передайте файл формой multipart/form-data.');
+    if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
     const part = await req.file({ limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
     if (!part) throw new ApiError(422, 'FIELD_REQUIRED', 'Выберите файл.', {}, 'file');
     const buf = await part.toBuffer();
-    if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 5 МБ.', {}, 'file');
+    if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 5 МБ. Выберите файл меньшего размера.', {}, 'file');
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [ctx.clientId])).rows;
     return parseVersion(buf, d.periods, brands, await currencyOf(ctx.db, ctx.clientId));
   });

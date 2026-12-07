@@ -4,7 +4,7 @@
 import { contractState } from './integration.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
-import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
+import { ApiError, forbidden, invalid, malformed, notFound, required, requiredLabel, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { closeApproval } from './approval.js';
@@ -23,10 +23,10 @@ function dateField(v: unknown, field: string, optional = false): string | null {
   if (typeof v !== 'string' || !DATE.test(v) || Number.isNaN(Date.parse(v + 'T00:00:00Z'))) throw invalid(field, 'Укажите дату в формате ГГГГ-ММ-ДД.');
   return v;
 }
-function textField(v: unknown, field: string, max: number): string {
+function textField(v: unknown, field: string, max: number, label: string): string {
   const s = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '';
-  if (!s) throw required(field);
-  if (s.length > max) throw invalid(field, `Не длиннее ${max} символов.`);
+  if (!s) throw requiredLabel(field, label);
+  if (s.length > max) throw tooLong(field, label, max);
   return s;
 }
 const addDays = (iso: string, days: number) => new Date(Date.parse(iso + 'T00:00:00Z') + days * 86400_000).toISOString().slice(0, 10);
@@ -207,12 +207,12 @@ async function checkEntities(tx: Tx, ctx: Ctx, networkId: string, ids: unknown):
     if (!rows.length) throw invalid('legal_entity_ids', 'У сети нет действующих юрлиц. Добавьте ИНН в справочнике сетей.', 'NO_LEGAL_ENTITIES');
     return rows.map((r) => r.id);
   }
-  if (!Array.isArray(ids) || !ids.every(isUuid)) throw invalid('legal_entity_ids', 'Некорректный список юрлиц.');
+  if (!Array.isArray(ids) || !ids.every(isUuid)) throw malformed('legal_entity_ids');
   const uniq = [...new Set(ids)];
   if (!uniq.length) throw invalid('legal_entity_ids', 'Выберите хотя бы одно юрлицо сети.', 'NO_LEGAL_ENTITIES');
   const { rows } = await tx.query<{ id: string }>(
     'select id from kam.legal_entity where client_id=$1 and network_id=$2 and active and id = any($3::uuid[])', [ctx.clientId, networkId, uniq]);
-  if (rows.length !== uniq.length) throw invalid('legal_entity_ids', 'Юрлицо не принадлежит сети или неактивно.');
+  if (rows.length !== uniq.length) throw invalid('legal_entity_ids', 'Выбранное юрлицо не относится к этой сети или отключено. Обновите список юрлиц.');
   return uniq;
 }
 
@@ -233,21 +233,21 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
   if (!isUuid(b.network_id)) throw required('network_id', 'Выберите аптечную сеть.');
   if (!isUuid(b.type_id)) throw required('type_id', 'Выберите тип кампании.');
   const net = (await tx.query<{ archived: boolean }>('select archived from kam.network where client_id=$1 and id=$2 for share', [ctx.clientId, b.network_id])).rows[0];
-  if (!net || net.archived) throw invalid('network_id', 'Сеть не найдена.');
+  if (!net || net.archived) throw invalid('network_id', 'Выбранная сеть удалена или в архиве. Обновите страницу.');
   const type = (await tx.query<{ control_days: number; archived: boolean }>('select control_days, archived from kam.campaign_type where client_id=$1 and id=$2', [ctx.clientId, b.type_id])).rows[0];
-  if (!type || type.archived) throw invalid('type_id', 'Тип кампании не найден.');
-  const title = textField(b.title, 'title', 200);
+  if (!type || type.archived) throw invalid('type_id', 'Выбранный тип кампании удалён или в архиве. Обновите страницу и выберите другой.');
+  const title = textField(b.title, 'title', 200, 'Название кампании');
   const from = dateField(b.period_from, 'period_from')!;
   const to = dateField(b.period_to, 'period_to')!;
-  if (to < from) throw invalid('period_to', 'Окончание периода раньше начала.');
+  if (to < from) throw invalid('period_to', 'Дата окончания периода раньше даты начала.');
   const control = dateField(b.control_date, 'control_date', true) ?? addDays(from, -type.control_days);
-  if (control > to) throw invalid('control_date', 'Контрольная дата позже окончания периода.');
+  if (control > to) throw invalid('control_date', 'Контрольная дата должна быть не позже окончания периода.');
   const ownerId = (await tx.query<{ user_id: string }>(
     'select user_id from kam.kam_assignment where client_id=$1 and network_id=$2 and valid @> current_date',
     [ctx.clientId, b.network_id])).rows[0]?.user_id;
   if (!ownerId || !canEditFor(ctx, ownerId)) {
     if (ownerId && ctx.access.permissions.has('CAMPAIGN_EDIT_SUBORDINATES')) {
-      throw invalid('network_id', 'Эта сеть находится вне вашей зоны ответственности.', 'OWNER_NOT_ALLOWED');
+      throw invalid('network_id', 'Эта сеть не закреплена ни за вами, ни за вашими подчинёнными.', 'OWNER_NOT_ALLOWED');
     }
     throw invalid('network_id', 'Выберите сеть, закреплённую за вами или вашим подчинённым.', 'NETWORK_NOT_ASSIGNED');
   }
@@ -278,13 +278,13 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
   checkSubmittedOwner(b.owner_id, before.owner_id);
   if (!EDITABLE_STAGES.includes(before.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Реквизиты меняются только на этапах подготовки и переговоров.');
   const next = {
-    title: b.title === undefined ? before.title : textField(b.title, 'title', 200),
+    title: b.title === undefined ? before.title : textField(b.title, 'title', 200, 'Название кампании'),
     period_from: b.period_from === undefined ? before.period_from : dateField(b.period_from, 'period_from')!,
     period_to: b.period_to === undefined ? before.period_to : dateField(b.period_to, 'period_to')!,
     control_date: b.control_date === undefined ? before.control_date : dateField(b.control_date, 'control_date')!,
   };
-  if (next.period_to < next.period_from) throw invalid('period_to', 'Окончание периода раньше начала.');
-  if (next.control_date > next.period_to) throw invalid('control_date', 'Контрольная дата позже окончания периода.');
+  if (next.period_to < next.period_from) throw invalid('period_to', 'Дата окончания периода раньше даты начала.');
+  if (next.control_date > next.period_to) throw invalid('control_date', 'Контрольная дата должна быть не позже окончания периода.');
   await tx.query(
     // Перенос контрольной даты снова включает уведомление о её просрочке.
     `update kam.campaign set title=$3, period_from=$4, period_to=$5, control_date=$6,
@@ -321,12 +321,12 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
   await loadVisible(ctx, id, tx);
   const action = b.action;
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw invalid('comment', 'Не длиннее 2000 символов.');
+  if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
   const allowed = actionsFor(ctx, { stage: locked.stage as Stage, owner_id: locked.owner_id, last_owner_id: locked.last_owner_id });
-  if (typeof action !== 'string' || !['START_NEGOTIATION', 'CANCEL', 'CLOSE', 'CONFIRM', 'FINALIZE'].includes(action)) throw invalid('action', 'Неизвестное действие.');
+  if (typeof action !== 'string' || !['START_NEGOTIATION', 'CANCEL', 'CLOSE', 'CONFIRM', 'FINALIZE'].includes(action)) throw invalid('action', 'Это действие недоступно. Обновите карточку.');
   if (!allowed.includes(action)) {
     if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
-    throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Это действие недоступно на текущем этапе.', { stage: locked.stage });
+    throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Это действие недоступно на текущем этапе кампании. Обновите карточку.', { stage: locked.stage });
   }
   let to: Stage;
   let doc: { id: string; file_name: string } | undefined;

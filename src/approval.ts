@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
-import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
+import { ApiError, forbidden, invalid, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor, requirePermission } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { canSee, computeRoute, directory } from './routes.js';
@@ -103,16 +103,16 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
   if (locked.stage !== 'NEGOTIATION') throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Отправить на согласование можно с этапа «Переговоры с сетью».', { stage: locked.stage });
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw invalid('comment', 'Не длиннее 2000 символов.');
+  if (comment.length > 2000) throw tooLong('comment', 'Комментарий для согласующих', 2000);
   const v = await latestVersion(tx, ctx.clientId, campaignId);
   if (!v) throw new ApiError(422, 'VERSION_REQUIRED', 'Сначала добавьте версию предложения с разбивкой по брендам.');
   if (!v.justification.trim()) throw new ApiError(422, 'JUSTIFICATION_REQUIRED', `Заполните обоснование в версии ${v.number}: создайте новую версию с обоснованием.`);
-  if (!(v.investment > 0 || v.turnover > 0)) throw new ApiError(422, 'EMPTY_BREAKDOWN', 'Разбивка версии пустая.');
+  if (!(v.investment > 0 || v.turnover > 0)) throw new ApiError(422, 'EMPTY_BREAKDOWN', `В версии ${v.number} нет сумм по брендам. Создайте новую версию с разбивкой.`);
   if (await versionRejected(tx, ctx.clientId, v.id)) throw new ApiError(422, 'VERSION_REJECTED', `Версию ${v.number} уже отклонили. Повторная отправка — только с новой версией.`);
   const route = await computeRoute(tx, ctx.clientId, campaignId, v.id, ctx.principal.userId);
   const broken = route.steps.filter((s) => s.included && s.error);
   if (broken.length) {
-    throw new ApiError(422, 'NO_ASSIGNEE', `Не удалось определить исполнителя: ${broken.map((s) => `шаг ${s.position} «${s.title}» — ${s.error}`).join(' ')}`, { steps: broken });
+    throw new ApiError(422, 'NO_ASSIGNEE', `Маршрут согласования не собрать — не найден исполнитель. ${broken.map((s) => `шаг ${s.position} «${s.title}» — ${s.error}`).join(' ')}`, { steps: broken });
   }
   const round = (await tx.query<{ n: number }>('select coalesce(max(round),0)::int + 1 n from kam.approval where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n;
   const approvalId = randomUUID();
@@ -152,9 +152,9 @@ export async function withdraw(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: st
   await visibleCampaign(tx, ctx, campaignId);
   if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw invalid('comment', 'Не длиннее 2000 символов.');
+  if (comment.length > 2000) throw tooLong('comment', 'Причина', 2000);
   const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
-  if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Кампания не на согласовании.');
+  if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Кампания уже не на согласовании. Обновите карточку.');
   const decided = (await tx.query("select 1 from kam.approval_step where client_id=$1 and approval_id=$2 and status='APPROVED'", [ctx.clientId, a.id])).rowCount;
   if (decided) throw new ApiError(409, 'ALREADY_DECIDED', 'Отозвать можно только до первого решения согласующих.');
   await closeApproval(tx, ctx.clientId, campaignId, 'WITHDRAWN');
@@ -198,10 +198,10 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const decision = b.decision;
   if (decision !== 'APPROVE' && decision !== 'REJECT') throw invalid('decision', 'Выберите «Согласовать» или «Отклонить».');
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw invalid('comment', 'Не длиннее 2000 символов.');
+  if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
   if (decision === 'REJECT' && !comment) throw required('comment', 'Напишите, что нужно изменить: без комментария отклонить нельзя.');
   const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
-  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', 'Кампания не на согласовании.');
+  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', 'Кампания уже не на согласовании. Обновите карточку.');
   const step = (await tx.query<{ id: string; position: number; title: string; candidates: string[] }>(
     "select id, position, title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='ACTIVE' for update", [ctx.clientId, a.id])).rows[0];
   if (!step || (b.step_id !== undefined && b.step_id !== step.id)) throw new ApiError(409, 'STEP_NOT_ACTIVE', 'Этот шаг уже решён. Обновите карточку.');
@@ -404,18 +404,18 @@ export async function createSubstitution(tx: Tx, ctx: Ctx, b: Record<string, unk
   if (!isUuid(userId)) throw invalid('user_id', 'Выберите сотрудника.');
   if (userId !== ctx.principal.userId) requirePermission(ctx, 'ADMIN');
   if (!isUuid(b.deputy_id)) throw required('deputy_id', 'Выберите заместителя.');
-  if (b.deputy_id === userId) throw invalid('deputy_id', 'Заместитель — другой сотрудник.');
+  if (b.deputy_id === userId) throw invalid('deputy_id', 'Нельзя назначить заместителем самого себя.');
   const active = (await tx.query("select 1 from kam.membership m join kam.app_user u on u.id = m.user_id and not u.disabled where m.client_id=$1 and m.user_id=$2 and m.active", [ctx.clientId, b.deputy_id])).rowCount;
-  if (!active) throw invalid('deputy_id', 'Заместитель не найден или отключён.');
+  if (!active) throw invalid('deputy_id', 'Выбранный заместитель отключён. Выберите другого сотрудника.');
   // Заместителем может быть любой сотрудник клиента: замещение передаёт ему право решать шаги замещаемого на эти даты
   // (например, руководитель КАМ на время отпуска поручает подтверждать заявки своему КАМ). Решение Сергея 20.11.2026.
   const from = b.from, to = b.to;
   if (typeof from !== 'string' || !DATE.test(from)) throw invalid('from', 'Укажите дату начала.');
   if (typeof to !== 'string' || !DATE.test(to)) throw invalid('to', 'Укажите дату окончания.');
-  if (to < from) throw invalid('to', 'Окончание раньше начала.');
-  if (to < await today(tx)) throw invalid('to', 'Период замещения уже прошёл.');
+  if (to < from) throw invalid('to', 'Дата окончания раньше даты начала.');
+  if (to < await today(tx)) throw invalid('to', 'Даты замещения уже прошли. Выберите сегодняшнюю или будущие даты.');
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 500) throw invalid('comment', 'Не длиннее 500 символов.');
+  if (comment.length > 500) throw tooLong('comment', 'Комментарий', 500);
   const id = randomUUID();
   try {
     await tx.query(`insert into kam.substitution(client_id, id, user_id, deputy_id, valid, comment, created_by) values ($1,$2,$3,$4, daterange($5::date, $6::date, '[]'), $7, $8)`,

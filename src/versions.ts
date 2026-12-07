@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
-import { ApiError, forbidden, invalid, notFound } from './errors.js';
+import { ApiError, forbidden, invalid, malformed, notFound, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { type Period, type Split, periodsFor, quartersOf, yearBack } from './periods.js';
@@ -38,7 +38,7 @@ export interface CellInput { brand_id: string; period_key: string; investment: n
 
 /** Проверяет и дополняет разбивку: только известные периоды и действующие бренды; у бренда заполнены все периоды. */
 export async function normalizeCells(q: Q, clientId: string, periods: Period[], raw: unknown): Promise<CellInput[]> {
-  if (!Array.isArray(raw)) throw invalid('cells', 'Передайте разбивку по брендам и периодам.');
+  if (!Array.isArray(raw)) throw invalid('cells', 'Заполните разбивку по брендам и периодам.');
   const keys = new Set(periods.map((p) => p.key));
   const seen = new Set<string>();
   const byBrand = new Map<string, Map<string, { investment: number; turnover: number }>>();
@@ -47,7 +47,7 @@ export async function normalizeCells(q: Q, clientId: string, periods: Period[], 
     if (!isUuid(cell?.brand_id)) throw invalid('cells', `Строка ${i + 1}: не указан бренд.`);
     if (typeof cell.period_key !== 'string' || !keys.has(cell.period_key)) throw invalid('cells', `Строка ${i + 1}: период не относится к кампании.`, 'UNKNOWN_PERIOD');
     const id = `${cell.brand_id}|${cell.period_key}`;
-    if (seen.has(id)) throw invalid('cells', 'Ячейка разбивки указана дважды.', 'DUPLICATE_CELL');
+    if (seen.has(id)) throw invalid('cells', 'В разбивке один и тот же бренд и период указаны дважды. Уберите повтор.', 'DUPLICATE_CELL');
     seen.add(id);
     const vals = { investment: 0, turnover: 0 };
     for (const k of ['investment', 'turnover'] as const) {
@@ -63,7 +63,7 @@ export async function normalizeCells(q: Q, clientId: string, periods: Period[], 
   if (!byBrand.size) throw invalid('cells', 'Заполните инвестиции или оборот хотя бы по одному бренду.', 'EMPTY_BREAKDOWN');
   const ids = [...byBrand.keys()];
   const { rows } = await q.query<{ id: string }>('select id from kam.brand where client_id=$1 and not archived and id = any($2::uuid[])', [clientId, ids]);
-  if (rows.length !== ids.length) throw invalid('cells', 'Бренд не найден или в архиве.', 'UNKNOWN_BRAND');
+  if (rows.length !== ids.length) throw invalid('cells', 'Бренд из разбивки удалён или в архиве. Уберите его из разбивки.', 'UNKNOWN_BRAND');
   const out: CellInput[] = [];
   for (const [brand_id, m] of byBrand) {
     for (const p of periods) {
@@ -83,11 +83,11 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   const cells = await normalizeCells(tx, ctx.clientId, periods, b.cells);
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (justification.length > 5000) throw invalid('justification', 'Не длиннее 5000 символов.');
-  if (comment.length > 2000) throw invalid('comment', 'Не длиннее 2000 символов.');
+  if (justification.length > 5000) throw tooLong('justification', 'Обоснование', 5000);
+  if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
   const notes: [string, string][] = [];
   if (b.brand_notes !== undefined) {
-    if (!b.brand_notes || typeof b.brand_notes !== 'object' || Array.isArray(b.brand_notes)) throw invalid('brand_notes', 'Некорректные комментарии по брендам.');
+    if (!b.brand_notes || typeof b.brand_notes !== 'object' || Array.isArray(b.brand_notes)) throw malformed('brand_notes');
     const brands = new Set(cells.map((x) => x.brand_id));
     for (const [k, v] of Object.entries(b.brand_notes as Record<string, unknown>)) {
       const note = typeof v === 'string' ? v.trim() : '';
@@ -99,7 +99,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   }
   let docs: string[] = [];
   if (b.document_ids !== undefined) {
-    if (!Array.isArray(b.document_ids) || !b.document_ids.every(isUuid)) throw invalid('document_ids', 'Некорректный список документов.');
+    if (!Array.isArray(b.document_ids) || !b.document_ids.every(isUuid)) throw malformed('document_ids');
     docs = [...new Set(b.document_ids as string[])];
     const ok = await tx.query('select 1 from kam.document where client_id=$1 and campaign_id=$2 and archived_at is null and id = any($3::uuid[])', [ctx.clientId, campaignId, docs]);
     if (ok.rowCount !== docs.length) throw invalid('document_ids', 'Документ не относится к кампании или в архиве.');

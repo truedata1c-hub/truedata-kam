@@ -48,12 +48,12 @@ export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {
 /** Загрузка всё-или-ничего: при любой ошибке данные не меняются и возвращается список ошибок по строкам. */
 export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Передайте файл формой multipart/form-data.');
+  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
   const part = await req.file({ limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 3 } });
   if (!part) throw required('file', 'Выберите файл.');
   const year = yearOf((part.fields.year as { value?: unknown } | undefined)?.value);
   const buf = await part.toBuffer();
-  if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ.', {}, 'file');
+  if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ. Выберите файл меньшего размера.', {}, 'file');
   const { rows, issues } = await parsePrior(buf, await currencyOf(ctx.db, ctx.clientId));
   const nets = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.network where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
   const brands = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));

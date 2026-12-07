@@ -33,7 +33,7 @@ async function request<T>(method: string, path: string, o: Options & { form?: Fo
   if (!res.ok) {
     const e = json?.error ?? {};
     if (res.status === 401) onUnauthorized();
-    throw new ApiError(res.status, e.code ?? 'HTTP_' + res.status, e.message ?? 'Ошибка сервера.', e.field ?? null, e.details ?? {});
+    throw new ApiError(res.status, e.code ?? 'HTTP_' + res.status, e.message ?? fallbackMessage(res.status), e.field ?? null, e.details ?? {});
   }
   return { data: json as T, etag: res.headers.get('etag') ?? undefined };
 }
@@ -47,3 +47,11 @@ export const api = {
   upload: <T = any>(path: string, form: FormData) => request<T>('POST', path, { form }),
   url: (path: string) => BASE + path,
 };
+
+/** Ответ без текста ошибки (прокси, перезапуск при выпуске): пользователю — что случилось и что сделать. */
+function fallbackMessage(status: number): string {
+  if (status === 502 || status === 503 || status === 504) return 'Сервис перезапускается или временно недоступен. Подождите минуту и повторите.';
+  if (status === 413) return 'Файл слишком большой.';
+  if (status === 404) return 'Не найдено: запись удалена или у вас нет к ней доступа. Обновите страницу.';
+  return 'Не удалось выполнить действие. Повторите позже, а если ошибка не исчезнет — сообщите администратору.';
+}

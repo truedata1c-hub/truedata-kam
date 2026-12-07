@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
-import { ApiError, forbidden, invalid, notFound, required } from './errors.js';
+import { ApiError, forbidden, invalid, malformed, notFound, required, requiredLabel, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor, visibleNetworkIds } from './access.js';
 import { type CommandResult, audit, campaignEvent, isUuid, lockCampaignRecord } from './commands.js';
 import { canSee, directory, routeCampaign } from './routes.js';
@@ -10,10 +10,10 @@ import { notify } from './notify.js';
 
 type Q = Pick<Tx, 'query'>;
 
-const str = (v: unknown, field: string, max: number, need = false) => {
+const str = (v: unknown, field: string, max: number, label: string, need = false) => {
   const s = typeof v === 'string' ? v.trim() : '';
-  if (need && !s) throw required(field);
-  if (s.length > max) throw invalid(field, `Не длиннее ${max} символов.`);
+  if (need && !s) throw requiredLabel(field, label);
+  if (s.length > max) throw tooLong(field, label, max);
   return s;
 };
 
@@ -56,9 +56,9 @@ export async function listContacts(ctx: Ctx, networkId: string) {
 }
 
 function contactBody(b: Record<string, unknown>) {
-  const email = str(b.email, 'email', 320);
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid('email', 'Некорректный адрес почты.');
-  return { name: str(b.name, 'name', 120, true), position: str(b.position, 'position', 120), phone: str(b.phone, 'phone', 40), email, note: str(b.note, 'note', 500), is_key: Boolean(b.is_key) };
+  const email = str(b.email, 'email', 320, 'Почта');
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid('email', 'Проверьте адрес почты: например, name@company.ru.');
+  return { name: str(b.name, 'name', 120, 'Имя', true), position: str(b.position, 'position', 120, 'Должность в сети'), phone: str(b.phone, 'phone', 40, 'Телефон'), email, note: str(b.note, 'note', 500, 'Заметка'), is_key: Boolean(b.is_key) };
 }
 
 export async function saveContact(tx: Tx, ctx: Ctx, networkId: string | null, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
@@ -127,14 +127,14 @@ export async function saveActivity(tx: Tx, ctx: Ctx, campaignId: string, id: str
   const at = typeof b.at === 'string' ? new Date(b.at) : null;
   if (!at || Number.isNaN(at.getTime())) throw invalid('at', 'Укажите дату и время.');
   const status = b.status ?? 'PLANNED';
-  if (status !== 'PLANNED' && status !== 'DONE' && status !== 'CANCELLED') throw invalid('status', 'Неизвестный статус.');
-  const purpose = str(b.purpose, 'purpose', 1000);
-  const outcome = str(b.outcome, 'outcome', 2000);
+  if (status !== 'PLANNED' && status !== 'DONE' && status !== 'CANCELLED') throw invalid('status', 'Выберите статус активности.');
+  const purpose = str(b.purpose, 'purpose', 1000, 'Цель');
+  const outcome = str(b.outcome, 'outcome', 2000, 'Итог');
   if (status === 'DONE' && !outcome) throw required('outcome', 'Опишите итог завершённой активности.');
   if (status === 'PLANNED' && !purpose) throw required('purpose', 'Укажите цель активности.');
   let contact: string | null = null;
   if (b.contact_id) {
-    if (!isUuid(b.contact_id)) throw invalid('contact_id', 'Некорректный контакт.');
+    if (!isUuid(b.contact_id)) throw invalid('contact_id', 'Выберите контакт из списка.');
     const ok = (await tx.query('select 1 from kam.network_contact where client_id=$1 and id=$2 and network_id=$3', [ctx.clientId, b.contact_id, c.network_id])).rowCount;
     if (!ok) throw invalid('contact_id', 'Контакт не относится к сети кампании.');
     contact = b.contact_id;
@@ -190,9 +190,9 @@ export async function listComments(ctx: Ctx, campaignId: string) {
 export async function addComment(tx: Tx, ctx: Ctx, campaignId: string, b: Record<string, unknown>): Promise<CommandResult> {
   await lockCampaignRecord(tx, ctx.clientId, campaignId);
   const c = await campaignOf(tx, ctx, campaignId);
-  const body = str(b.body, 'body', 4000, true);
+  const body = str(b.body, 'body', 4000, 'Комментарий', true);
   const ids = Array.isArray(b.mention_ids) ? [...new Set(b.mention_ids)] : [];
-  if (!ids.every(isUuid)) throw invalid('mention_ids', 'Некорректные упоминания.');
+  if (!ids.every(isUuid)) throw malformed('mention_ids');
   let mentions: string[] = [];
   if (ids.length) {
     const allowed = new Set((await participants(tx, ctx, campaignId)).map((p) => p.id));

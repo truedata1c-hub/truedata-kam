@@ -4,7 +4,7 @@
 import { CURRENCY_SIGN, currencyOf, fmtMoney as money } from './money.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
-import { ApiError, invalid, notFound, required } from './errors.js';
+import { ApiError, invalid, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, requirePermission } from './access.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
 import { type VersionMetrics, versionMetrics } from './versions.js';
@@ -328,9 +328,9 @@ export async function listTemplates(ctx: Ctx) {
 function templateBody(b: Record<string, unknown>) {
   const name = typeof b.name === 'string' ? b.name.trim().replace(/\s+/g, ' ') : '';
   if (!name) throw required('name', 'Укажите название шаблона.');
-  if (name.length > 120) throw invalid('name', 'Не длиннее 120 символов.');
+  if (name.length > 120) throw tooLong('name', 'Название шаблона', 120);
   const description = typeof b.description === 'string' ? b.description.trim() : '';
-  if (description.length > 500) throw invalid('description', 'Не длиннее 500 символов.');
+  if (description.length > 500) throw tooLong('description', 'Описание', 500);
   const tol = (v: unknown, field: string) => {
     const n = v === undefined || v === null || v === '' ? 0 : Number(v);
     if (!Number.isFinite(n) || n < 0 || n > 100) throw invalid(field, 'Допуск — от 0 до 100 %.');
@@ -387,7 +387,7 @@ export async function archiveTemplate(tx: Tx, ctx: Ctx, id: string): Promise<Com
 /** Правила выбора заменяются целиком: порядок строк = приоритет. */
 export async function saveRules(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  if (!Array.isArray(b.rules) || b.rules.length > 50) throw invalid('rules', 'Передайте список правил (не больше 50).');
+  if (!Array.isArray(b.rules) || b.rules.length > 50) throw invalid('rules', 'Правил выбора маршрута может быть не больше 50.');
   const d = await directory(tx, ctx.clientId);
   const templates = new Set((await tx.query<{ id: string }>('select id from kam.route_template where client_id=$1 and not archived', [ctx.clientId])).rows.map((r) => r.id));
   const rules = (b.rules as Record<string, unknown>[]).map((r, i) => {

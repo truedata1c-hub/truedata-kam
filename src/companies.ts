@@ -86,7 +86,7 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
   }
   if (b.login_mode !== undefined || !partial) {
     const m = b.login_mode ?? 'PLATFORM';
-    if (!LOGIN_MODES.includes(m as LoginMode)) throw invalid('login_mode', 'Способ входа: только через платформу или платформа и пароль.');
+    if (!LOGIN_MODES.includes(m as LoginMode)) throw invalid('login_mode', 'Выберите способ входа: «Только через платформу» или «Платформа и пароль».');
     out.login_mode = m as LoginMode;
   }
   if (b.demo !== undefined) out.demo = b.demo === true;
@@ -111,8 +111,8 @@ async function companyAudit(tx: Pick<Tx, 'query'>, p: Principal, requestId: stri
 export async function runPlatformCommand(db: Db, p: Principal | null, req: { method: string; path: string; idempotencyKey?: string; body: unknown },
   fn: (tx: Tx, p: Principal) => Promise<CommandResult & { after?: () => Promise<void> }>): Promise<CommandResult & { replay: boolean }> {
   requirePlatformAdmin(p);
-  if (!req.idempotencyKey) throw new ApiError(428, 'IDEMPOTENCY_KEY_REQUIRED', 'Передайте заголовок Idempotency-Key.');
-  if (!isUuid(req.idempotencyKey)) throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key должен быть UUID.');
+  if (!req.idempotencyKey) throw new ApiError(428, 'IDEMPOTENCY_KEY_REQUIRED', 'Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.');
+  if (!isUuid(req.idempotencyKey)) throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Запрос отклонён: неверный служебный заголовок. Обновите страницу и повторите.');
   const hash = createHash('sha256').update(stableStringify(req.body)).digest('hex');
   let after: (() => Promise<void>) | undefined;
   const result = await withTx(db, async (tx) => {
@@ -122,7 +122,7 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
     if (!ins.rowCount) {
       const prev = (await tx.query<{ method: string; path: string; body_hash: string; result_status: number; result_body: unknown }>(
         'select method, path, body_hash, result_status, result_body from kam.platform_idempotency where actor_id=$1 and key=$2', [p.userId, req.idempotencyKey])).rows[0]!;
-      if (prev.method !== req.method || prev.path !== req.path || prev.body_hash !== hash) throw new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'Этот ключ уже использован для другой команды.');
+      if (prev.method !== req.method || prev.path !== req.path || prev.body_hash !== hash) throw new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'Запрос отклонён: повтор служебного заголовка. Обновите страницу и повторите.');
       return { status: prev.result_status, body: prev.result_body, replay: true };
     }
     const r = await fn(tx, p);
