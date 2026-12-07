@@ -54,7 +54,8 @@
             <tr class="netRow" :class="{ open: open.has(n.network_id) }" tabindex="0" :aria-expanded="open.has(n.network_id)"
                 @click="toggle(n.network_id)" @keydown.enter.prevent="toggle(n.network_id)" @keydown.space.prevent="toggle(n.network_id)">
               <td><span class="netName"><Icon :id="open.has(n.network_id) ? 'chevron-down' : 'chevron-right'" :size="14" class="chev" />{{ n.network }}
-                <span v-if="touchedNets.has(n.network_id)" class="dot" title="Изменено последней загрузкой"></span></span></td>
+                <span v-if="touchedNets.has(n.network_id)" class="dot" title="Изменено последней загрузкой"></span>
+                <span v-if="gapBrands(n.network_id)" class="pill amber gap" :title="`Брендов с неполными кварталами: ${gapBrands(n.network_id)}`">неполные кварталы</span></span></td>
               <td class="num">{{ n.brands }}</td>
               <td class="num">{{ fmtShort(n.plan_investment) }}</td>
               <td class="num">{{ fmtShort(n.fact_investment) }}</td>
@@ -64,16 +65,36 @@
               <td class="num">{{ roiOf(n) }}</td>
             </tr>
             <template v-if="open.has(n.network_id)">
-              <tr v-for="b in brandsOf(n.network_id)" :key="b.brand_id" class="brandRow">
-                <td><span class="brandName">{{ b.brand }}<span v-if="touched.has(`${n.network_id}|${b.brand_id}`)" class="dot" title="Изменено последней загрузкой"></span></span></td>
-                <td></td>
-                <td class="num">{{ fmtShort(b.plan_investment) }}</td>
-                <td class="num">{{ fmtShort(b.fact_investment) }}</td>
-                <td class="num">{{ fmtShort(b.plan_turnover) }}</td>
-                <td class="num">{{ fmtShort(b.fact_turnover) }}</td>
-                <td class="num">{{ execution(b) }}</td>
-                <td class="num">{{ roiOf(b) }}</td>
-              </tr>
+              <template v-for="b in brandsOf(n.network_id)" :key="b.brand_id">
+                <tr class="brandRow" :class="{ open: openBrands.has(bk(b)) }" tabindex="0" :aria-expanded="openBrands.has(bk(b))"
+                    @click="toggleBrand(bk(b))" @keydown.enter.prevent="toggleBrand(bk(b))" @keydown.space.prevent="toggleBrand(bk(b))">
+                  <td><span class="brandName"><Icon :id="openBrands.has(bk(b)) ? 'chevron-down' : 'chevron-right'" :size="13" class="chev" />{{ b.brand }}
+                    <span v-if="touched.has(bk(b))" class="dot" title="Изменено последней загрузкой"></span>
+                    <span v-if="qCount(b) < 4" class="pill amber gap" :title="`Заполнены не все кварталы: ${qCount(b)} из 4`">{{ qCount(b) }} из 4 кв.</span></span></td>
+                  <td></td>
+                  <td class="num">{{ fmtShort(b.plan_investment) }}</td>
+                  <td class="num">{{ fmtShort(b.fact_investment) }}</td>
+                  <td class="num">{{ fmtShort(b.plan_turnover) }}</td>
+                  <td class="num">{{ fmtShort(b.fact_turnover) }}</td>
+                  <td class="num">{{ execution(b) }}</td>
+                  <td class="num">{{ roiOf(b) }}</td>
+                </tr>
+                <template v-if="openBrands.has(bk(b))">
+                  <tr v-for="q in quartersOf(b)" :key="q.quarter" class="quarterRow">
+                    <td><span class="quarterName">{{ QUARTER[q.quarter] }} кв.<span v-if="touched.has(`${bk(b)}|${q.quarter}`)" class="dot" title="Изменено последней загрузкой"></span></span></td>
+                    <td></td>
+                    <template v-if="q.row">
+                      <td class="num">{{ fmtShort(q.row.plan_investment) }}</td>
+                      <td class="num">{{ fmtShort(q.row.fact_investment) }}</td>
+                      <td class="num">{{ fmtShort(q.row.plan_turnover) }}</td>
+                      <td class="num">{{ fmtShort(q.row.fact_turnover) }}</td>
+                      <td class="num">{{ execution(q.row) }}</td>
+                      <td class="num">{{ roiOf(q.row) }}</td>
+                    </template>
+                    <td v-else colspan="6" class="noData">нет данных</td>
+                  </tr>
+                </template>
+              </template>
             </template>
           </template>
           <tr v-if="data && !data.networks.length"><td colspan="8" class="muted">За {{ year }} год данных нет. Скачайте шаблон, заполните и загрузите.</td></tr>
@@ -96,11 +117,12 @@ import TdSelect from '../components/TdSelect.vue';
 interface Sums { plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null }
 type Metric = keyof Sums;
 interface Change { network_id: string; brand_id: string; network: string; brand: string; quarter: number; kind: 'changed' | 'added' | 'removed'; metric: Metric | null; before: number | null; after: number | null }
-interface Report { year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number; changes: Change[]; changes_total: number; touched: [string, string][]; at?: string; by?: string }
+interface Report { year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number; changes: Change[]; changes_total: number; touched: ([string, string] | [string, string, number])[]; at?: string; by?: string }
 interface Summary {
   year: number; years: { year: number; rows: number }[];
   networks: ({ network_id: string; network: string; brands: number } & Sums)[];
   brands: ({ network_id: string; brand_id: string; brand: string } & Sums)[];
+  quarters: ({ network_id: string; brand_id: string; quarter: number } & Sums)[];
   last_import: Report | null;
 }
 const METRIC: Record<Metric, string> = { plan_investment: 'План инвестиций', fact_investment: 'Факт инвестиций', plan_turnover: 'План оборота', fact_turnover: 'Факт оборота' };
@@ -114,7 +136,8 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const open = ref(new Set<string>());
 const showChanges = ref(false);
 const report = computed(() => data.value?.last_import ?? null);
-const touched = computed(() => new Set((report.value?.touched ?? []).map(([n, b]) => `${n}|${b}`)));
+// Затронутые ячейки: ключи «сеть|бренд» и «сеть|бренд|квартал» (у старых отчётов квартала нет).
+const touched = computed(() => new Set((report.value?.touched ?? []).flatMap((t) => (t.length === 3 ? [`${t[0]}|${t[1]}`, `${t[0]}|${t[1]}|${t[2]}`] : [`${t[0]}|${t[1]}`]))));
 const touchedNets = computed(() => new Set((report.value?.touched ?? []).map(([n]) => n)));
 const nfFull = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const fmtFull = (v: number | null) => (v === null ? 'пусто' : nfFull.format(v));
@@ -130,6 +153,18 @@ const reportText = computed(() => {
 });
 function toggle(id: string) { const s = new Set(open.value); if (!s.delete(id)) s.add(id); open.value = s; }
 const brandsOf = (id: string) => data.value?.brands.filter((b) => b.network_id === id) ?? [];
+const QUARTER = ['', 'I', 'II', 'III', 'IV'];
+const openBrands = ref(new Set<string>());
+const bk = (b: { network_id: string; brand_id: string }) => `${b.network_id}|${b.brand_id}`;
+function toggleBrand(k: string) { const s = new Set(openBrands.value); if (!s.delete(k)) s.add(k); openBrands.value = s; }
+const quarterMap = computed(() => {
+  const m = new Map<string, Summary['quarters'][number][]>();
+  for (const q of data.value?.quarters ?? []) { const k = bk(q); const list = m.get(k) ?? []; list.push(q); m.set(k, list); }
+  return m;
+});
+const qCount = (b: { network_id: string; brand_id: string }) => quarterMap.value.get(bk(b))?.length ?? 0;
+const quartersOf = (b: { network_id: string; brand_id: string }) => [1, 2, 3, 4].map((quarter) => ({ quarter, row: quarterMap.value.get(bk(b))?.find((q) => q.quarter === quarter) ?? null }));
+const gapBrands = (id: string) => brandsOf(id).filter((b) => qCount(b) < 4).length;
 const execution = (x: Sums) => (x.plan_turnover && x.fact_turnover !== null ? fmtPct((x.fact_turnover / x.plan_turnover) * 100) : '—');
 const roiOf = (x: Sums) => (x.fact_investment && x.fact_turnover !== null ? fmtRoi(x.fact_turnover / x.fact_investment) : '—');
 const now = new Date().getFullYear();
@@ -154,7 +189,8 @@ async function onFile(e: Event) {
     await load();
     // Сразу после загрузки — список изменений открыт, затронутые сети развёрнуты.
     showChanges.value = r.data.changes_total > 0;
-    open.value = new Set(r.data.touched.map(([n]) => n));
+    open.value = new Set(r.data.touched.map((t) => t[0]));
+    openBrands.value = new Set(r.data.touched.map((t) => `${t[0]}|${t[1]}`));
   } catch (x) {
     const err = x as ApiError;
     issuesTitle.value = err.message;
@@ -163,7 +199,7 @@ async function onFile(e: Event) {
     uploading.value = false;
   }
 }
-watch(year, () => { issues.value = []; open.value = new Set(); showChanges.value = false; void load(); });
+watch(year, () => { issues.value = []; open.value = new Set(); openBrands.value = new Set(); showChanges.value = false; void load(); });
 onMounted(async () => {
   announceTitle('Прошлые периоды');
   const first = await api.get<Summary>(`${base()}/prior-periods`);
@@ -183,7 +219,15 @@ onMounted(async () => {
 .netRow td:first-child { font-weight: 500; }
 .netName, .brandName { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .chev { color: var(--muted); flex: none; }
+.brandRow { cursor: pointer; }
 .brandRow td { background: #fcfcfd; color: var(--text-2); }
+.brandRow:hover td, .brandRow:focus-visible td { background: #f5f6f8; }
+.brandRow:focus-visible { outline: none; }
 .brandRow td:first-child { padding-left: 30px; }
+.quarterRow td { background: #fff; color: var(--muted); font-size: 13px; }
+.quarterRow td:first-child { padding-left: 58px; }
+.quarterName { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.quarterRow td.noData { text-align: left; color: var(--amber); }
+.gap { margin-left: 4px; font-size: 11px; padding: 1px 6px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); flex: none; }
 </style>

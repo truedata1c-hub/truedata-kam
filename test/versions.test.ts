@@ -228,6 +228,8 @@ test('прошлые периоды: шаблон, ошибки без изме�
   const [tn, tb] = after1.last_import.touched[0];
   assert.ok(after1.brands.some((b: any) => b.network_id === tn && b.brand_id === tb), 'бренды сети для разворота');
   assert.equal(after1.brands.filter((b: any) => b.network_id === tn).length, after1.networks.find((n: any) => n.network_id === tn).brands);
+  assert.equal(after1.last_import.touched[0].length, 3, 'затронутая ячейка — с кварталом');
+  assert.equal(after1.quarters.filter((q: any) => q.network_id === tn && q.brand_id === tb).length, 4, 'кварталы бренда для разворота');
   // Оставляем одну сеть — после загрузки за 2026 год остаётся только она.
   const keep = ws.getRow(2).getCell(1).value as string;
   const wb2 = new ExcelJS.Workbook();

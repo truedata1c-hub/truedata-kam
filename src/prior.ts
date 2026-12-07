@@ -29,7 +29,9 @@ export interface PriorChange {
 /** Отчёт о загрузке хранится в журнале (после загрузки) и показывается на странице до следующей загрузки. */
 export interface ImportReport {
   year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number;
-  changes: PriorChange[]; changes_total: number; touched: [string, string][];
+  changes: PriorChange[]; changes_total: number;
+  /** Затронутые загрузкой ячейки «сеть · бренд · квартал»; в отчётах до v0.7.12 — только «сеть · бренд». */
+  touched: [string, string, number][];
   at?: string; by?: string;
 }
 const CHANGES_SHOWN = 50;
@@ -42,22 +44,22 @@ function diff(year: number, before: Map<string, Vals>, after: Map<string, Vals>,
   const base = (k: string) => { const [network_id, brand_id, q] = k.split('|') as [string, string, string]; return { network_id, brand_id, quarter: Number(q), ...names(k) }; };
   for (const [k, v] of after) {
     const old = before.get(k);
-    if (!old) { added++; touched.add(k.split('|').slice(0, 2).join('|')); changes.push({ ...base(k), kind: 'added', metric: null, before: null, after: null }); continue; }
+    if (!old) { added++; touched.add(k); changes.push({ ...base(k), kind: 'added', metric: null, before: null, after: null }); continue; }
     let rowChanged = false;
     METRICS.forEach((m, i) => {
       if (same(old[i] ?? null, v[i] ?? null)) return;
       rowChanged = true;
       changes.push({ ...base(k), kind: 'changed', metric: m, before: old[i] ?? null, after: v[i] ?? null });
     });
-    if (rowChanged) { changedRows++; touched.add(k.split('|').slice(0, 2).join('|')); }
+    if (rowChanged) { changedRows++; touched.add(k); }
   }
-  for (const k of before.keys()) if (!after.has(k)) { removed++; touched.add(k.split('|').slice(0, 2).join('|')); changes.push({ ...base(k), kind: 'removed', metric: null, before: null, after: null }); }
+  for (const k of before.keys()) if (!after.has(k)) { removed++; touched.add(k); changes.push({ ...base(k), kind: 'removed', metric: null, before: null, after: null }); }
   const order = { changed: 0, added: 1, removed: 2 } as const;
   changes.sort((a, b) => order[a.kind] - order[b.kind] || a.network.localeCompare(b.network, 'ru') || a.brand.localeCompare(b.brand, 'ru') || a.quarter - b.quarter);
   return {
     year, rows: after.size, replaced: before.size, changed_rows: changedRows, added, removed,
     changes: changes.slice(0, CHANGES_SHOWN), changes_total: changes.length,
-    touched: [...touched].map((t) => t.split('|') as [string, string]),
+    touched: [...touched].map((t) => { const [n, b, q] = t.split('|') as [string, string, string]; return [n, b, Number(q)] as [string, string, number]; }),
   };
 }
 
@@ -89,7 +91,12 @@ export async function summary(ctx: Ctx, year: unknown) {
             sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
        from kam.prior_period p join kam.brand b on b.client_id = p.client_id and b.id = p.brand_id
       where p.client_id=$1 and p.year=$2 group by p.network_id, b.id, b.name order by b.name`, [ctx.clientId, y]);
-  return { year: y, years, networks: rows, brands, last_import: await lastImport(ctx, y) };
+  // Кварталы бренда — третий уровень разворота; пропущенный квартал виден как «нет данных».
+  const { rows: quarters } = await ctx.db.query(
+    `select network_id, brand_id, quarter, plan_investment::float8 plan_investment, fact_investment::float8 fact_investment,
+            plan_turnover::float8 plan_turnover, fact_turnover::float8 fact_turnover
+       from kam.prior_period where client_id=$1 and year=$2 order by quarter`, [ctx.clientId, y]);
+  return { year: y, years, networks: rows, brands, quarters, last_import: await lastImport(ctx, y) };
 }
 
 export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {
