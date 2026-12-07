@@ -287,7 +287,7 @@ onMounted(async () => {
 .grid tfoot td { background: #fcfcfd; border-top: 1px solid var(--line); }
 .cellIn input, .noteIn input { width: 112px; height: 28px; border: 1px solid var(--control); border-radius: 6px; padding: 0 8px; font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 .noteIn input { width: 200px; text-align: left; }
-.cellIn input:focus, .noteIn input:focus { outline: 2px solid var(--purple-line); border-color: var(--purple); }
+.cellIn input:focus, .noteIn input:focus { outline: none; border-color: var(--purple); }
 .warnText { color: #b54708; }
 .dlgFoot { border-top: 1px solid var(--line); }
 </style>

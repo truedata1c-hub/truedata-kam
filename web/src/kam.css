@@ -14,7 +14,7 @@
 button.kpi { cursor: pointer; }
 button.kpi:hover { background: var(--hover); }
 button.kpi[aria-pressed="true"] { border-color: var(--purple-line); background: var(--purple-soft); }
-button.kpi:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+button.kpi:focus-visible { background: var(--hover); }
 .kpiLabel { font-size: 10.5px; line-height: 15px; color: var(--muted); display: flex; align-items: flex-start; gap: 6px; }
 .kpiLabel > .tdIcon { margin-top: 1px; }
 .kpiValue { font-size: 18px; line-height: 26px; font-weight: 700; color: var(--ink); margin-top: 4px; }
@@ -113,7 +113,7 @@ button.kpi:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px
 
 .linkBtn { all: unset; cursor: pointer; color: var(--ink); font-weight: 500; }
 .linkBtn:hover { color: var(--purple); text-decoration: underline; }
-.linkBtn:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: 2px; }
+.linkBtn:focus-visible { background: var(--hover); border-radius: 2px; }
 .linkBtn.accent { color: var(--purple); }
 .actionCell { text-align: right; white-space: nowrap; }
 .actionCell .linkBtn + .linkBtn { margin-left: 14px; }

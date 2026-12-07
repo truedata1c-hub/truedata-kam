@@ -66,7 +66,6 @@ body .q-body--prevent-scroll { overflow: hidden; }
 .navItem .tdIcon { color: var(--muted); }
 .navItem:hover { background: var(--hover); }
 .navItem:focus { outline: none; }
-.navItem:focus-visible { outline: 2px solid var(--purple-line); outline-offset: -2px; }
 .navItem.active { background: var(--active); font-weight: 600; }
 .navItem.disabled { color: var(--faint); cursor: default; }
 .navItem.disabled:hover { background: transparent; }
@@ -286,3 +285,10 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Место под вертикальную полосу прокрутки зарезервировано: при переходе между короткой и длинной страницей
    содержимое не сдвигается вбок (на Windows и на Mac с мышью полоса прокрутки занимает место). */
 html { scrollbar-gutter: stable; }
+
+/* ---------- Фокус: без рамок и обводок ни по клику, ни с клавиатуры (решение Сергея 25–26.11, как в MDM) ----------
+   Видимый фокус с клавиатуры — только мягкий фон, как при наведении. Поля ввода показывают фокус своей рамкой поля. */
+button:focus, a:focus, [role="tab"]:focus, [tabindex]:focus, label:focus, summary:focus { outline: none; }
+button:focus-visible, a:focus-visible, [role="tab"]:focus-visible, [tabindex]:not(input):not(textarea):focus-visible { outline: none; box-shadow: none; }
+.tdBtn:focus-visible, .linkBtn:focus-visible, .tdTabs button:focus-visible, .subTabs button:focus-visible, .navItem:focus-visible, .avatar:focus-visible, .iconBtn:focus-visible { background: var(--hover); }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--hover); }

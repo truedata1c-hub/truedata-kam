@@ -10,7 +10,8 @@
 
     <!-- KPI в области видимости пользователя и выбранного года: компактно, в одну строку; пояснения — в подсказках -->
     <div class="kpiBox"><div class="kpiGrid compact">
-      <button type="button" class="kpi" :aria-pressed="filters.stage === 'ACTIVE' && !filters.overdue" @click="setStage('ACTIVE')">
+      <!-- «Активные» — фильтр по умолчанию, поэтому карточка не выделяется: клик по ней только сбрасывает выбор этапа и просрочки -->
+      <button type="button" class="kpi" @click="setStage('ACTIVE')">
         <span class="kpiLabel">Активные кампании</span>
         <span class="kpiValue">{{ kpi.active }}</span>
         <q-tooltip>Все кампании, кроме отменённых и завершённых</q-tooltip>

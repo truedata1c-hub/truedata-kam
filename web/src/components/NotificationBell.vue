@@ -98,7 +98,7 @@ watch(() => [state.companyId, state.page, state.campaignId], () => { void load()
 .bellList { flex: 1 1 auto; min-height: 0; max-height: 440px; overflow-y: auto; }
 .bellItem { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 8px 1fr; gap: 10px; width: 100%; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--line); }
 .bellItem:hover { background: var(--hover); }
-.bellItem:focus-visible { outline: 2px solid var(--purple-line); outline-offset: -2px; }
+.bellItem:focus-visible { outline: none; background: var(--hover); }
 .bellItem .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; }
 .bellItem.unread .dot { background: var(--purple); }
 .bellItem .txt { display: grid; gap: 2px; min-width: 0; }
