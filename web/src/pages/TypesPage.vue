@@ -16,6 +16,10 @@
           <button class="iconBtn" :disabled="busy || activeIndex(p.row) === activeRows.length - 1" aria-label="Ниже в списках" title="Ниже в списках" @click.stop="move(p.row, 1)"><Icon id="arrow-up" :size="14" style="transform: rotate(180deg)" /></button>
         </template>
       </q-td></template>
+      <template #body-cell-used="p"><q-td :props="p">
+        <template v-if="p.row.campaigns">{{ p.row.campaigns }}<span class="cellSub" style="display: inline; margin-left: 6px">{{ p.row.active ? `в работе ${p.row.active}` : 'все завершены' }}</span></template>
+        <span v-else class="muted">не используется</span>
+      </q-td></template>
       <template #body-cell-days="p"><q-td :props="p">за {{ p.row.control_days }} {{ plural(p.row.control_days, 'день', 'дня', 'дней') }} до начала периода</q-td></template>
     </q-table>
 
@@ -54,7 +58,7 @@ import Icon from '../components/Icon.vue';
 import NumInput from '../components/NumInput.vue';
 import TdSelect from '../components/TdSelect.vue';
 
-interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number }
+interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number; campaigns?: number; active?: number }
 const $q = useQuasar();
 const rows = ref<CType[]>([]);
 const editing = ref<(Omit<CType, 'id'> & { id: string | null }) | null>(null);
@@ -64,6 +68,7 @@ const columns = [
   { name: 'name', label: 'Тип', field: 'name', align: 'left' as const },
   { name: 'split', label: 'Суммы в предложении', field: 'period_split', align: 'left' as const },
   { name: 'days', label: 'Срок согласования (контрольная дата)', field: 'control_days', align: 'left' as const },
+  { name: 'used', label: 'Кампаний', field: 'campaigns', align: 'left' as const },
   { name: 'order', label: '', field: 'sort_order', align: 'right' as const },
 ];
 function open(t: CType | null) {

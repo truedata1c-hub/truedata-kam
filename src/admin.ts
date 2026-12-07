@@ -413,7 +413,12 @@ export const PERIOD_SPLITS = ['MONTH', 'QUARTER', 'FOUR_MONTHS', 'HALF_YEAR', 'W
 
 export async function listTypes(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
-  const { rows } = await ctx.db.query('select id, name, period_split, control_days, archived, sort_order from kam.campaign_type where client_id=$1 order by archived, sort_order, name', [ctx.clientId]);
+  // campaigns / active — сколько кампаний этого типа всего и в работе (без отменённых и завершённых).
+  const { rows } = await ctx.db.query(
+    `select t.id, t.name, t.period_split, t.control_days, t.archived, t.sort_order,
+            count(c.id)::int campaigns, count(c.id) filter (where c.stage <> all(array['CANCELLED','CLOSED']))::int active
+       from kam.campaign_type t left join kam.campaign c on c.client_id = t.client_id and c.type_id = t.id
+      where t.client_id=$1 group by t.client_id, t.id order by t.archived, t.sort_order, t.name`, [ctx.clientId]);
   return { items: rows };
 }
 
