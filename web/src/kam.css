@@ -134,6 +134,10 @@ button.kpi:focus-visible { background: var(--hover); }
 .tableTools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .overdue { color: var(--red); font-weight: 500; }
 .dateIn { width: 150px; }
+/* Строка добавления под таблицей: поля и кнопка в одну линию, поле выбора занимает остаток ширины. */
+.addRow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.addRow > .grow { flex: 1 1 auto; min-width: 0; }
+.addRow > .tdBtn { flex: none; }
 
 /* Встроенный режим: без меню и шапки, только рабочая область. */
 .embedShell { padding: 12px 16px 32px; }

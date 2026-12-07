@@ -78,8 +78,8 @@
             </div>
             <div class="fieldHint">С этого дня сеть можно закрепить за другим КАМом. Ему станут доступны все её кампании.</div>
           </div>
-          <div class="toolbar" style="margin-top: 12px">
-            <TdSelect v-model="newNetwork" :disable="busy" :options="networkOptions" placeholder="Сеть" aria-label="Сеть" style="width: 260px" />
+          <div class="addRow">
+            <TdSelect v-model="newNetwork" :disable="busy" :options="networkOptions" placeholder="Сеть" aria-label="Сеть" class="grow" />
             <q-input v-model="newFrom" :disable="busy" type="date" outlined dense hide-bottom-space class="dateIn" aria-label="С даты" />
             <button class="tdBtn" :disabled="busy || !newNetwork" @click="addAssignment"><Icon id="plus" :size="15" /><span>Закрепить</span></button>
           </div>

@@ -169,6 +169,12 @@ a.tdBtn { text-decoration: none; }
 .q-field__native::placeholder, .q-field__input::placeholder { color: var(--muted); opacity: 1; }
 .q-field--dense .q-field__marginal { color: var(--muted); }
 .q-field--dense .q-field__append { padding-left: 8px; }
+/* Значки внутри поля — крестик очистки и знак ошибки — компактные, 16px, а не 24px по умолчанию Quasar. */
+.q-field .q-field__focusable-action,
+.q-field--error .q-field__append > .q-icon:not(.q-select__dropdown-icon) { font-size: 16px; }
+.q-field .q-field__focusable-action { color: #98a2b3; opacity: 1; }
+.q-field .q-field__focusable-action:hover { color: var(--muted); }
+.q-field--error .q-field__append > .q-icon:not(.q-select__dropdown-icon):not(.q-field__focusable-action) { color: var(--red); }
 .q-field--dense .q-field__bottom { padding: 4px 2px 0; font-size: 11px; line-height: 15px; }
 .q-field--error .q-field__bottom { color: var(--red); }
 .q-field--outlined.q-field--error .q-field__control:after { border-width: 1px; border-color: #fda29b; }
@@ -215,7 +221,7 @@ input[type="date"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: po
 /* Простая таблица внутри карточки */
 .miniTable { width: 100%; border-collapse: collapse; font-size: 12px; }
 .miniTable th { text-align: left; font-weight: 500; font-size: 11.5px; color: var(--text-2); background: #f9fafb; padding: 7px 10px; border-bottom: 1px solid var(--line); }
-.miniTable td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.miniTable td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 .miniTable tr:last-child td { border-bottom: 0; }
 .miniTable tr.inactive td { color: var(--faint); }
 .miniWrap { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; overflow: clip; }

@@ -152,7 +152,7 @@ onMounted(async () => {
 .tplSteps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; }
 .tplSteps .dot { width: 20px; height: 20px; border-radius: 50%; background: var(--purple-soft); color: var(--purple); display: grid; place-items: center; font-size: 11px; font-weight: 600; }
 .miniTable :deep(.selectCtl) { width: 100%; }
-.miniTable td { vertical-align: middle; }
+
 .actionCell { white-space: nowrap; }
 .tplApplies { font-size: 11.5px; line-height: 16px; color: var(--text-2); margin-bottom: 8px; }
 .tplTolerance { margin-top: 8px; cursor: help; }
