@@ -26,7 +26,7 @@
         <div>{{ reportText }}</div>
         <template v-if="report.changes_total">
           <button class="tdBtn compact" style="margin-top: 6px" @click="showChanges = !showChanges">
-            <Icon :id="showChanges ? 'chevron-up' : 'chevron-down'" :size="13" /> {{ showChanges ? 'Скрыть изменения' : `Показать изменения · ${report.changes_total}` }}</button>
+            <Icon :id="showChanges ? 'chevron-up' : 'chevron-down'" :size="13" /> {{ showChanges ? 'Скрыть изменения' : `Показать изменения · ${changesLabel}` }}</button>
           <table v-if="showChanges" class="miniTable changes">
             <thead><tr><th>Сеть · бренд</th><th>Квартал</th><th>Показатель</th><th class="num">Было, {{ cur.sign }}</th><th class="num">Стало, {{ cur.sign }}</th></tr></thead>
             <tbody>
@@ -137,19 +137,33 @@ const open = ref(new Set<string>());
 const showChanges = ref(false);
 const report = computed(() => data.value?.last_import ?? null);
 // Затронутые ячейки: ключи «сеть|бренд» и «сеть|бренд|квартал» (у старых отчётов квартала нет).
-const touched = computed(() => new Set((report.value?.touched ?? []).flatMap((t) => (t.length === 3 ? [`${t[0]}|${t[1]}`, `${t[0]}|${t[1]}|${t[2]}`] : [`${t[0]}|${t[1]}`]))));
-const touchedNets = computed(() => new Set((report.value?.touched ?? []).map(([n]) => n)));
+// Отчёты до v0.7.12 хранят только «сеть|бренд» — кварталы добираем из списка изменений, где квартал есть всегда.
+const touched = computed(() => {
+  const r = report.value;
+  const keys = (r?.touched ?? []).flatMap((t) => (t.length === 3 ? [`${t[0]}|${t[1]}`, `${t[0]}|${t[1]}|${t[2]}`] : [`${t[0]}|${t[1]}`]));
+  for (const c of r?.changes ?? []) keys.push(`${c.network_id}|${c.brand_id}`, `${c.network_id}|${c.brand_id}|${c.quarter}`);
+  return new Set(keys);
+});
+const touchedNets = computed(() => new Set([...touched.value].map((k) => k.split('|')[0]!)));
 const nfFull = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const fmtFull = (v: number | null) => (v === null ? 'пусто' : nfFull.format(v));
 const plural = (n: number, one: string, few: string, many: string) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+// В списке изменений: по записи на каждое изменённое значение и на каждую добавленную или удалённую строку.
+const changesLabel = computed(() => {
+  const r = report.value!;
+  const rows = r.added + r.removed, values = r.changes_total - rows;
+  const parts = [];
+  if (values) parts.push(`${values} ${plural(values, 'значение', 'значения', 'значений')}`);
+  if (rows) parts.push(`${rows} ${plural(rows, 'строка', 'строки', 'строк')}`);
+  return parts.join(' и ');
+});
 const reportTitle = computed(() => (report.value?.at ? 'Последняя загрузка' : 'Загрузка завершена'));
 const reportText = computed(() => {
   const r = report.value!;
   const rows = `${r.rows} ${plural(r.rows, 'строка', 'строки', 'строк')}`;
   if (!r.replaced) return `Загружено ${rows}. Раньше данных за ${r.year} год не было.`;
   if (!r.changes_total) return `Загружено ${rows}. Данные не изменились — файл совпадает с загруженным ранее.`;
-  const parts = [`изменено ${r.changed_rows}`, `добавлено ${r.added}`, `удалено ${r.removed}`];
-  return `Загружено ${rows}: ${parts.join(', ')}. Затронутые сети и бренды отмечены точкой.`;
+  return `Загружено ${rows}: изменено строк — ${r.changed_rows}, добавлено — ${r.added}, удалено — ${r.removed}. Затронутые сети, бренды и кварталы отмечены точкой.`;
 });
 function toggle(id: string) { const s = new Set(open.value); if (!s.delete(id)) s.add(id); open.value = s; }
 const brandsOf = (id: string) => data.value?.brands.filter((b) => b.network_id === id) ?? [];
