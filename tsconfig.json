@@ -12,5 +12,8 @@
     "sourceMap": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "test/**/*.ts"]
+  "include": ["src/**/*.ts", "test/**/*.ts"],
+  // Тесты кода интерфейса (test/web-*.test.ts) импортируют web/src, которого нет при сборке сервера в Docker;
+  // их запускает npm test через tsx, а типы проверяет сборка web (vue-tsc).
+  "exclude": ["test/web-*.test.ts"]
 }
