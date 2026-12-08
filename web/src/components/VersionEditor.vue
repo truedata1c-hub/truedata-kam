@@ -134,7 +134,16 @@
                 <span>Пропорционально факту {{ draft?.prior_label || 'прошлого года' }}<small>{{ spreadHasPrior ? spreadPriorNote : 'По этим брендам нет факта прошлого года' }}</small></span></label>
               <label class="radioLine"><input v-model="spread.basis" type="radio" value="even" /><span>Поровну<small>Одинаково по брендам и периодам</small></span></label>
             </div>
-            <div class="full note">Бренды: {{ spreadBrands.map((b) => b.name).join(', ') || '—' }}. Пустое поле — этот показатель не меняется.</div>
+            <!-- Новые бренды (без факта прошлого года) при раскладке «по факту» не трогаются: их бюджет — отдельное решение КАМа -->
+            <div v-if="spread.basis === 'prior' && spreadNew.length" class="full banner" :class="spreadNewEmpty ? 'warn' : 'info'">
+              <Icon :id="spreadNewEmpty ? 'alert-triangle' : 'info-circle'" :size="15" />
+              <span v-if="spreadNewEmpty"><b>Цифры новых брендов не введены:</b> {{ spreadNew.map((b) => b.name).join(', ') }} — без факта {{ draft?.prior_label }} {{ spreadNew.length === 1 ? 'он останется пустым' : 'они останутся пустыми' }}. Введите их в таблице, затем распределите итог.</span>
+              <span v-else><b>Новые бренды без факта {{ draft?.prior_label }}:</b> {{ spreadNew.map((b) => b.name).join(', ') }} — {{ spreadNew.length === 1 ? 'его' : 'их' }} цифры не меняются (сейчас {{ fixedText }}).</span>
+            </div>
+            <div class="full note">
+              <template v-if="spread.basis === 'prior'">По {{ spreadOld.length }} {{ plural(spreadOld.length, 'бренду', 'брендам', 'брендам') }} с фактом {{ draft?.prior_label }} распределится: {{ restText }}.</template>
+              <template v-else>Бренды: {{ spreadBrands.map((b) => b.name).join(', ') || '—' }}.</template>
+              Пустое поле — этот показатель не меняется.</div>
           </div>
           <div v-if="spreadErr" class="formError" role="alert">{{ spreadErr }}</div>
         </div>
@@ -151,7 +160,7 @@ import { useBackToClose } from '../backClose';
 import { api } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
-import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, numberToText, regroupInput } from '../format';
+import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, numberToText, plural, regroupInput } from '../format';
 import type { Doc, Draft, Money, PriorView } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
@@ -223,6 +232,19 @@ const spread = reactive<{ investment: number | null; turnover: number | null; ba
 // Бренды для раскладки: строки таблицы; если таблица пуста — бренды с фактом прошлого года.
 const spreadBrands = computed(() => (rows.value.length ? rows.value : Object.keys(draft.value?.prior ?? {}).map((id) => ({ id, name: brandName(id) }))));
 const spreadHasPrior = computed(() => spreadBrands.value.some((b) => (prior(b.id)?.fact_investment ?? 0) > 0 || (prior(b.id)?.fact_turnover ?? 0) > 0));
+// Новый бренд — без факта прошлого года ни по инвестициям, ни по обороту.
+const hasFact = (id: string) => (prior(id)?.fact_investment ?? 0) > 0 || (prior(id)?.fact_turnover ?? 0) > 0;
+const spreadNew = computed(() => spreadBrands.value.filter((b) => !hasFact(b.id)));
+const spreadOld = computed(() => spreadBrands.value.filter((b) => hasFact(b.id)));
+// Цифры брендов без факта по показателю — остаются как есть и вычитаются из общей суммы.
+const fixedSum = (m: Metric) => spreadBrands.value.filter((b) => !((m === 'investment' ? prior(b.id)?.fact_investment : prior(b.id)?.fact_turnover) ?? 0))
+  .reduce((a, b) => a + rowTotal(b.id)[m], 0);
+const spreadNewEmpty = computed(() => spreadNew.value.every((b) => !rowTotal(b.id).investment && !rowTotal(b.id).turnover));
+const fixedText = computed(() => `инвестиции ${fmtShort(fixedSum('investment'))}, оборот ${fmtShort(fixedSum('turnover'))}`);
+const restText = computed(() => [
+  spread.investment ? `инвестиции ${fmtShort(spread.investment - fixedSum('investment'))}` : '',
+  spread.turnover ? `оборот ${fmtShort(spread.turnover - fixedSum('turnover'))}` : '',
+].filter(Boolean).join(', ') || '—');
 const spreadPriorNote = computed(() => draft.value?.prior_periods ? 'по брендам и кварталам — как в прошлом году' : 'по брендам; по периодам — поровну');
 function openSpread() {
   spreadErr.value = '';
@@ -247,14 +269,23 @@ function applySpread() {
   const brands = spreadBrands.value;
   if (!brands.length) { spreadErr.value = 'Нет брендов для раскладки. Добавьте бренды кнопкой «Добавить бренд».'; return; }
   if (!spread.investment && !spread.turnover) { spreadErr.value = 'Укажите инвестиции или оборот за период.'; return; }
+  // «По факту»: бренды без факта по показателю сохраняют свои цифры, остаток делится между брендами с фактом.
+  for (const m of ['investment', 'turnover'] as const) {
+    const total = spread[m];
+    if (!total || spread.basis !== 'prior') continue;
+    const rest = total - fixedSum(m);
+    if (rest < 0) { spreadErr.value = `Цифры новых брендов (${m === 'investment' ? 'инвестиции' : 'оборот'} ${fmtShort(fixedSum(m))}) больше общей суммы. Увеличьте сумму или уменьшите цифры новых брендов.`; return; }
+  }
   for (const b of brands) ensureRow(b.id);
   for (const m of ['investment', 'turnover'] as const) {
     const total = spread[m];
     if (!total) continue;
+    const factOf = (id: string) => (m === 'investment' ? prior(id)?.fact_investment : prior(id)?.fact_turnover) ?? 0;
+    const target = spread.basis === 'prior' ? brands.filter((b) => factOf(b.id) > 0) : brands;
+    const amount = spread.basis === 'prior' ? total - fixedSum(m) : total;
     // Вес бренда — факт прошлого года по показателю; вес периода внутри бренда — факт квартала или поровну.
-    const brandW = brands.map((b) => (spread.basis === 'prior' ? (m === 'investment' ? prior(b.id)?.fact_investment : prior(b.id)?.fact_turnover) ?? 0 : 1));
-    const byBrand = split(total, brandW);
-    brands.forEach((b, i) => {
+    const byBrand = split(amount, target.map((b) => (spread.basis === 'prior' ? factOf(b.id) : 1)));
+    target.forEach((b, i) => {
       const pp = draft.value!.prior_periods?.[b.id];
       const periodW = periods.map((p) => (spread.basis === 'prior' && pp ? pp[p.key]?.[m] ?? 0 : 1));
       const byPeriod = split(byBrand[i] ?? 0, periodW);
