@@ -35,6 +35,8 @@ export const state = reactive({
   campaignId: null as string | null,
   ref: null as Reference | null,
   pendingDecisions: 0,
+  /** Куда смотреть после перехода из уведомления: место в карточке кампании, которое подсвечивается (seq — новый переход к тому же месту). */
+  focus: null as { campaignId: string; target: string; seq: number } | null,
   /** Бренд адреса (§13.3.1): логотип и названия; до входа — из /brand. */
   brand: { code: 'TRUEDATA', company: 'TrueData', product: 'PharmaCheck', title: 'PharmaCheck · Переговоры', logo: '/truedata-logo.png', mark: '/favicon.png' } as Brand,
 });
@@ -88,6 +90,11 @@ export function readRoute() {
   if (a === 'decisions' || a === 'analytics') { state.page = a; return; }
   if (a === 'truedata' && b === 'companies') { state.page = 'companies'; return; }
   state.page = 'portfolio';
+}
+/** Открыть кампанию и показать место, к которому относится событие (из уведомления). */
+export function goFocus(campaignId: string, target: string) {
+  state.focus = { campaignId, target, seq: Date.now() };
+  go('campaign', campaignId);
 }
 export function go(page: Page, id?: string) {
   const hash = page === 'campaign' ? `#/campaign/${id}` : page === 'companies' ? '#/truedata/companies' : ADMIN_PAGES.includes(page) ? `#/admin/${page}` : `#/${page}`;

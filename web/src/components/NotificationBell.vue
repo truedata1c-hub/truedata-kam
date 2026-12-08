@@ -9,10 +9,15 @@
           <button v-if="unread" class="tdBtn compact" @click="readAll">Прочитать все</button>
         </div>
         <div class="bellList">
-          <button v-for="n in items" :key="n.id" v-close-popup class="bellItem" :class="{ unread: !n.read_at }" @click="open(n)">
-            <span class="dot" />
-            <span class="txt"><span class="t">{{ n.title }}</span><span v-if="n.body" class="b">{{ n.body }}</span><time>{{ KIND_LABEL[n.kind] ?? '' }} · {{ fmtTime(n.created_at) }}</time></span>
-          </button>
+          <!-- Клик по уведомлению открывает кампанию и показывает место события; галочка — отметить прочитанным, не уходя. -->
+          <div v-for="n in items" :key="n.id" class="bellItem" :class="{ unread: !n.read_at }">
+            <button v-close-popup class="bellMain" :title="n.campaign_id ? 'Открыть кампанию' : undefined" @click="open(n)">
+              <span class="dot" />
+              <span class="txt"><span class="t">{{ n.title }}</span><span v-if="n.body" class="b">{{ n.body }}</span><time>{{ KIND_LABEL[n.kind] ?? '' }} · {{ fmtTime(n.created_at) }}</time></span>
+              <Icon v-if="n.campaign_id" id="chevron-right" :size="16" class="go" />
+            </button>
+            <button v-if="!n.read_at" class="bellRead" aria-label="Отметить прочитанным" title="Отметить прочитанным" @click="markRead(n)"><Icon id="check" :size="14" /></button>
+          </div>
           <div v-if="!items.length" class="muted" style="padding: 16px">Уведомлений нет.</div>
         </div>
         <div class="bellFoot"><button v-close-popup class="tdBtn compact" @click="prefsOpen = true">Настроить письма</button></div>
@@ -41,7 +46,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, go, state, refreshPending } from '../store';
+import { base, goFocus, state, refreshPending } from '../store';
 import { useCommand } from '../command';
 import { fmtTime } from '../format';
 import Icon from './Icon.vue';
@@ -66,13 +71,20 @@ async function load() {
     unread.value = r.unread;
   } catch { /* значок не критичен */ }
 }
+// Место в карточке кампании, к которому относится событие.
+const FOCUS: Record<string, string> = {
+  STEP_ASSIGNED: 'approval', STEP_REMINDER: 'approval', STEP_OVERDUE: 'approval', DECISION: 'approval', APPROVED: 'approval', RETURNED: 'approval',
+  VERSION_CHANGED: 'offer', CONTROL_OVERDUE: 'deadline', MENTION: 'comments', CONFIRMED: 'stage',
+};
+async function markRead(n: N) {
+  if (n.read_at) return;
+  n.read_at = new Date().toISOString();
+  unread.value = Math.max(0, unread.value - 1);
+  try { await api.post(`${base()}/notifications/read`, { ids: [n.id] }); } catch { n.read_at = null; unread.value++; }
+}
 async function open(n: N) {
-  if (!n.read_at) {
-    await api.post(`${base()}/notifications/read`, { ids: [n.id] });
-    n.read_at = new Date().toISOString();
-    unread.value = Math.max(0, unread.value - 1);
-  }
-  if (n.campaign_id) go('campaign', n.campaign_id);
+  void markRead(n);
+  if (n.campaign_id) goFocus(n.campaign_id, FOCUS[n.kind] ?? 'top');
 }
 async function readAll() {
   await api.post(`${base()}/notifications/read`, { all: true });
@@ -96,9 +108,18 @@ watch(() => [state.companyId, state.page, state.campaignId], () => { void load()
 .bellHead { display: flex; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bellMenu { display: flex; flex-direction: column; max-height: 540px; }
 .bellList { flex: 1 1 auto; min-height: 0; max-height: 440px; overflow-y: auto; }
-.bellItem { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 8px 1fr; gap: 10px; width: 100%; padding: 10px 14px; cursor: pointer; border-bottom: 1px solid var(--line); }
-.bellItem:hover { background: var(--hover); }
-.bellItem:focus-visible { outline: none; background: var(--hover); }
+.bellItem { position: relative; border-bottom: 1px solid var(--line); }
+.bellItem:hover, .bellItem:focus-within { background: var(--hover); }
+.bellMain { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 8px 1fr 16px; gap: 10px; width: 100%; padding: 10px 14px; cursor: pointer; }
+.bellMain:focus-visible { outline: none; }
+.bellMain .go { align-self: center; color: var(--muted); opacity: 0; transition: opacity 0.12s; }
+.bellItem:hover .go, .bellMain:focus-visible .go { opacity: 1; }
+/* Галочка «прочитано» — при наведении, слева от стрелки «открыть». */
+.bellRead { all: unset; position: absolute; top: 50%; transform: translateY(-50%); right: 36px; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center;
+  color: var(--text-2); background: #fff; border: 1px solid var(--line); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
+.bellItem:hover .bellRead, .bellRead:focus-visible { opacity: 1; }
+.bellRead:hover { color: var(--purple); border-color: var(--purple); }
+.bellRead:focus-visible { outline: 2px solid var(--purple); outline-offset: 1px; }
 .bellItem .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; }
 .bellItem.unread .dot { background: var(--purple); }
 .bellItem .txt { display: grid; gap: 2px; min-width: 0; }

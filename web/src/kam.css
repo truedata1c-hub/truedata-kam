@@ -221,3 +221,13 @@ a.tdBtn { text-decoration: none; }
   background: var(--amber-soft); border: 1px solid #f2d49b; color: #7a4e14; font-size: 13px; }
 .impBar .spacer { flex: 1; }
 .impBar .tdBtn { flex: none; }
+
+/* Переход из уведомления: место события подсвечивается фиолетовой рамкой на ~2 с. */
+[data-focus] { scroll-margin-top: 16px; }
+@keyframes focusFlash {
+  0%, 60% { box-shadow: 0 0 0 3px var(--purple), 0 0 0 7px rgba(105, 65, 198, 0.18); }
+  100% { box-shadow: 0 0 0 3px rgba(105, 65, 198, 0), 0 0 0 7px rgba(105, 65, 198, 0); }
+}
+.focusFlash { animation: focusFlash 2.4s ease-out; border-radius: 10px; }
+.metaTag.focusFlash { border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .focusFlash { animation: none; box-shadow: 0 0 0 3px var(--purple); } }

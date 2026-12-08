@@ -19,11 +19,11 @@
         <span class="metaTag">{{ campaignNo(c.number) }}</span>
         <span class="metaTag">{{ c.type.name }}</span>
         <span class="metaTag"><Icon id="calendar" :size="12" />{{ fmtPeriod(c.period_from, c.period_to) }}</span>
-        <span class="metaTag" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
+        <span class="metaTag" data-focus="deadline" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
         <span class="metaTag"><Icon id="user-01" :size="12" />{{ c.owner.name }}</span>
         <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
       </div>
-      <div class="steps" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
+      <div class="steps" data-focus="stage" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
         <div v-for="(s, i) in STAGES" :key="s" class="step" :class="{ done: i < currentIndex, current: i === currentIndex }" :aria-current="i === currentIndex ? 'step' : undefined">
           <span class="num"><Icon v-if="i < currentIndex" id="check" :size="12" /><template v-else>{{ i + 1 }}</template></span>
           <span class="txt">{{ STAGE_LABEL[s] }}</span>
@@ -51,7 +51,7 @@
     </div>
 
     <!-- Предложение — на всю ширину карточки: широкая таблица с предупреждениями не помещается в левую колонку (решение 08.12.2026). -->
-    <div class="panel offerPanel">
+    <div class="panel offerPanel" data-focus="offer">
       <div class="panelHead offerHead">
         <!-- Главный блок кампании: условия, которые согласуют. Номер — показанной версии; старая версия помечена. -->
         <div class="panelTitle">Предложение<template v-if="version"> · версия {{ version.number }}</template></div>
@@ -147,8 +147,8 @@
       </div>
 
       <div class="stack">
-      <ApprovalPanel :campaign-id="c.id" :etag="etag" :view="approval" @changed="onApprovalChanged" />
-      <CommentsPanel :campaign-id="c.id" />
+      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" @changed="onApprovalChanged" />
+      <CommentsPanel data-focus="comments" :campaign-id="c.id" />
       <div class="panel">
         <div class="panelHead"><div class="panelTitle">История</div></div>
         <div class="panelBody">
@@ -190,10 +190,10 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { computed, inject, onMounted, ref } from 'vue';
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
-import { base, go, announceTitle, refreshPending, openInPlatform } from '../store';
+import { base, go, announceTitle, refreshPending, openInPlatform, state } from '../store';
 import { useCommand } from '../command';
 import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from '../components/Icon.vue';
@@ -332,5 +332,23 @@ async function afterSave(warnings: { message: string }[]) {
   await load();
 }
 
-onMounted(async () => { await load(); if (c.value) await Promise.all([loadVersions(), loadDocs(), loadApproval()]); });
+onMounted(async () => { await load(); if (c.value) await Promise.all([loadVersions(), loadDocs(), loadApproval()]); showFocus(); });
+// Переход из уведомления: прокрутить к месту события и подсветить его на пару секунд.
+// Нет такого места (панель не показана) — к началу карточки. Та же кампания — без перезагрузки.
+let flashTimer: ReturnType<typeof setTimeout> | undefined;
+async function showFocus() {
+  const f = state.focus;
+  if (!f || !c.value || f.campaignId !== c.value.id) return;
+  state.focus = null;
+  await nextTick();
+  const el = document.querySelector<HTMLElement>(`[data-focus="${f.target}"]`) ?? document.querySelector<HTMLElement>('.headPanel');
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: f.target === 'deadline' || f.target === 'stage' ? 'center' : 'start' });
+  document.querySelectorAll('.focusFlash').forEach((x) => x.classList.remove('focusFlash'));
+  void el.offsetWidth;
+  el.classList.add('focusFlash');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('focusFlash'), 2400);
+}
+watch(() => state.focus?.seq, () => { void showFocus(); });
 </script>
