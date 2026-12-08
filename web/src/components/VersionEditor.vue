@@ -160,7 +160,7 @@ import { useBackToClose } from '../backClose';
 import { api } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
-import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, numberToText, plural, regroupInput } from '../format';
+import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, moneyText, plural, regroupInput, tidyMoneyText } from '../format';
 import type { Doc, Draft, Money, PriorView } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
@@ -291,18 +291,17 @@ function applySpread() {
       const byPeriod = split(byBrand[i] ?? 0, periodW);
       periods.forEach((p, j) => {
         const k = key(b.id, p.key);
-        values[k] = { ...(values[k] ?? { investment: '', turnover: '' }), [m]: byPeriod[j] ? numberToText(byPeriod[j]!, 0) : '' };
+        values[k] = { ...(values[k] ?? { investment: '', turnover: '' }), [m]: byPeriod[j] ? moneyText(byPeriod[j]!) : '' };
       });
     });
   }
   spreadOpen.value = false;
 }
 
-// Нулевые копейки убираются при выходе из ячейки: «200 000,00» → «200 000»; «200 000,50» остаётся.
+// При выходе из ячейки число приводится к виду денег: «200 000,00» → «200 000», «200 000,5» → «200 000,50».
 function tidy(b: string, p: string) {
   const v = values[key(b, p)]?.[metric.value];
-  const n = parseNum(v);
-  if (v && !Number.isNaN(n) && Number.isInteger(n)) setVal(b, p, numberToText(n, 0));
+  if (v) setVal(b, p, tidyMoneyText(v));
 }
 
 // Строки брендов всегда по алфавиту: добавленный бренд встаёт на своё место, а не в конец.
@@ -335,7 +334,7 @@ function removeRow(id: string) {
 function fill(cells: { brand_id: string; period_key: string; investment: number; turnover: number }[]) {
   for (const c of cells) {
     ensureRow(c.brand_id);
-    values[key(c.brand_id, c.period_key)] = { investment: c.investment ? numberToText(c.investment) : '', turnover: c.turnover ? numberToText(c.turnover) : '' };
+    values[key(c.brand_id, c.period_key)] = { investment: c.investment ? moneyText(c.investment) : '', turnover: c.turnover ? moneyText(c.turnover) : '' };
   }
 }
 // Вставка блока из Excel: строки — бренды вниз от текущей, столбцы — периоды вправо.
@@ -348,7 +347,7 @@ function onPaste(e: ClipboardEvent, ri: number, ci: number) {
   lines.forEach((cols, dr) => {
     const row = rows.value[ri + dr];
     if (!row) return;
-    cols.forEach((v, dc) => { const p = periods[ci + dc]; if (p) setVal(row.id, p.key, groupNumberText(v.trim())); });
+    cols.forEach((v, dc) => { const p = periods[ci + dc]; if (p) setVal(row.id, p.key, tidyMoneyText(groupNumberText(v.trim()))); });
   });
 }
 

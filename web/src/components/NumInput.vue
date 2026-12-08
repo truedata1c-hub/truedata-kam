@@ -1,5 +1,5 @@
 <template>
-  <q-input ref="field" :model-value="text" outlined dense hide-bottom-space inputmode="decimal" autocomplete="off" @update:model-value="onInput" />
+  <q-input ref="field" :model-value="text" outlined dense hide-bottom-space inputmode="decimal" autocomplete="off" @update:model-value="onInput" @blur="tidy" />
 </template>
 
 <script setup lang="ts">
@@ -7,17 +7,23 @@
 // Наружу — число или null (пусто). Остальные свойства q-input (suffix, aria-label, error, style) передаются как есть.
 import { nextTick, ref, watch } from 'vue';
 import type { QInput } from 'quasar';
-import { groupNumberText, numberToText, parseNumberText, placeCaret } from '../format';
+import { groupNumberText, moneyText, numberToText, parseNumberText, placeCaret } from '../format';
 
 const props = withDefaults(defineProps<{ modelValue: number | string | null | undefined; decimals?: number }>(), { decimals: 2 });
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>();
 const field = ref<QInput>();
 const toNum = (v: number | string | null | undefined) => (v === '' || v === null || v === undefined ? null : Number(v));
-const text = ref(numberToText(toNum(props.modelValue), props.decimals));
+// Две цифры после запятой — деньги: целое без копеек, дробное — ровно две цифры («1 000,50»).
+const show = (v: number | null) => (props.decimals === 2 ? moneyText(v) : numberToText(v, props.decimals));
+const text = ref(show(toNum(props.modelValue)));
 
 watch(() => props.modelValue, (v) => {
-  if (parseNumberText(text.value) !== toNum(v)) text.value = numberToText(toNum(v), props.decimals);
+  if (parseNumberText(text.value) !== toNum(v)) text.value = show(toNum(v));
 });
+function tidy() {
+  const n = parseNumberText(text.value);
+  if (n !== null) text.value = show(n);
+}
 
 function onInput(v: string | number | null) {
   const el = field.value?.getNativeElement() as HTMLInputElement | undefined;
