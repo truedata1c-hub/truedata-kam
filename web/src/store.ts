@@ -149,7 +149,7 @@ export function announceTitle(title: string) {
   toParent({ type: 'kam:title', title });
 }
 
-/** Число шагов, ждущих решения пользователя (значок у «Мои решения»). */
+/** Число шагов, ждущих решения пользователя (значок у «Согласование»). */
 export async function refreshPending() {
   if (!state.companyId) return;
   try { state.pendingDecisions = (await api.get<{ pending: number }>(`${base()}/my-decisions/count`)).pending; } catch { /* значок не критичен */ }

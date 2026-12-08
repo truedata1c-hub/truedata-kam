@@ -112,7 +112,7 @@ test('сценарий 6: отправка без версии или без о�
   assert.equal((await submit('dmitry.petrov', cid)).json.error.code, 'JUSTIFICATION_REQUIRED');
 });
 
-test('полный маршрут, «Мои решения», отзыв после решения запрещён; сценарий 12: новая версия после согласования', async () => {
+test('полный маршрут, «Согласование», отзыв после решения запрещён; сценарий 12: новая версия после согласования', async () => {
   const cid = await campaignWithVersion('ilya.ivanov', 'Норман', 'Годовые условия', 4_000_000);
   assert.equal((await submit('ilya.ivanov', cid)).status, 201);
   const queue = await call(`${C(env)}/my-decisions`, { as: 'sergey.volkov' });

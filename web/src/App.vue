@@ -51,9 +51,9 @@
           <q-tooltip v-if="collapsed" anchor="center right" self="center left">Переговоры</q-tooltip>
         </button>
         <button class="navItem sub" :class="{ active: state.page === 'decisions' }" :aria-current="state.page === 'decisions' ? 'page' : undefined" @click="go('decisions')">
-          <Icon id="inbox-01" :size="15" /><span>Мои решения</span>
+          <Icon id="inbox-01" :size="15" /><span>Согласование</span>
           <span v-if="state.pendingDecisions && !collapsed" class="navBadge">{{ state.pendingDecisions }}</span>
-          <q-tooltip v-if="collapsed" anchor="center right" self="center left">Мои решения</q-tooltip>
+          <q-tooltip v-if="collapsed" anchor="center right" self="center left">Согласование</q-tooltip>
         </button>
         <button v-if="can('ANALYTICS')" class="navItem sub" :class="{ active: state.page === 'analytics' }" :aria-current="state.page === 'analytics' ? 'page' : undefined" @click="go('analytics')">
           <Icon id="bar-chart-square-02" :size="15" /><span>Аналитика</span>
@@ -187,7 +187,7 @@ const adminPage = computed(() => adminNav.some((a) => a.page === state.page));
 const adminTitle = computed(() => adminNav.find((a) => a.page === state.page)?.label ?? '');
 const embedTabs = computed(() => [
   { page: 'portfolio' as Page, label: 'Кампании', active: state.page === 'portfolio' || state.page === 'campaign', disabled: false, hint: '' },
-  { page: 'decisions' as Page, label: state.pendingDecisions ? `Мои решения · ${state.pendingDecisions}` : 'Мои решения', active: state.page === 'decisions', disabled: false, hint: '' },
+  { page: 'decisions' as Page, label: state.pendingDecisions ? `Согласование · ${state.pendingDecisions}` : 'Согласование', active: state.page === 'decisions', disabled: false, hint: '' },
   ...(can('ANALYTICS') ? [{ page: 'analytics' as Page, label: 'Аналитика', active: state.page === 'analytics', disabled: false, hint: '' }] : []),
   ...(isAdmin.value ? [{ page: 'users' as Page, label: 'Настройки', active: adminPage.value, disabled: false, hint: '' }] : []),
   ...(state.me?.platform_admin ? [{ page: 'companies' as Page, label: 'Компании', active: state.page === 'companies', disabled: false, hint: '' }] : []),

@@ -2,14 +2,14 @@
   <div>
     <div class="pageHead">
       <div style="flex: 1">
-        <div class="pageTitle">Мои решения</div>
-        <div class="note">Кампании, по которым вы согласующий текущего шага или замещаете согласующего.</div>
+        <div class="pageTitle">Согласование</div>
+        <div class="note">Кампании, где решение по шагу согласования за вами — как согласующим или заместителем.</div>
       </div>
     </div>
     <div class="toolbar" style="margin-bottom: 12px">
       <div class="tdTabs" role="tablist" aria-label="Решения">
         <button role="tab" :class="{ active: tab === 'active' }" :aria-selected="tab === 'active'" @click="tab = 'active'">Ждут решения<span v-if="pending" class="navBadge" style="margin-left: 6px">{{ pending }}</span></button>
-        <button role="tab" :class="{ active: tab === 'done' }" :aria-selected="tab === 'done'" @click="tab = 'done'">Решённые мной</button>
+        <button role="tab" :class="{ active: tab === 'done' }" :aria-selected="tab === 'done'" @click="tab = 'done'">Рассмотренные</button>
       </div>
     </div>
     <div class="panel" style="margin-bottom: 12px">
@@ -71,7 +71,7 @@ async function load() {
   } finally { loading.value = false; }
 }
 watch(tab, load);
-onMounted(() => { announceTitle('Мои решения'); void load(); });
+onMounted(() => { announceTitle('Согласование'); void load(); });
 </script>
 
 <style scoped>
