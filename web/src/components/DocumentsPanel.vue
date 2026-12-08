@@ -11,20 +11,24 @@
       <div v-if="!shown.length" class="muted">Документов пока нет. Загрузите предложение, ответ сети или протокол встречи — файлы хранятся как есть.</div>
       <div v-else class="miniWrap">
         <table class="miniTable">
-          <thead><tr><th>Документ</th><th style="width: 170px">Тип</th><th style="width: 150px">Загрузил</th><th style="width: 160px"></th></tr></thead>
+          <thead><tr><th>Документ</th><th style="width: 150px">Загрузил</th><th style="width: 72px"></th></tr></thead>
           <tbody>
-            <tr v-for="d in shown" :key="d.id" :class="{ inactive: d.archived_at }">
+            <!-- Документ открывается кликом по строке: PDF и картинки — просмотр, остальное — скачивание. Действия — значки справа. -->
+            <tr v-for="d in shown" :key="d.id" class="docRow" :class="{ inactive: d.archived_at }" tabindex="0"
+                @click="openDoc(d)" @keydown.enter.prevent="openDoc(d)">
               <td>
-                <div style="font-weight: 500; word-break: break-word">{{ d.file_name }}</div>
-                <div class="cellSub">{{ fmtSize(d.size) }}<template v-if="d.versions.length"> · версия {{ d.versions.join(', ') }}</template><template v-if="d.comment"> · {{ d.comment }}</template></div>
+                <div class="docName" :title="d.file_name">{{ d.file_name }}</div>
+                <div class="cellSub">{{ DOC_KIND[d.kind] }} · {{ fmtSize(d.size) }}<template v-if="d.versions.length"> · версия {{ d.versions.join(', ') }}</template><template v-if="d.comment"> · {{ d.comment }}</template></div>
                 <div v-if="d.archived_at" class="cellSub" style="color: var(--red)">В архиве: {{ d.archive_reason }}</div>
               </td>
-              <td>{{ DOC_KIND[d.kind] }}</td>
               <td>{{ d.uploaded_by_name }}<div class="cellSub">{{ fmtTime(d.uploaded_at) }}</div></td>
-              <td class="actionCell">
-                <button v-if="d.previewable" class="tdBtn compact" @click="preview = d">Открыть</button>
-                <a class="tdBtn compact" :href="fileUrl(d, false)" download>Скачать</a>
-                <button v-if="canUpload && !d.archived_at" class="tdBtn compact" @click="archiveOf = d; reason = ''">В архив</button>
+              <td class="actionCell" @click.stop>
+                <a class="iconBtn" :href="fileUrl(d, false)" download :aria-label="`Скачать ${d.file_name}`"><Icon id="download-01" :size="16" /><q-tooltip>Скачать</q-tooltip></a>
+                <button v-if="canUpload && !d.archived_at" class="iconBtn" :aria-label="`Ещё: ${d.file_name}`"><Icon id="dots-vertical" :size="16" />
+                  <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
+                    <q-item v-close-popup clickable @click="archiveOf = d; reason = ''"><q-item-section>Убрать в архив</q-item-section></q-item>
+                  </q-list></q-menu>
+                </button>
               </td>
             </tr>
           </tbody>
@@ -121,6 +125,12 @@ const archived = computed(() => props.documents.filter((d) => d.archived_at));
 const shown = computed(() => (showArchived.value ? props.documents : active.value));
 const kindOptions = Object.entries(DOC_KIND).map(([value, label]) => ({ value, label }));
 const fileUrl = (d: Doc, inline: boolean) => api.url(`${base()}/campaigns/${props.campaignId}/documents/${d.id}/file${inline ? '?inline=1' : ''}`);
+// Клик по документу: PDF и картинки — просмотр в окне, остальное — скачивание.
+function openDoc(d: Doc) {
+  if (d.previewable) { preview.value = d; return; }
+  const link = document.createElement('a');
+  link.href = fileUrl(d, false); link.download = d.file_name; link.click();
+}
 
 function openUpload() {
   file.value = null; kind.value = 'NETWORK_OFFER'; docComment.value = ''; uploadErr.value = ''; uploadDlg.value = true;
@@ -159,4 +169,10 @@ async function doArchive() {
 .dropZone { display: flex; align-items: center; gap: 10px; padding: 14px; border: 1px dashed var(--control); border-radius: 8px; cursor: pointer; color: var(--muted); }
 .dropZone:hover { background: var(--hover); }
 .dropZone.has { border-style: solid; color: var(--text); }
+.docRow { cursor: pointer; }
+.docRow:hover td, .docRow:focus-visible td { background: #f9fafb; }
+.docRow:focus-visible { outline: none; }
+/* Имя файла — не больше двух строк; длинное слово без пробелов переносится по символам, полное имя — в подсказке. */
+.docName { font-weight: 500; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+a.iconBtn { text-decoration: none; }
 </style>
