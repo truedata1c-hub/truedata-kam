@@ -84,7 +84,7 @@
       <div class="q-card" style="display: flex; flex-direction: column; background: #fff">
         <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}</div></div>
           <div class="spacer" /><a class="tdBtn" :href="fileUrl(preview, false)" download><Icon id="download-01" :size="15" /><span>Скачать</span></a>
-          <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+          <button v-close-popup class="tdBtn"><Icon id="x-close" :size="15" /><span>Закрыть</span></button></div>
         <div style="flex: 1; min-height: 0; background: #f2f4f7; display: grid; place-items: center">
           <img v-if="preview.mime.startsWith('image/')" :src="fileUrl(preview, true)" :alt="preview.file_name" style="max-width: 100%; max-height: 100%; object-fit: contain" />
           <iframe v-else :src="fileUrl(preview, true)" :title="preview.file_name" style="width: 100%; height: 100%; border: 0" />
@@ -96,6 +96,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useBackToClose } from '../backClose';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base } from '../store';
@@ -111,6 +112,8 @@ const $q = useQuasar();
 const { err, busy, run } = useCommand();
 const showArchived = ref(false);
 const preview = ref<Doc | null>(null);
+// «Назад» в браузере закрывает просмотр и возвращает к кампании.
+useBackToClose(computed(() => preview.value !== null), () => { preview.value = null; });
 const archiveOf = ref<Doc | null>(null);
 const reason = ref('');
 const uploadDlg = ref(false);

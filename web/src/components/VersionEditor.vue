@@ -111,6 +111,7 @@
 <script setup lang="ts">
 import { cur } from '../store';
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useBackToClose } from '../backClose';
 import { api } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
@@ -121,6 +122,8 @@ import TdSelect from './TdSelect.vue';
 
 const props = defineProps<{ campaignId: string; etag: string; title: string; documents: Doc[] }>();
 const emit = defineEmits<{ close: []; saved: [number: number, info: { stage: string; tolerance: { within: boolean; reason: string } | null }] }>();
+// Редактор во весь экран: «Назад» в браузере закрывает его, как «Отмена», и оставляет в кампании.
+useBackToClose(ref(true), () => emit('close'));
 const { err, busy, run } = useCommand();
 type Metric = 'investment' | 'turnover';
 const metric = ref<Metric>('investment');
