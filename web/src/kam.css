@@ -43,6 +43,12 @@ button.kpi:focus-visible { background: var(--hover); }
 .stagePath button.active { background: var(--purple-soft); color: var(--purple); }
 .stagePath button.active .n { background: var(--purple); color: #fff; border-color: var(--purple); }
 .stagePath .sep { flex: none; color: #c4c9d2; }
+/* «из них не начаты» — подчинённая кнопка этапа переговоров: меньше и тише, чем этап. */
+.stagePath button.subStage { flex: 0 0 auto; gap: 5px; padding: 4px 6px; color: var(--muted); }
+.stagePath button.subStage .l { font-size: 11px; font-weight: 400; }
+.stagePath button.subStage .n { min-width: 18px; height: 18px; font-size: 10.5px; background: #fff; border: 1px solid var(--line); color: var(--text-2); }
+.stagePath button.subStage.active { background: var(--purple-soft); color: var(--purple); }
+.stagePath button.subStage.active .n { background: var(--purple); color: #fff; border-color: var(--purple); }
 @container (max-width: 1180px) {
   .kpiGrid.compact .kpiNote { display: none; }
 }

@@ -52,6 +52,12 @@
           <span class="l">{{ STAGE_LABEL[s] }}</span>
           <q-tooltip :delay="400">{{ STAGE_LABEL[s] }}: {{ kpi.by_stage[s] ?? 0 }} {{ plural(kpi.by_stage[s] ?? 0, 'кампания', 'кампании', 'кампаний') }}</q-tooltip>
         </button>
+        <!-- «Не начаты» — часть переговоров, по которой ещё ничего не сделано (признак по данным, не этап) -->
+        <button v-if="s === 'NEGOTIATION' && kpi.not_started" type="button" class="subStage" :class="{ active: filters.stage === 'NOT_STARTED' }" :aria-pressed="filters.stage === 'NOT_STARTED'"
+                @click="setStage(filters.stage === 'NOT_STARTED' ? 'ACTIVE' : 'NOT_STARTED')">
+          <span class="l">из них не начаты</span><span class="n">{{ kpi.not_started }}</span>
+          <q-tooltip :delay="400" max-width="280px">Нет ни версии предложения, ни документов, ни встреч. Отметка снимается сама, когда появляется первое из них.</q-tooltip>
+        </button>
       </template>
     </div>
     </div>
@@ -93,7 +99,7 @@
         <q-td :props="p">{{ fmtDate(p.row.period_from) }}<div class="cellSub">по {{ fmtDate(p.row.period_to) }}</div></q-td>
       </template>
       <template #body-cell-stage="p">
-        <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span></q-td>
+        <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span><div v-if="p.row.not_started" class="cellSub">не начата</div></q-td>
       </template>
       <template #body-cell-money="p">
         <q-td :props="p" class="text-right">
@@ -135,10 +141,10 @@ import NewCampaignDialog from '../components/NewCampaignDialog.vue';
 
 interface Row {
   version: number | null; investment: number | null; turnover: number | null; roi: number | null;
-  id: string; number: number; title: string; stage: string; period_from: string; period_to: string; control_date: string; overdue: boolean; updated_at: string;
+  id: string; number: number; title: string; stage: string; period_from: string; period_to: string; control_date: string; overdue: boolean; not_started: boolean; updated_at: string;
   network_name: string; network_regions: string[]; type_name: string; owner_name: string;
 }
-interface Kpi { investment: number; turnover: number; roi: number | null; with_versions: number; active: number; overdue: number; awaiting_decision: number; approved: number; by_stage: Record<string, number> }
+interface Kpi { investment: number; turnover: number; roi: number | null; with_versions: number; active: number; overdue: number; awaiting_decision: number; approved: number; by_stage: Record<string, number>; not_started: number }
 
 const $q = useQuasar();
 const thisYear = new Date().getFullYear();
@@ -147,7 +153,7 @@ const defaultYear = new Date().getMonth() >= 9 ? thisYear + 1 : thisYear;
 const defaults = () => ({ q: '', year: String(defaultYear), stage: 'ACTIVE', type: null as string | null, network: null as string | null, owner: null as string | null, brand: null as string | null, overdue: false });
 const filters = reactive(readFilters());
 const rows = ref<Row[]>([]);
-const kpi = ref<Kpi>({ investment: 0, turnover: 0, roi: null, with_versions: 0, active: 0, overdue: 0, awaiting_decision: 0, approved: 0, by_stage: {} });
+const kpi = ref<Kpi>({ investment: 0, turnover: 0, roi: null, with_versions: 0, active: 0, overdue: 0, awaiting_decision: 0, approved: 0, by_stage: {}, not_started: 0 });
 const loading = ref(false);
 let latestRequest = 0;
 const createDlg = ref(false);
@@ -168,7 +174,7 @@ const stageOptions = [
   { label: 'Активные', value: 'ACTIVE' },
   { label: 'Все этапы', value: '' },
   { label: 'Согласованы', value: 'AGREED' },
-  ...STAGES.map((s) => ({ label: STAGE_LABEL[s], value: s })),
+  ...STAGES.flatMap((s) => [{ label: STAGE_LABEL[s], value: s }, ...(s === 'NEGOTIATION' ? [{ label: '— из них не начатые', value: 'NOT_STARTED' }] : [])]),
   { label: 'Отменённые', value: 'CANCELLED' },
   { label: 'Завершённые', value: 'CLOSED' },
 ];

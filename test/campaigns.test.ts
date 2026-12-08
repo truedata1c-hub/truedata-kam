@@ -46,6 +46,15 @@ test('сценарий 3: по умолчанию в кампанию попад
   assert.equal(card.control_date, '2026-12-18', 'контрольная дата по умолчанию — за 14 дней до начала');
   assert.equal(card.stage, 'NEGOTIATION', 'этапа «Подготовка» нет — кампания сразу на переговорах');
   assert.ok(card.actions.includes('SUBMIT') && !card.actions.includes('START_NEGOTIATION'));
+  // «Не начата» — признак по данным: пока нет версии, документа и встречи.
+  assert.equal(card.not_started, true);
+  const list = (await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', query: { stage: 'NOT_STARTED', year: '' } })).json;
+  assert.ok(list.items.some((i: any) => i.id === a.json.id && i.not_started));
+  assert.ok(list.items.every((i: any) => i.stage === 'NEGOTIATION' && i.not_started));
+  assert.ok(list.kpi.not_started >= 1);
+  const meeting = await call(`${C(env)}/campaigns/${a.json.id}/activities`, { as: 'anna.smirnova', body: { kind: 'CALL', at: '2026-12-20T10:00:00+03:00', status: 'PLANNED', purpose: 'Первый звонок' } });
+  assert.ok([200, 201].includes(meeting.status), meeting.body);
+  assert.equal((await call(`${C(env)}/campaigns/${a.json.id}`, { as: 'anna.smirnova' })).json.not_started, false, 'запланированная встреча — работа начата');
 
   const b = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: type, title: 'Ассортимент II полугодие', period_from: '2027-07-01', period_to: '2027-12-31', legal_entity_ids: [ents[0]] } });
   assert.equal(b.status, 201);

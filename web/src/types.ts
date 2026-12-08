@@ -3,6 +3,8 @@
 export interface StageDocRef { id: string; file_name: string; kind: string; mime: string; at: string; version: number | null }
 export interface Campaign {
   confirmation: StageDocRef | null; final_terms: StageDocRef | null;
+  /** «Не начата»: на переговорах, но нет ни версии, ни документов, ни встреч (признак по данным, 08.12.2026). */
+  not_started: boolean;
   /** Передача в «Договоры» (§6.5): адрес мастера — только ответственному КАМу; связь с договором основной системы. */
   transfer_url: string | null;
   contract: { id: string; contract_id: string; contract_number: string; contract_url: string; linked_at: string; file_name: string } | null;

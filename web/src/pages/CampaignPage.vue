@@ -36,6 +36,7 @@
         <span v-if="c.contract"><Icon id="check-done-01" :size="14" />Договор № {{ c.contract.contract_number }} в {{ cur.product }}:
           <a :href="c.contract.contract_url" target="_top" class="docLink" @click.prevent="openInPlatform(c.contract.contract_url)">открыть</a> · {{ fmtDate(c.contract.linked_at) }} · файл «{{ c.contract.file_name }}»</span>
       </div>
+      <div v-if="c.not_started" class="banner info" style="margin-top: 10px"><Icon id="info-circle" :size="15" /><span><b>Работа ещё не начата:</b> нет версии предложения, документов и встреч. Отметка снимется сама, когда появится первое из них.</span></div>
       <div v-if="c.stage === 'CANCELLED'" class="banner error" style="margin-top: 10px"><Icon id="x-circle" :size="15" /><span><b>Кампания отменена.</b> {{ c.cancel_reason }}</span></div>
       <div v-else-if="c.stage === 'CLOSED'" class="banner info" style="margin-top: 10px"><Icon id="check-circle" :size="15" /><span>Кампания завершена: переговоры проведены, условия зафиксированы.</span></div>
     </div>

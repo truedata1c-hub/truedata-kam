@@ -33,6 +33,15 @@ const addDays = (iso: string, days: number) => new Date(Date.parse(iso + 'T00:00
 
 // Портфель ------------------------------------------------------------------
 
+/**
+ * «Не начата» — признак, а не этап (решение 08.12.2026): кампания на «Переговорах с сетью», по которой ещё ничего не сделано —
+ * нет ни версии, ни документа, ни встречи (звонка, письма). Считается по данным, КАМ ничего не отмечает.
+ */
+const NOT_STARTED_SQL = `(c.stage = 'NEGOTIATION'
+              and not exists (select 1 from kam.offer_version ov where ov.client_id = c.client_id and ov.campaign_id = c.id)
+              and not exists (select 1 from kam.document d where d.client_id = c.client_id and d.campaign_id = c.id and d.archived_at is null)
+              and not exists (select 1 from kam.activity a where a.client_id = c.client_id and a.campaign_id = c.id and a.status <> 'CANCELLED'))`;
+
 export interface ListQuery {
   year?: string; stage?: string; type?: string; network?: string; owner?: string; q?: string; overdue?: string; group?: string; brand?: string;
 }
@@ -69,9 +78,11 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
   if (q.stage && (STAGES as readonly string[]).includes(q.stage)) where.push(`c.stage = ${push(q.stage)}`);
   else if (q.stage === 'ACTIVE') where.push(`c.stage <> all(array['CANCELLED','CLOSED'])`);
   else if (q.stage === 'AGREED') where.push(`c.stage = any(${push(AGREED_STAGES)}::text[])`);
+  else if (q.stage === 'NOT_STARTED') where.push(NOT_STARTED_SQL);
   const { rows } = await ctx.db.query(
     `select c.id, c.number, c.title, c.stage, c.stage_changed_at, c.period_from, c.period_to, c.control_date, c.updated_at,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
+            ${NOT_STARTED_SQL} not_started,
             n.id network_id, n.name network_name, n.regions network_regions,
             t.id type_id, t.name type_name,
             u.id owner_id, coalesce(u.display_name, 'КАМ не назначен') owner_name,
@@ -86,14 +97,15 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
       where ${where.join(' and ')}
       order by (c.stage = any(array['CANCELLED','CLOSED'])), c.control_date, n.name
       limit 1000`, params);
-  const { rows: stageRows } = await ctx.db.query<{ stage: Stage; n: number; overdue: number }>(
+  const { rows: stageRows } = await ctx.db.query<{ stage: Stage; n: number; overdue: number; not_started: number }>(
     `select c.stage, count(*)::int n,
-            count(*) filter (where c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL']))::int overdue
+            count(*) filter (where c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL']))::int overdue,
+            count(*) filter (where ${NOT_STARTED_SQL})::int not_started
        from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id
       where ${baseWhere} group by c.stage`, stageParams);
   const byStage = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
-  let overdue = 0;
-  for (const r of stageRows) { byStage[r.stage] = r.n; overdue += r.overdue; }
+  let overdue = 0, notStarted = 0;
+  for (const r of stageRows) { byStage[r.stage] = r.n; overdue += r.overdue; notStarted += r.not_started; }
   const active = STAGES.filter((s) => s !== 'CANCELLED' && s !== 'CLOSED').reduce((a, s) => a + byStage[s], 0);
   // Суммы — по текущим версиям всей выборки (не только первых 1000 строк), без отменённых.
   const { rows: [sums] } = await ctx.db.query<{ n: number; total: number; investment: number; turnover: number }>(
@@ -115,6 +127,7 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
       awaiting_decision: byStage.APPROVAL,
       approved: AGREED_STAGES.reduce((sum, stage) => sum + byStage[stage], 0),
       by_stage: byStage,
+      not_started: notStarted,
     },
   };
 }
@@ -127,7 +140,8 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
   const { rows } = await q.query(
     `select c.*, n.name network_name, n.regions network_regions, t.name type_name, t.period_split, t.control_days,
             coalesce(u.display_name, 'КАМ не назначен') owner_name, u.email owner_email, cb.display_name created_by_name,
-            (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue
+            (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue,
+            ${NOT_STARTED_SQL} not_started
        from kam.campaign_with_owner c
        join kam.network n on n.client_id = c.client_id and n.id = c.network_id
        join kam.campaign_type t on t.client_id = c.client_id and t.id = c.type_id
@@ -178,7 +192,7 @@ export async function getCampaign(ctx: Ctx, id: string) {
   return {
     data: {
       id: c.id, number: c.number, title: c.title, stage: c.stage, stage_changed_at: c.stage_changed_at, cancel_reason: c.cancel_reason,
-      period_from: c.period_from, period_to: c.period_to, control_date: c.control_date, overdue,
+      period_from: c.period_from, period_to: c.period_to, control_date: c.control_date, overdue, not_started: c.not_started,
       network: { id: c.network_id, name: c.network_name, regions: c.network_regions },
       type: { id: c.type_id, name: c.type_name, period_split: c.period_split },
       owner: { id: c.owner_id, name: c.owner_name, email: c.owner_email },
