@@ -60,7 +60,7 @@
               <tr v-for="(b, ri) in rows" :key="b.id">
                 <td class="sticky"><b>{{ b.name }}</b><div v-if="highlightOf(b.id)" class="cellSub warnText">{{ highlightOf(b.id) }}</div></td>
                 <td v-for="(p, ci) in draft.periods" :key="p.key" class="cellIn">
-                  <input :value="values[key(b.id, p.key)]?.[metric] ?? ''" inputmode="decimal" :aria-label="`${b.name}, ${p.label}`"
+                  <input :value="values[key(b.id, p.key)]?.[metric] ?? ''" inputmode="decimal" :aria-label="`${b.name}, ${p.label}`" :data-cell="`${b.id}|${ci}`"
                          @input="(e) => setVal(b.id, p.key, regroupInput(e.target as HTMLInputElement))" @paste="(e) => onPaste(e, ri, ci)" />
                 </td>
                 <td class="num"><b>{{ fmtNum(rowTotal(b.id)[metric]) }}</b></td>
@@ -116,7 +116,7 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useBackToClose } from '../backClose';
 import { api } from '../api';
 import { base, state } from '../store';
@@ -197,16 +197,27 @@ function highlightOf(b: string): string {
   return out.join(' · ');
 }
 
+// Строки брендов всегда по алфавиту: добавленный бренд встаёт на своё место, а не в конец.
 function ensureRow(id: string) {
-  if (!rows.value.some((r) => r.id === id)) rows.value.push({ id, name: brandName(id) });
+  if (rows.value.some((r) => r.id === id)) return;
+  const row = { id, name: brandName(id) };
+  const at = rows.value.findIndex((r) => r.name.localeCompare(row.name, 'ru') > 0);
+  if (at < 0) rows.value.push(row); else rows.value.splice(at, 0, row);
 }
 function setVal(b: string, p: string, v: string) {
   const k = key(b, p);
   values[k] = { ...(values[k] ?? { investment: '', turnover: '' }), [metric.value]: v };
 }
 function onAddBrand(id: unknown) {
-  if (typeof id === 'string') ensureRow(id);
   addBrand.value = null;
+  if (typeof id !== 'string') return;
+  ensureRow(id);
+  // Курсор — в первую ячейку добавленного бренда: строка могла встать в середину таблицы.
+  void nextTick(() => {
+    const el = document.querySelector<HTMLInputElement>(`input[data-cell="${id}|0"]`);
+    el?.scrollIntoView({ block: 'nearest' });
+    el?.focus();
+  });
 }
 function removeRow(id: string) {
   rows.value = rows.value.filter((r) => r.id !== id);
