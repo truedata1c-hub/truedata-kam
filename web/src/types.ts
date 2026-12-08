@@ -49,6 +49,8 @@ export interface VersionSummary { number: number; created_at: string; author: st
 export interface Doc {
   id: string; kind: string; file_name: string; mime: string; size: number; stage: string; comment: string; uploaded_at: string; uploaded_by_name: string;
   archived_at: string | null; archive_reason: string | null; archived_by_name: string | null; versions: number[]; previewable: boolean;
+  /** Книга Excel, которую можно посмотреть в окне (листы и строки). */
+  sheet: boolean;
 }
 export interface Draft {
   periods: Period[]; base_number: number | null; cells: { brand_id: string; period_key: string; investment: number; turnover: number }[];

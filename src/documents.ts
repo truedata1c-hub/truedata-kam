@@ -10,7 +10,8 @@ import { withTx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, campaignEvent, isUuid, lockCampaignRecord } from './commands.js';
-import { MAX_FILE_BYTES, PREVIEWABLE, blobPath, blocked, filesDir, mimeOf, safeName, stageStream } from './files.js';
+import { MAX_FILE_BYTES, PREVIEWABLE, blobPath, blocked, extOf, filesDir, mimeOf, safeName, stageStream } from './files.js';
+import { PREVIEW_MAX_BYTES, SHEET_EXT, loadBook, page } from './sheetPreview.js';
 
 export const DOC_KINDS = ['OUR_OFFER', 'NETWORK_OFFER', 'MEETING_MINUTES', 'CALCULATION', 'NETWORK_CONFIRMATION', 'SIGNED_CONTRACT', 'FINAL_TERMS', 'CONTRACT_FILE', 'OTHER'] as const;
 const CLOSED = ['CANCELLED', 'CLOSED'];
@@ -32,7 +33,7 @@ export async function listDocuments(ctx: Ctx, campaignId: string) {
                        where vd.client_id = d.client_id and vd.document_id = d.id), '{}') versions
        from kam.document d join kam.employee_profile u on u.client_id = d.client_id and u.id = d.uploaded_by left join kam.employee_profile au on au.client_id = d.client_id and au.id = d.archived_by
       where d.client_id=$1 and d.campaign_id=$2 order by d.archived_at nulls first, d.uploaded_at desc`, [ctx.clientId, campaignId]);
-  return rows.map((r) => ({ ...r, previewable: PREVIEWABLE.has(r.mime) }));
+  return rows.map((r) => ({ ...r, previewable: PREVIEWABLE.has(r.mime), sheet: SHEET_EXT.has(extOf(r.file_name)) && r.size <= PREVIEW_MAX_BYTES }));
 }
 
 /**
@@ -161,4 +162,16 @@ export async function sendFile(ctx: Ctx, campaignId: string, docId: string, inli
   reply.header('content-security-policy', `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors ${frameAncestors}`);
   reply.header('x-kam-file', '1');
   return reply.send(createReadStream(blobPath(filesDir(), ctx.clientId, d.sha256)));
+}
+
+/** Просмотр книги Excel: листы и строки только для чтения (права — как на скачивание). */
+export async function sheetView(ctx: Ctx, campaignId: string, docId: string, q: { sheet?: string; offset?: string }) {
+  await visibleCampaign(ctx, campaignId);
+  if (!isUuid(docId)) throw notFound();
+  const d = (await ctx.db.query<{ file_name: string; sha256: string; size_bytes: string }>(
+    'select file_name, sha256, size_bytes from kam.document where client_id=$1 and campaign_id=$2 and id=$3', [ctx.clientId, campaignId, docId])).rows[0];
+  if (!d) throw notFound();
+  if (!SHEET_EXT.has(extOf(d.file_name))) throw new ApiError(415, 'SHEET_UNSUPPORTED', 'Просмотр доступен для книг .xlsx и .xlsm. Скачайте файл, чтобы открыть его.');
+  const book = await loadBook(`${ctx.clientId}:${d.sha256}`, blobPath(filesDir(), ctx.clientId, d.sha256), Number(d.size_bytes));
+  return page(book, Number(q.sheet ?? 0), Number(q.offset ?? 0));
 }

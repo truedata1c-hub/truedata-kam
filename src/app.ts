@@ -373,6 +373,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/campaigns/:id/documents`, async (req, reply) => send(reply, await documents.upload(await ctxOf(req), param(req, 'id'), req)));
   app.get(`${C}/campaigns/:id/documents/:docId/file`, async (req, reply) =>
     documents.sendFile(await ctxOf(req), param(req, 'id'), param(req, 'docId'), (req.query as { inline?: string }).inline === '1', reply, frameAncestors));
+  app.get(`${C}/campaigns/:id/documents/:docId/sheet`, async (req) =>
+    documents.sheetView(await ctxOf(req), param(req, 'id'), param(req, 'docId'), req.query as { sheet?: string; offset?: string }));
   app.post(`${C}/campaigns/:id/documents/:docId/archive`, command((tx, ctx, req) => documents.archive(tx, ctx, param(req, 'id'), param(req, 'docId'), body(req))));
 
   // Данные прошлого года и настройки

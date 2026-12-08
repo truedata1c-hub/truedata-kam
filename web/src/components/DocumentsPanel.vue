@@ -13,7 +13,7 @@
         <table class="miniTable">
           <thead><tr><th>Документ</th><th style="width: 150px">Загрузил</th><th style="width: 72px"></th></tr></thead>
           <tbody>
-            <!-- Документ открывается кликом по строке: PDF и картинки — просмотр, остальное — скачивание. Действия — значки справа. -->
+            <!-- Документ открывается кликом по строке: PDF, картинки и книги Excel — просмотр, остальное — скачивание. Действия — значки справа. -->
             <tr v-for="d in shown" :key="d.id" class="docRow" :class="{ inactive: d.archived_at }" tabindex="0"
                 @click="openDoc(d)" @keydown.enter.prevent="openDoc(d)">
               <td>
@@ -79,13 +79,14 @@
       </div>
     </q-dialog>
 
-    <!-- Просмотр PDF и изображений -->
+    <!-- Просмотр PDF, изображений и книг Excel -->
     <q-dialog v-if="preview" :model-value="true" maximized @hide="preview = null">
       <div class="q-card" style="display: flex; flex-direction: column; background: #fff">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}</div></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}<template v-if="preview.sheet && !preview.previewable"> · только просмотр, значения на момент сохранения книги</template></div></div>
           <div class="spacer" /><a class="tdBtn" :href="fileUrl(preview, false)" download><Icon id="download-01" :size="15" /><span>Скачать</span></a>
           <button v-close-popup class="tdBtn"><Icon id="x-close" :size="15" /><span>Закрыть</span></button></div>
-        <div style="flex: 1; min-height: 0; background: #f2f4f7; display: grid; place-items: center">
+        <SheetView v-if="preview.sheet && !preview.previewable" :path="`${base()}/campaigns/${campaignId}/documents/${preview.id}/sheet`" />
+        <div v-else style="flex: 1; min-height: 0; background: #f2f4f7; display: grid; place-items: center">
           <img v-if="preview.mime.startsWith('image/')" :src="fileUrl(preview, true)" :alt="preview.file_name" style="max-width: 100%; max-height: 100%; object-fit: contain" />
           <iframe v-else :src="fileUrl(preview, true)" :title="preview.file_name" style="width: 100%; height: 100%; border: 0" />
         </div>
@@ -105,6 +106,7 @@ import { DOC_KIND, fmtSize, fmtTime } from '../format';
 import type { Doc } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
+import SheetView from './SheetView.vue';
 
 const props = defineProps<{ campaignId: string; documents: Doc[]; canUpload: boolean }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -128,9 +130,9 @@ const archived = computed(() => props.documents.filter((d) => d.archived_at));
 const shown = computed(() => (showArchived.value ? props.documents : active.value));
 const kindOptions = Object.entries(DOC_KIND).map(([value, label]) => ({ value, label }));
 const fileUrl = (d: Doc, inline: boolean) => api.url(`${base()}/campaigns/${props.campaignId}/documents/${d.id}/file${inline ? '?inline=1' : ''}`);
-// Клик по документу: PDF и картинки — просмотр в окне, остальное — скачивание.
+// Клик по документу: PDF, картинки и книги Excel — просмотр в окне, остальное — скачивание.
 function openDoc(d: Doc) {
-  if (d.previewable) { preview.value = d; return; }
+  if (d.previewable || d.sheet) { preview.value = d; return; }
   const link = document.createElement('a');
   link.href = fileUrl(d, false); link.download = d.file_name; link.click();
 }
