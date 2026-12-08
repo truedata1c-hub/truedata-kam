@@ -3,18 +3,9 @@
   <div v-else-if="error" class="panel emptyState"><Icon id="alert-circle" :size="28" /><br />{{ error }}<br /><button class="tdBtn" style="margin-top: 12px" @click="go('portfolio')">К портфелю</button></div>
   <div v-else-if="c">
     <div class="headPanel">
+      <!-- Название и действия — одной строкой, плашки — под ними (решение Сергея 08.12.2026). -->
       <div class="headTop">
-        <div style="min-width: 0">
-          <div class="headTitle">{{ c.network.name }} — {{ c.title }}</div>
-          <div class="metaTags">
-            <span class="metaTag">{{ campaignNo(c.number) }}</span>
-            <span class="metaTag">{{ c.type.name }}</span>
-            <span class="metaTag"><Icon id="calendar" :size="12" />{{ fmtPeriod(c.period_from, c.period_to) }}</span>
-            <span class="metaTag" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
-            <span class="metaTag"><Icon id="user-01" :size="12" />{{ c.owner.name }}</span>
-            <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
-          </div>
-        </div>
+        <div class="headTitle">{{ c.network.name }} — {{ c.title }}</div>
         <div class="headActions">
           <button v-if="has('CANCEL')" class="tdBtn danger" @click="cancelDlg = true">Отменить кампанию</button>
           <button v-if="has('EDIT')" class="tdBtn" @click="editDlg = true"><Icon id="edit-05" :size="15" /><span>Изменить</span></button>
@@ -23,6 +14,14 @@
           <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Завершить кампанию</button>
           <button v-if="c.transfer_url" class="tdBtn primary" @click="transfer"><Icon id="file-05" :size="15" /><span>Передать в договоры</span></button>
         </div>
+      </div>
+      <div class="metaTags">
+        <span class="metaTag">{{ campaignNo(c.number) }}</span>
+        <span class="metaTag">{{ c.type.name }}</span>
+        <span class="metaTag"><Icon id="calendar" :size="12" />{{ fmtPeriod(c.period_from, c.period_to) }}</span>
+        <span class="metaTag" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
+        <span class="metaTag"><Icon id="user-01" :size="12" />{{ c.owner.name }}</span>
+        <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
       </div>
       <div class="steps" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
         <div v-for="(s, i) in STAGES" :key="s" class="step" :class="{ done: i < currentIndex, current: i === currentIndex }" :aria-current="i === currentIndex ? 'step' : undefined">
