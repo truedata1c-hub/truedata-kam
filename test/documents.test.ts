@@ -27,6 +27,8 @@ test('загрузка, список, просмотр PDF и скачивани
   assert.equal(up.status, 201);
   const again = await upload('anna.smirnova', id, { name: 'копия.pdf', content: PDF });
   assert.deepEqual([again.json.id, again.json.duplicate, again.json.sha256], [up.json.id, true, up.json.sha256]);
+  assert.equal(again.json.existing.file_name, 'Предложение сети.pdf', 'в ответе — какой документ уже есть, под прежним именем');
+  assert.equal(again.json.existing.kind, 'NETWORK_OFFER');
   const list = (await call(`${C(env)}/campaigns/${id}/documents`, { as: 'anna.smirnova' })).json.items;
   const doc = list.find((d: any) => d.id === up.json.id);
   assert.equal(doc.file_name, 'Предложение сети.pdf');

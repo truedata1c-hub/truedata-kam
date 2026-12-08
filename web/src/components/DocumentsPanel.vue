@@ -140,7 +140,7 @@ function openUpload() {
 }
 function onPick(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0] ?? null;
-  uploadErr.value = f && f.size > 50 * 1024 * 1024 ? 'Файл больше 50 МБ.' : '';
+  uploadErr.value = f && f.size > 50 * 1024 * 1024 ? 'Файл больше 50 МБ. Сожмите его (например, сохраните PDF с меньшим качеством картинок) или разделите на части.' : '';
   file.value = uploadErr.value ? null : f;
 }
 async function doUpload() {
@@ -152,9 +152,17 @@ async function doUpload() {
     form.append('kind', kind.value);
     form.append('comment', docComment.value);
     form.append('file', file.value);
-    const r = await api.upload<{ duplicate: boolean }>(`${base()}/campaigns/${props.campaignId}/documents`, form);
+    const r = await api.upload<{ duplicate: boolean; existing?: { file_name: string; kind: string; uploaded_at: string } }>(`${base()}/campaigns/${props.campaignId}/documents`, form);
+    if (r.data.duplicate) {
+      // Файл с тем же содержимым уже есть: окно остаётся открытым, чтобы сразу выбрать другой файл.
+      const ex = r.data.existing;
+      uploadErr.value = `Этот файл уже есть в кампании${ex ? `: «${ex.file_name}» (${DOC_KIND[ex.kind] ?? ex.kind}), загружен ${fmtTime(ex.uploaded_at)}` : ''}. `
+        + 'Повторно загружать его не нужно. Если это новая редакция — выберите исправленный файл: переименование не поможет, система сравнивает содержимое.';
+      file.value = null;
+      return;
+    }
     uploadDlg.value = false;
-    $q.notify({ type: r.data.duplicate ? 'info' : 'positive', message: r.data.duplicate ? 'Такой файл уже есть в кампании' : 'Документ загружен' });
+    $q.notify({ type: 'positive', message: 'Документ загружен' });
     emit('changed');
   } catch (e) {
     uploadErr.value = (e as Error).message;

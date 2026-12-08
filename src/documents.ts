@@ -67,23 +67,24 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   // после всех проверок и записи документа: при отказе (права, этап, ошибка базы) на диске не остаётся неучтённых файлов.
   const stored = await stageStream(filesDir(), ctx.clientId, part.file, MAX_FILE_BYTES, (f) => !part.file.truncated && f.size > 0 && !blocked(name, f.head));
   try {
-    if (stored.truncated || part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 50 МБ.', {}, 'file');
-    if (!stored.size) throw invalid('file', 'Файл пустой.');
-    if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются.', 'FILE_TYPE_BLOCKED');
+    if (stored.truncated || part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 50 МБ. Сожмите его (например, сохраните PDF с меньшим качеством картинок) или разделите на части.', {}, 'file');
+    if (!stored.size) throw invalid('file', 'Файл пустой. Выберите файл с содержимым.');
+    if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются. Загрузите документ в обычном формате: PDF, Excel, Word или картинку.', 'FILE_TYPE_BLOCKED');
 
     return await withTx(ctx.db, async (tx) => {
       if (o.beforeWrite) await o.beforeWrite(tx);
       const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
       if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
       if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
-      const dup = (await tx.query<{ id: string }>('select id from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
+      const dup = (await tx.query<{ id: string; file_name: string; kind: string; uploaded_at: string }>(
+        'select id, file_name, kind, uploaded_at from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
         [ctx.clientId, campaignId, stored.sha256])).rows[0];
       if (dup) {
         // Запись уже есть, но файла на диске может не быть (неполное восстановление хранилища): восстанавливаем его
         // из принятых байтов — те же байты, тот же хеш. Существующие документы не меняются.
         await lockBlob(tx, ctx.clientId, stored.sha256);
         await stored.commit();
-        return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256 } };
+        return { status: 200, body: { id: dup.id, duplicate: true, sha256: stored.sha256, existing: { file_name: dup.file_name, kind: dup.kind, uploaded_at: dup.uploaded_at } } };
       }
       const id = randomUUID();
       await tx.query(
