@@ -27,7 +27,7 @@
           <td class="num" :class="toneOf(b)">{{ changeText(b) }}</td>
           <td>
             <div class="chips">
-              <span v-for="h in b.highlights" :key="h" class="pill" :class="HIGHLIGHT[h]?.tone">{{ HIGHLIGHT[h]?.short ?? h }}<q-tooltip>{{ HIGHLIGHT[h]?.label }}: {{ HIGHLIGHT[h]?.hint }}</q-tooltip></span>
+              <span v-for="h in b.highlights" :key="h" class="pill" :class="HIGHLIGHT[h]?.tone">{{ HIGHLIGHT[h]?.short ?? h }}<q-tooltip max-width="320px"><b>{{ HIGHLIGHT[h]?.label }}.</b> {{ detailOf(b, h) }}</q-tooltip></span>
             </div>
           </td>
         </tr>
@@ -49,13 +49,18 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { Money, PriorView, Version } from '../types';
-import { HIGHLIGHT, deltaPct, fmtDelta, fmtPct, fmtRoi, fmtThousands } from '../format';
+import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands } from '../format';
 
 const props = defineProps<{ version: Version; metric: 'investment' | 'turnover' | 'roi' }>();
 const roiOf = (m: Money | undefined) => (m && m.investment > 0 ? m.turnover / m.investment : null);
 const val = (m: Money) => (props.metric === 'turnover' ? m.turnover : m.investment);
 const cellText = (m: Money | undefined) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(m ? val(m) : 0));
 const totalText = (m: Money) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(val(m)));
+// Подсказка к предупреждению — цифрами и порогом; для редких кодов без расчёта — общее пояснение.
+function detailOf(b: { total: Money; prior: PriorView | null }, code: string) {
+  const d = explainHighlights(b.total, b.prior, props.version.thresholds, props.version.prior_label).find((x) => x.code === code);
+  return d?.detail ?? HIGHLIGHT[code]?.hint ?? '';
+}
 const priorTitle = computed(() => `Факт ${props.version.prior_label || 'прошлого периода'}`);
 const priorFact = (p: PriorView) => (props.metric === 'roi' ? p.fact_roi : props.metric === 'turnover' ? p.fact_turnover : p.fact_investment);
 const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p)));

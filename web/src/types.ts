@@ -56,6 +56,8 @@ export interface Draft {
   thresholds: Thresholds;
   /** Бренды в архиве, которые были в текущей версии или в данных прошлого года, — в редактор не подставлены. */
   archived_brands: { id: string; name: string; from_version: boolean }[];
+  /** Факт прошлого года по брендам и кварталам (только для поквартальной разбивки) — основа «Распределить итог». */
+  prior_periods: Record<string, Record<string, Money>> | null;
 }
 
 export interface RouteStepView {

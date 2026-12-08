@@ -312,6 +312,13 @@ export async function versionDraft(ctx: Ctx, campaignId: string) {
     periods, base_number: latest?.number ?? null, cells: cells.filter((x) => !skip.has(x.brand_id)), justification: latest?.justification ?? '',
     prior: Object.fromEntries(Object.entries(priorBrands).filter(([k]) => !skip.has(k))), prior_label: prior.label,
     archived_brands: archived, thresholds: await thresholds(ctx.db, ctx.clientId),
+    // Факт прошлого года по кварталам — для «Распределить итог» (раскладка по кварталам как в прошлом году). Только для поквартальной разбивки.
+    prior_periods: periods.every((p) => /-Q[1-4]$/.test(p.key))
+      ? Object.fromEntries(Object.keys(priorBrands).filter((k) => !skip.has(k)).map((k) => [k, Object.fromEntries(periods.map((p) => {
+        const q = prior.byBrandQuarter.get(`${k}|${p.key}`);
+        return [p.key, { investment: q?.fact_investment ?? 0, turnover: q?.fact_turnover ?? 0 }];
+      }))]))
+      : null,
   };
 }
 

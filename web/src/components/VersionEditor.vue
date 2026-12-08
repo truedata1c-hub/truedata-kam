@@ -25,6 +25,8 @@
             <button role="tab" :class="{ active: metric === 'turnover' }" @click="metric = 'turnover'">Ожидаемый оборот, {{ cur.sign }}</button>
           </div>
           <TdSelect v-model="addBrand" :options="brandOptions" placeholder="Добавить бренд" aria-label="Добавить бренд" style="width: 220px" @update:model-value="onAddBrand" />
+          <button class="tdBtn" @click="openSpread"><Icon id="layers-three-01" :size="15" /><span>Распределить итог</span>
+            <q-tooltip max-width="300px">Ввести общую сумму за период — система разложит её по брендам и периодам. Потом цифры можно поправить.</q-tooltip></button>
           <div class="spacer" />
           <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel</span></a>
           <button class="tdBtn" :disabled="parsing" @click="fileInput?.click()"><q-spinner v-if="parsing" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить из Excel</span></button>
@@ -58,10 +60,14 @@
             </thead>
             <tbody>
               <tr v-for="(b, ri) in rows" :key="b.id">
-                <td class="sticky"><b>{{ b.name }}</b><div v-if="highlightOf(b.id)" class="cellSub warnText">{{ highlightOf(b.id) }}</div></td>
+                <td class="sticky"><b>{{ b.name }}</b>
+                  <!-- Предупреждения с расшифровкой цифрами в подсказке: насколько и относительно какого порога -->
+                  <div v-if="highlightsOf(b.id).length" class="cellSub warnText">
+                    <template v-for="(h, hi) in highlightsOf(b.id)" :key="h.code"><span v-if="hi"> · </span><span class="hl" tabindex="0">{{ h.label }}<q-tooltip max-width="320px">{{ h.detail }}</q-tooltip></span></template>
+                  </div></td>
                 <td v-for="(p, ci) in draft.periods" :key="p.key" class="cellIn">
                   <input :value="values[key(b.id, p.key)]?.[metric] ?? ''" inputmode="decimal" :aria-label="`${b.name}, ${p.label}`" :data-cell="`${b.id}|${ci}`"
-                         @input="(e) => setVal(b.id, p.key, regroupInput(e.target as HTMLInputElement))" @paste="(e) => onPaste(e, ri, ci)" />
+                         @input="(e) => setVal(b.id, p.key, regroupInput(e.target as HTMLInputElement))" @blur="tidy(b.id, p.key)" @paste="(e) => onPaste(e, ri, ci)" />
                 </td>
                 <td class="num"><b>{{ fmtNum(rowTotal(b.id)[metric]) }}</b></td>
                 <td class="num muted">{{ fmtNum(priorOf(b.id)) }}</td>
@@ -111,6 +117,30 @@
         <button class="tdBtn primary" :disabled="busy || !filledBrands" @click="save"><q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
       </div>
     </div>
+
+    <!-- «Распределить итог»: общая сумма → бренды и периоды; дальше КАМ правит цифры в таблице -->
+    <q-dialog v-if="spreadOpen" :model-value="true" @hide="spreadOpen = false">
+      <div class="q-card tdDialog narrow">
+        <div class="dlgHead"><div><div class="dlgTitle">Распределить итог</div>
+          <div class="dlgSub">Общая сумма за период раскладывается по брендам и периодам. Цифры этих брендов в таблице заменятся; потом их можно поправить.</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgBody">
+          <div class="formGrid">
+            <div class="full"><label class="fieldLabel">Инвестиции за период</label><NumInput v-model="spread.investment" :decimals="0" :suffix="cur.sign" aria-label="Инвестиции за период" /></div>
+            <div class="full"><label class="fieldLabel">Ожидаемый оборот за период</label><NumInput v-model="spread.turnover" :decimals="0" :suffix="cur.sign" aria-label="Ожидаемый оборот за период" /></div>
+            <div class="full">
+              <label class="fieldLabel">Как распределить</label>
+              <label class="radioLine"><input v-model="spread.basis" type="radio" value="prior" :disabled="!spreadHasPrior" />
+                <span>Пропорционально факту {{ draft?.prior_label || 'прошлого года' }}<small>{{ spreadHasPrior ? spreadPriorNote : 'По этим брендам нет факта прошлого года' }}</small></span></label>
+              <label class="radioLine"><input v-model="spread.basis" type="radio" value="even" /><span>Поровну<small>Одинаково по брендам и периодам</small></span></label>
+            </div>
+            <div class="full note">Бренды: {{ spreadBrands.map((b) => b.name).join(', ') || '—' }}. Пустое поле — этот показатель не меняется.</div>
+          </div>
+          <div v-if="spreadErr" class="formError" role="alert">{{ spreadErr }}</div>
+        </div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" @click="applySpread">Распределить</button></div>
+      </div>
+    </q-dialog>
   </q-dialog>
 </template>
 
@@ -121,10 +151,11 @@ import { useBackToClose } from '../backClose';
 import { api } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
-import { DOC_KIND, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, numberToText, regroupInput } from '../format';
+import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, numberToText, regroupInput } from '../format';
 import type { Doc, Draft, Money, PriorView } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
+import NumInput from './NumInput.vue';
 
 const props = defineProps<{ campaignId: string; etag: string; title: string; documents: Doc[] }>();
 const emit = defineEmits<{ close: []; saved: [number: number, info: { stage: string; tolerance: { within: boolean; reason: string } | null }] }>();
@@ -182,19 +213,65 @@ function priorSub(m: Metric) {
   const d = ((totals.value[m] - base) / base) * 100;
   return `${d > 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')} % к факту ${draft.value?.prior_label}`;
 }
-// Те же правила, что у согласующего, — чтобы КАМ видел их до отправки.
-function highlightOf(b: string): string {
-  const p = prior(b);
-  const t = rowTotal(b);
-  if (!t.investment && !t.turnover) return '';
-  if (!p) return HIGHLIGHT.NO_PRIOR!.label;
-  const th = draft.value!.thresholds;
-  const out: string[] = [];
-  if (th.investment_growth_on && p.fact_investment && t.investment > p.fact_investment * (1 + th.investment_growth_pct / 100)) out.push(HIGHLIGHT.INVESTMENT_GROWTH!.label);
-  const r = roi(t);
-  if (th.roi_below_prior && r !== null && p.fact_roi !== null && r < p.fact_roi * (1 - th.roi_drop_pct / 100)) out.push(HIGHLIGHT.ROI_BELOW_PRIOR!.label);
-  if (th.execution_below_on && p.execution_pct !== null && p.execution_pct < th.execution_below_pct) out.push(HIGHLIGHT.PRIOR_UNDERPERFORMED!.label);
-  return out.join(' · ');
+// Те же правила, что у согласующего, — чтобы КАМ видел их до отправки; цифры — в подсказке.
+const highlightsOf = (b: string) => explainHighlights(rowTotal(b), prior(b), draft.value!.thresholds, draft.value?.prior_label ?? '');
+
+// «Распределить итог» -----------------------------------------------------------------
+const spreadOpen = ref(false);
+const spreadErr = ref('');
+const spread = reactive<{ investment: number | null; turnover: number | null; basis: 'prior' | 'even' }>({ investment: null, turnover: null, basis: 'prior' });
+// Бренды для раскладки: строки таблицы; если таблица пуста — бренды с фактом прошлого года.
+const spreadBrands = computed(() => (rows.value.length ? rows.value : Object.keys(draft.value?.prior ?? {}).map((id) => ({ id, name: brandName(id) }))));
+const spreadHasPrior = computed(() => spreadBrands.value.some((b) => (prior(b.id)?.fact_investment ?? 0) > 0 || (prior(b.id)?.fact_turnover ?? 0) > 0));
+const spreadPriorNote = computed(() => draft.value?.prior_periods ? 'по брендам и кварталам — как в прошлом году' : 'по брендам; по периодам — поровну');
+function openSpread() {
+  spreadErr.value = '';
+  spread.investment = totals.value.investment || null;
+  spread.turnover = totals.value.turnover || null;
+  spread.basis = spreadHasPrior.value ? 'prior' : 'even';
+  spreadOpen.value = true;
+}
+/** Разложить сумму по весам целыми рублями; остаток от округления — в самую крупную долю, чтобы итог совпал до рубля. */
+function split(total: number, weights: number[]): number[] {
+  const sum = weights.reduce((a, w) => a + w, 0);
+  const w = sum > 0 ? weights : weights.map(() => 1);
+  const ws = w.reduce((a, x) => a + x, 0);
+  const parts = w.map((x) => Math.floor((total * x) / ws));
+  const rest = Math.round(total - parts.reduce((a, x) => a + x, 0));
+  const big = w.indexOf(Math.max(...w));
+  parts[big] = (parts[big] ?? 0) + rest;
+  return parts;
+}
+function applySpread() {
+  const periods = draft.value!.periods;
+  const brands = spreadBrands.value;
+  if (!brands.length) { spreadErr.value = 'Нет брендов для раскладки. Добавьте бренды кнопкой «Добавить бренд».'; return; }
+  if (!spread.investment && !spread.turnover) { spreadErr.value = 'Укажите инвестиции или оборот за период.'; return; }
+  for (const b of brands) ensureRow(b.id);
+  for (const m of ['investment', 'turnover'] as const) {
+    const total = spread[m];
+    if (!total) continue;
+    // Вес бренда — факт прошлого года по показателю; вес периода внутри бренда — факт квартала или поровну.
+    const brandW = brands.map((b) => (spread.basis === 'prior' ? (m === 'investment' ? prior(b.id)?.fact_investment : prior(b.id)?.fact_turnover) ?? 0 : 1));
+    const byBrand = split(total, brandW);
+    brands.forEach((b, i) => {
+      const pp = draft.value!.prior_periods?.[b.id];
+      const periodW = periods.map((p) => (spread.basis === 'prior' && pp ? pp[p.key]?.[m] ?? 0 : 1));
+      const byPeriod = split(byBrand[i] ?? 0, periodW);
+      periods.forEach((p, j) => {
+        const k = key(b.id, p.key);
+        values[k] = { ...(values[k] ?? { investment: '', turnover: '' }), [m]: byPeriod[j] ? numberToText(byPeriod[j]!, 0) : '' };
+      });
+    });
+  }
+  spreadOpen.value = false;
+}
+
+// Нулевые копейки убираются при выходе из ячейки: «200 000,00» → «200 000»; «200 000,50» остаётся.
+function tidy(b: string, p: string) {
+  const v = values[key(b, p)]?.[metric.value];
+  const n = parseNum(v);
+  if (v && !Number.isNaN(n) && Number.isInteger(n)) setVal(b, p, numberToText(n, 0));
 }
 
 // Строки брендов всегда по алфавиту: добавленный бренд встаёт на своё место, а не в конец.
@@ -309,5 +386,10 @@ onMounted(async () => {
 .noteIn input { width: 200px; text-align: left; }
 .cellIn input:focus, .noteIn input:focus { outline: none; border-color: var(--purple); }
 .warnText { color: #b54708; }
+.radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; }
+.radioLine input { margin-top: 1px; }
+.radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
+.hl { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.hl:focus-visible { outline: none; background: var(--amber-soft); border-radius: 3px; }
 .dlgFoot { border-top: 1px solid var(--line); }
 </style>

@@ -46,7 +46,8 @@ export const plural = (n: number, one: string, few: string, many: string) => {
 const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const fmtRub = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf2.format(v)} ${cur.value.sign}`);
+// Копейки — только если они есть: 24 950 000 ₽, но 200 000,50 ₽.
+export const fmtRub = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(Math.round(v * 100) % 100 === 0 ? nf0 : nf2).format(v)} ${cur.value.sign}`);
 export const fmtShort = (v: number | null | undefined) => {
   if (v === null || v === undefined) return '—';
   const a = Math.abs(v);
@@ -117,4 +118,33 @@ export function placeCaret(el: HTMLInputElement, text: string, significant: numb
   let pos = 0;
   while (pos < text.length && seen < significant) { if (/[\d,]/.test(text[pos]!)) seen++; pos++; }
   if (document.activeElement === el) el.setSelectionRange(pos, pos);
+}
+
+/**
+ * Расшифровка предупреждений бренда цифрами — для подсказки рядом с предупреждением (редактор версии и карточка).
+ * Правила те же, что у сервера (versions.ts): пороги и включатели — из настроек «Сравнение с прошлым годом».
+ */
+export function explainHighlights(
+  t: { investment: number; turnover: number }, p: import('./types').PriorView | null,
+  th: import('./types').Thresholds, year: string,
+): { code: string; label: string; detail: string }[] {
+  if (!t.investment && !t.turnover) return [];
+  const y = year || 'прошлого периода';
+  if (!p) return [{ code: 'NO_PRIOR', label: HIGHLIGHT.NO_PRIOR!.label, detail: `По бренду в сети нет данных ${y} в разделе «Данные прошлого года» — сравнить не с чем.` }];
+  const out: { code: string; label: string; detail: string }[] = [];
+  if (th.investment_growth_on && p.fact_investment && t.investment > p.fact_investment * (1 + th.investment_growth_pct / 100)) {
+    const d = ((t.investment - p.fact_investment) / p.fact_investment) * 100;
+    out.push({ code: 'INVESTMENT_GROWTH', label: HIGHLIGHT.INVESTMENT_GROWTH!.label,
+      detail: `Инвестиции ${fmtShort(t.investment)} — ${fmtDelta(d)} к факту ${y} (${fmtShort(p.fact_investment)}). Предупреждение — при росте больше ${nf0.format(th.investment_growth_pct)} %.` });
+  }
+  const r = t.investment > 0 ? t.turnover / t.investment : null;
+  if (th.roi_below_prior && r !== null && p.fact_roi !== null && r < p.fact_roi * (1 - th.roi_drop_pct / 100)) {
+    out.push({ code: 'ROI_BELOW_PRIOR', label: HIGHLIGHT.ROI_BELOW_PRIOR!.label,
+      detail: `ROI ${fmtRoi(r)} против ${fmtRoi(p.fact_roi)} в ${y}. Предупреждение — ${th.roi_drop_pct ? `при снижении больше ${nf0.format(th.roi_drop_pct)} %` : 'при любом снижении'}.` });
+  }
+  if (th.execution_below_on && p.execution_pct !== null && p.execution_pct < th.execution_below_pct) {
+    out.push({ code: 'PRIOR_UNDERPERFORMED', label: HIGHLIGHT.PRIOR_UNDERPERFORMED!.label,
+      detail: `План оборота ${y} выполнен на ${fmtPct(p.execution_pct)}. Предупреждение — ниже ${nf0.format(th.execution_below_pct)} %.` });
+  }
+  return out;
 }
