@@ -55,7 +55,10 @@
       <div class="stack">
         <div class="panel">
           <div class="panelHead">
-            <div class="panelTitle">Разбивка предложения</div>
+            <!-- Главный блок кампании: условия, которые согласуют. Номер — показанной версии; старая версия помечена. -->
+            <div class="panelTitle">Предложение<template v-if="version"> · версия {{ version.number }}</template></div>
+            <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">не текущая</span>
+            <span v-else class="note">инвестиции и ожидаемый оборот по брендам и {{ splitText }}</span>
             <span v-if="version?.brand_limited" class="pill gray">ваши бренды подробно, остальные — итогом</span>
             <div class="spacer" />
             <div v-if="version" class="tdTabs small" role="tablist" aria-label="Показатель">
@@ -70,7 +73,7 @@
                 Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
             </div>
             <template v-else>
-              <div class="note" style="margin-bottom: 8px">Суммы в тыс. {{ cur.sign }}. Под суммой периода — факт того же квартала прошлого года.</div>
+              <div class="note" style="margin-bottom: 8px">Суммы в тыс. {{ cur.sign }}. Под суммой периода — факт того же периода прошлого года.</div>
               <BreakdownTable :version="version" :metric="metric" />
               <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
                 <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
@@ -113,9 +116,10 @@
           </div>
         </div>
 
-        <NetworkWorkPanel :campaign-id="c.id" :network-id="c.network.id" :network-name="c.network.name" @changed="load" />
-
+        <!-- Документы — сразу за версиями: это бумажная сторона тех же цифр; встречи и контакты — ниже (решение 08.12.2026). -->
         <DocumentsPanel :campaign-id="c.id" :documents="documents" :can-upload="has('UPLOAD')" @changed="onDocsChanged" />
+
+        <NetworkWorkPanel :campaign-id="c.id" :network-id="c.network.id" :network-name="c.network.name" @changed="load" />
 
         <div class="panel">
           <div class="panelHead">
