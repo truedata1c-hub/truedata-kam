@@ -47,16 +47,23 @@
     <div class="stagePath" role="group" aria-label="Кампании по этапам">
       <template v-for="(s, i) in STAGES" :key="s">
         <Icon v-if="i" id="chevron-right" :size="14" class="sep" aria-hidden="true" />
-        <button type="button" :class="{ active: filters.stage === s, empty: !(kpi.by_stage[s] ?? 0) }" :aria-pressed="filters.stage === s" @click="setStage(filters.stage === s ? 'ACTIVE' : s)">
+        <!-- Этап переговоров с частью «не начаты» — один блок: это не отдельный этап, а часть переговоров (признак по данным) -->
+        <div v-if="s === 'NEGOTIATION' && kpi.not_started" class="stageGroup">
+          <button type="button" :class="{ active: filters.stage === s, empty: !(kpi.by_stage[s] ?? 0) }" :aria-pressed="filters.stage === s" @click="setStage(filters.stage === s ? 'ACTIVE' : s)">
+            <span class="n">{{ kpi.by_stage[s] ?? 0 }}</span>
+            <span class="l">{{ STAGE_LABEL[s] }}</span>
+            <q-tooltip :delay="400">{{ STAGE_LABEL[s] }}: {{ kpi.by_stage[s] ?? 0 }} {{ plural(kpi.by_stage[s] ?? 0, 'кампания', 'кампании', 'кампаний') }}</q-tooltip>
+          </button>
+          <button type="button" class="subStage" :class="{ active: filters.stage === 'NOT_STARTED' }" :aria-pressed="filters.stage === 'NOT_STARTED'"
+                  @click="setStage(filters.stage === 'NOT_STARTED' ? 'ACTIVE' : 'NOT_STARTED')">
+            <span class="n">{{ kpi.not_started }}</span><span class="l">не {{ plural(kpi.not_started, 'начата', 'начаты', 'начаты') }}</span>
+            <q-tooltip :delay="400" max-width="280px">Из них не начаты: нет ни версии предложения, ни документов, ни встреч. Отметка снимается сама, когда появляется первое из них.</q-tooltip>
+          </button>
+        </div>
+        <button v-else type="button" :class="{ active: filters.stage === s, empty: !(kpi.by_stage[s] ?? 0) }" :aria-pressed="filters.stage === s" @click="setStage(filters.stage === s ? 'ACTIVE' : s)">
           <span class="n">{{ kpi.by_stage[s] ?? 0 }}</span>
           <span class="l">{{ STAGE_LABEL[s] }}</span>
           <q-tooltip :delay="400">{{ STAGE_LABEL[s] }}: {{ kpi.by_stage[s] ?? 0 }} {{ plural(kpi.by_stage[s] ?? 0, 'кампания', 'кампании', 'кампаний') }}</q-tooltip>
-        </button>
-        <!-- «Не начаты» — часть переговоров, по которой ещё ничего не сделано (признак по данным, не этап) -->
-        <button v-if="s === 'NEGOTIATION' && kpi.not_started" type="button" class="subStage" :class="{ active: filters.stage === 'NOT_STARTED' }" :aria-pressed="filters.stage === 'NOT_STARTED'"
-                @click="setStage(filters.stage === 'NOT_STARTED' ? 'ACTIVE' : 'NOT_STARTED')">
-          <span class="l">из них не начаты</span><span class="n">{{ kpi.not_started }}</span>
-          <q-tooltip :delay="400" max-width="280px">Нет ни версии предложения, ни документов, ни встреч. Отметка снимается сама, когда появляется первое из них.</q-tooltip>
         </button>
       </template>
     </div>
