@@ -19,8 +19,7 @@ async function freshCampaign(as: string, network: string, type = 'Ассорти
   const r = await call(`${C(env)}/campaigns`, { as, body: { network_id: await netId(network), type_id: await typeId(type), title: `Тест ${Math.random()}`, period_from: from, period_to: to } });
   assert.equal(r.status, 201, r.body);
   const card = await call(`${C(env)}/campaigns/${r.json.id}`, { as });
-  const moved = await call(`${C(env)}/campaigns/${r.json.id}/transitions`, { as, ifMatch: card.etag, body: { action: 'START_NEGOTIATION' } });
-  return { id: r.json.id as string, etag: moved.etag! };
+  return { id: r.json.id as string, etag: card.etag! };
 }
 
 test('периоды разбивки: кварталы, месяцы, четыре месяца, обрезка датами кампании', () => {

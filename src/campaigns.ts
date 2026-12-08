@@ -10,12 +10,12 @@ import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, i
 import { closeApproval } from './approval.js';
 import { notify } from './notify.js';
 
-export const STAGES = ['PREPARATION', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CANCELLED', 'CLOSED'] as const;
+export const STAGES = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CANCELLED', 'CLOSED'] as const;
 export type Stage = (typeof STAGES)[number];
-export const OPEN_STAGES: Stage[] = ['PREPARATION', 'NEGOTIATION', 'APPROVAL'];
+export const OPEN_STAGES: Stage[] = ['NEGOTIATION', 'APPROVAL'];
 const AGREED_STAGES: Stage[] = ['APPROVED', 'CONFIRMED', 'FINAL'];
-const EDITABLE_STAGES: Stage[] = ['PREPARATION', 'NEGOTIATION'];
-const CANCELLABLE: Stage[] = ['PREPARATION', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED'];
+const EDITABLE_STAGES: Stage[] = ['NEGOTIATION'];
+const CANCELLABLE: Stage[] = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED'];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 function dateField(v: unknown, field: string, optional = false): string | null {
@@ -65,13 +65,13 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
   // Счётчики кнопок относятся к одному портфелю до выбора этапа или просрочки.
   const baseWhere = where.join(' and ');
   const stageParams = [...params];
-  if (q.overdue === '1') where.push(`c.control_date < current_date and c.stage = any(array['PREPARATION','NEGOTIATION','APPROVAL'])`);
+  if (q.overdue === '1') where.push(`c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])`);
   if (q.stage && (STAGES as readonly string[]).includes(q.stage)) where.push(`c.stage = ${push(q.stage)}`);
   else if (q.stage === 'ACTIVE') where.push(`c.stage <> all(array['CANCELLED','CLOSED'])`);
   else if (q.stage === 'AGREED') where.push(`c.stage = any(${push(AGREED_STAGES)}::text[])`);
   const { rows } = await ctx.db.query(
     `select c.id, c.number, c.title, c.stage, c.stage_changed_at, c.period_from, c.period_to, c.control_date, c.updated_at,
-            (c.control_date < current_date and c.stage = any(array['PREPARATION','NEGOTIATION','APPROVAL'])) overdue,
+            (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
             n.id network_id, n.name network_name, n.regions network_regions,
             t.id type_id, t.name type_name,
             u.id owner_id, coalesce(u.display_name, 'КАМ не назначен') owner_name,
@@ -88,7 +88,7 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
       limit 1000`, params);
   const { rows: stageRows } = await ctx.db.query<{ stage: Stage; n: number; overdue: number }>(
     `select c.stage, count(*)::int n,
-            count(*) filter (where c.control_date < current_date and c.stage = any(array['PREPARATION','NEGOTIATION','APPROVAL']))::int overdue
+            count(*) filter (where c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL']))::int overdue
        from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id
       where ${baseWhere} group by c.stage`, stageParams);
   const byStage = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
@@ -127,7 +127,7 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
   const { rows } = await q.query(
     `select c.*, n.name network_name, n.regions network_regions, t.name type_name, t.period_split, t.control_days,
             coalesce(u.display_name, 'КАМ не назначен') owner_name, u.email owner_email, cb.display_name created_by_name,
-            (c.control_date < current_date and c.stage = any(array['PREPARATION','NEGOTIATION','APPROVAL'])) is_overdue
+            (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue
        from kam.campaign_with_owner c
        join kam.network n on n.client_id = c.client_id and n.id = c.network_id
        join kam.campaign_type t on t.client_id = c.client_id and t.id = c.type_id
@@ -142,7 +142,6 @@ function actionsFor(ctx: Ctx, c: { stage: Stage; owner_id: string | null; last_o
   const edit = canEditFor(ctx, c.owner_id, c.last_owner_id);
   const a: string[] = [];
   if (edit && EDITABLE_STAGES.includes(c.stage)) a.push('EDIT');
-  if (edit && c.stage === 'PREPARATION') a.push('START_NEGOTIATION');
   if (edit && CANCELLABLE.includes(c.stage)) a.push('CANCEL');
   if (edit && c.stage === 'FINAL') a.push('CLOSE');
   if (edit && (EDITABLE_STAGES.includes(c.stage) || c.stage === 'APPROVED')) a.push('NEW_VERSION');
@@ -263,12 +262,13 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
   const last_no = counter.rows[0]!.last_no;
   await tx.query(
     `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'PREPARATION',$11)`,
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11)`,
     [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId]);
   for (const e of entities) {
     await tx.query('insert into kam.campaign_legal_entity(client_id, campaign_id, legal_entity_id) values ($1,$2,$3)', [ctx.clientId, id, e]);
   }
-  await campaignEvent(tx, ctx, id, 'CREATED', { to: 'PREPARATION' });
+  // Этапа «Подготовка» нет (08.12.2026): созданная кампания сразу на «Переговорах с сетью».
+  await campaignEvent(tx, ctx, id, 'CREATED', { to: 'NEGOTIATION' });
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'CREATE', after: { title, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to, control_date: control, owner_id: ownerId, legal_entity_ids: entities } });
   return { status: 201, body: { id, number: last_no, warnings }, etag: campaignEtag(id, 1, ownerId) };
 }
@@ -278,7 +278,7 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
   const before = await loadVisible(ctx, id, tx);
   if (!canEditFor(ctx, before.owner_id, before.last_owner_id)) throw forbidden();
   checkSubmittedOwner(b.owner_id, before.owner_id);
-  if (!EDITABLE_STAGES.includes(before.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Реквизиты меняются только на этапах подготовки и переговоров.');
+  if (!EDITABLE_STAGES.includes(before.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Реквизиты меняются только на этапе «Переговоры с сетью».');
   const next = {
     title: b.title === undefined ? before.title : textField(b.title, 'title', 200, 'Название кампании'),
     period_from: b.period_from === undefined ? before.period_from : dateField(b.period_from, 'period_from')!,
@@ -325,7 +325,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
   const allowed = actionsFor(ctx, { stage: locked.stage as Stage, owner_id: locked.owner_id, last_owner_id: locked.last_owner_id });
-  if (typeof action !== 'string' || !['START_NEGOTIATION', 'CANCEL', 'CLOSE', 'CONFIRM', 'FINALIZE'].includes(action)) throw invalid('action', 'Это действие недоступно. Обновите карточку.');
+  if (typeof action !== 'string' || !['CANCEL', 'CLOSE', 'CONFIRM', 'FINALIZE'].includes(action)) throw invalid('action', 'Это действие недоступно. Обновите карточку.');
   if (!allowed.includes(action)) {
     if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
     throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Это действие недоступно на текущем этапе кампании. Обновите карточку.', { stage: locked.stage });
@@ -340,8 +340,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
       [ctx.clientId, id, b.document_id, rule.kinds])).rows[0];
     if (!doc) throw new ApiError(422, rule.code, rule.message, {}, 'document_id');
   }
-  if (action === 'START_NEGOTIATION') to = 'NEGOTIATION';
-  else if (action === 'CONFIRM') to = 'CONFIRMED';
+  if (action === 'CONFIRM') to = 'CONFIRMED';
   else if (action === 'FINALIZE') to = 'FINAL';
   else if (action === 'CLOSE') to = 'CLOSED';
   else {

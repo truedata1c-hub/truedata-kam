@@ -269,7 +269,7 @@ export async function runSchedule(db: Db): Promise<{ reminders: number; overdue:
   }
   const { rows: late } = await db.query<{ client_id: string; id: string }>(
     `select c.client_id, c.id from kam.campaign_with_owner c
-      where c.owner_id is not null and c.control_date < current_date and c.stage = any(array['PREPARATION','NEGOTIATION','APPROVAL']) and c.control_overdue_notified_at is null`);
+      where c.owner_id is not null and c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL']) and c.control_overdue_notified_at is null`);
   for (const c of late) {
     await withTx(db, async (db) => {
       const { owner_id } = await lockCampaignRecord(db, c.client_id, c.id);
@@ -277,7 +277,7 @@ export async function runSchedule(db: Db): Promise<{ reminders: number; overdue:
       const { rows: [due] } = await db.query<{ network: string; title: string; control_date: string }>(
         `update kam.campaign c set control_overdue_notified_at=now() from kam.network n
           where c.client_id=$1 and c.id=$2 and n.client_id=c.client_id and n.id=c.network_id
-            and c.control_date < current_date and c.stage in ('PREPARATION','NEGOTIATION','APPROVAL') and c.control_overdue_notified_at is null
+            and c.control_date < current_date and c.stage in ('NEGOTIATION','APPROVAL') and c.control_overdue_notified_at is null
           returning n.name as network, c.title, c.control_date`, [c.client_id, c.id]);
       if (!due) return;
       const manager = (await db.query<{ manager_id: string }>('select manager_id from kam.user_manager where client_id=$1 and user_id=$2 and valid @> current_date', [c.client_id, owner_id])).rows[0]?.manager_id;

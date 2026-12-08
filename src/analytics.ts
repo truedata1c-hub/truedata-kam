@@ -70,7 +70,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     overdue: boolean; version_id: string | null; investment: number; turnover: number; stage_changed_at: string;
   }>(
     `select c.id, c.stage, c.network_id, n.name network, c.owner_id, coalesce(u.display_name, 'КАМ не назначен') owner, c.period_from::text period_from, c.period_to::text period_to,
-            (c.control_date < current_date and c.stage = any(array['PREPARATION','NEGOTIATION','APPROVAL'])) overdue,
+            (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
             v.id version_id, coalesce(v.total_investment, 0)::float8 investment, coalesce(v.total_turnover, 0)::float8 turnover, c.stage_changed_at
        from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id left join kam.employee_profile u on u.client_id = c.client_id and u.id = c.owner_id
        left join lateral (select id, total_investment, total_turnover from kam.offer_version ov where ov.client_id = c.client_id and ov.campaign_id = c.id
@@ -186,11 +186,15 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
 
   // Сроки этапов: от входа в этап до выхода (для текущего — до сегодня) ------------------------
   const { rows: stageRows } = ids.length ? await ctx.db.query<{ stage: string; days: number; open: boolean }>(
-    `with ev as (
-       select e.campaign_id, e.to_stage stage, e.at, lead(e.at) over (partition by e.campaign_id order by e.at, e.id) next_at
-         from kam.campaign_event e where e.client_id=$1 and e.campaign_id = any($2::uuid[]) and e.kind = 'STAGE'
+    `with st as (
+       -- Переход «Подготовка → Переговоры» из истории до 08.12.2026 не считаем: оба этапа — одни переговоры с сетью.
+       select e.campaign_id, e.to_stage, e.at, e.id from kam.campaign_event e
+        where e.client_id=$1 and e.campaign_id = any($2::uuid[]) and e.kind = 'STAGE'
+          and not (e.from_stage = 'PREPARATION' and e.to_stage = 'NEGOTIATION')),
+     ev as (
+       select st.campaign_id, st.to_stage stage, st.at, lead(st.at) over (partition by st.campaign_id order by st.at, st.id) next_at from st
        union all
-       select c.id, 'PREPARATION', c.created_at, (select min(e.at) from kam.campaign_event e where e.client_id = c.client_id and e.campaign_id = c.id and e.kind='STAGE')
+       select c.id, 'NEGOTIATION', c.created_at, (select min(st.at) from st where st.campaign_id = c.id)
          from kam.campaign c where c.client_id=$1 and c.id = any($2::uuid[]))
      select stage, (extract(epoch from (coalesce(next_at, now()) - at)) / 86400)::float8 days, next_at is null open from ev
       where stage not in ('CANCELLED','CLOSED')`, [ctx.clientId, ids]) : { rows: [] };

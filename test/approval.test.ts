@@ -20,8 +20,6 @@ async function campaignWithVersion(as: string, network: string, type: string, in
   const r = await call(`${C(env)}/campaigns`, { as, body: { network_id: await id('network', network), type_id: await id('campaign_type', type), title: `Тест ${Math.random()}`, period_from: from, period_to: to } });
   assert.equal(r.status, 201, r.body);
   const cid = r.json.id as string;
-  const moved = await call(`${C(env)}/campaigns/${cid}/transitions`, { as, ifMatch: await etag(cid, as), body: { action: 'START_NEGOTIATION' } });
-  assert.equal(moved.status, 200, moved.body);
   await addVersion(as, cid, investment, opts.justification ?? 'Рост сети');
   return cid;
 }
@@ -109,7 +107,6 @@ test('сценарии 11 и 8: автор не решает, отклонени
 test('сценарий 6: отправка без версии или без обоснования — 422', async () => {
   const r = await call(`${C(env)}/campaigns`, { as: 'dmitry.petrov', body: { network_id: await id('network', 'Неофарм'), type_id: await id('campaign_type', 'Ассортиментное соглашение'), title: 'Без версии', period_from: '2027-01-01', period_to: '2027-06-30' } });
   const cid = r.json.id;
-  await call(`${C(env)}/campaigns/${cid}/transitions`, { as: 'dmitry.petrov', ifMatch: await etag(cid, 'dmitry.petrov'), body: { action: 'START_NEGOTIATION' } });
   assert.equal((await submit('dmitry.petrov', cid)).json.error.code, 'VERSION_REQUIRED');
   await addVersion('dmitry.petrov', cid, 500_000, '');
   assert.equal((await submit('dmitry.petrov', cid)).json.error.code, 'JUSTIFICATION_REQUIRED');

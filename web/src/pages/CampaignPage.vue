@@ -18,7 +18,6 @@
         <div class="headActions">
           <button v-if="has('CANCEL')" class="tdBtn danger" @click="cancelDlg = true">Отменить кампанию</button>
           <button v-if="has('EDIT')" class="tdBtn" @click="editDlg = true"><Icon id="edit-05" :size="15" /><span>Изменить</span></button>
-          <button v-if="has('START_NEGOTIATION')" class="tdBtn primary" :disabled="busy" @click="move('START_NEGOTIATION')"><span>Начать переговоры</span><Icon id="arrow-right" :size="15" /></button>
           <button v-if="has('CONFIRM')" class="tdBtn primary" @click="stageDoc = 'CONFIRM'"><Icon id="check-done-01" :size="15" /><span>Подтверждено сетью</span></button>
           <button v-if="has('FINALIZE')" class="tdBtn primary" @click="stageDoc = 'FINALIZE'"><Icon id="file-05" :size="15" /><span>Финальные условия</span></button>
           <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Завершить кампанию</button>
@@ -261,7 +260,7 @@ const currentIndex = computed(() => {
   const s = c.value?.stage ?? '';
   if (s === 'CLOSED') return STAGES.length;
   if (s === 'CANCELLED') {
-    const last = c.value!.events.find((e) => e.to_stage === 'CANCELLED')?.from_stage ?? 'PREPARATION';
+    const last = c.value!.events.find((e) => e.to_stage === 'CANCELLED')?.from_stage ?? 'NEGOTIATION';
     return STAGES.indexOf(last as never);
   }
   return STAGES.indexOf(s as never);

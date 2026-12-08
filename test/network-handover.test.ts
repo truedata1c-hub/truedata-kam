@@ -31,7 +31,7 @@ test('передача сети переносит весь портфель и 
   const created = await call(base + '/campaigns', { as: previous, body: fields });
   assert.equal(created.status, 201, created.body);
   const url = base + '/campaigns/' + created.json.id;
-  const started = await call(url + '/transitions', { as: previous, ifMatch: created.etag, body: { action: 'START_NEGOTIATION' } });
+  const started = created;
   const draft = (await call(url + '/versions/draft', { as: previous })).json;
   const offer = { justification: 'Годовые условия сети', cells: [
     { brand_id: ref.brands[0].id, period_key: draft.periods[0].key, investment: 1500, turnover: 12000 }] };
@@ -187,7 +187,7 @@ test('свободная сеть остаётся у руководителя �
     title: 'Проверка свободной сети', period_from: '2027-01-01', period_to: '2027-06-30' } });
   assert.equal(created.status, 201, created.body);
   const url = base + '/campaigns/' + created.json.id;
-  const started = await call(url + '/transitions', { as: kamLogin, ifMatch: created.etag, body: { action: 'START_NEGOTIATION' } });
+  const started = created;
   const draft = (await call(url + '/versions/draft', { as: kamLogin })).json;
   const v = await call(url + '/versions', { as: kamLogin, ifMatch: started.etag, body: { justification: 'Рост', cells: [
     { brand_id: ref.brands[0].id, period_key: draft.periods[0].key, investment: 900, turnover: 9000 }] } });

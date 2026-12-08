@@ -17,7 +17,6 @@ const etag = async (cid: string, as: string) => (await call(`${C(env)}/campaigns
 async function negotiation(as: string, network: string, investment = 300_000, type = 'Ассортиментное соглашение') {
   const r = await call(`${C(env)}/campaigns`, { as, body: { network_id: await id('network', network), type_id: await id('campaign_type', type), title: `Тест ${Math.random()}`, period_from: '2027-01-01', period_to: '2027-06-30' } });
   const cid = r.json.id as string;
-  await call(`${C(env)}/campaigns/${cid}/transitions`, { as, ifMatch: await etag(cid, as), body: { action: 'START_NEGOTIATION' } });
   const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as })).json;
   const brand = await id('brand', 'Кардиовел');
   const cells = draft.periods.map((p: { key: string }) => ({ brand_id: brand, period_key: p.key, investment: investment / draft.periods.length, turnover: investment * 3 }));

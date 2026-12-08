@@ -44,8 +44,8 @@ test('сценарий 3: по умолчанию в кампанию попад
   const card = (await call(`${C(env)}/campaigns/${a.json.id}`, { as: 'anna.smirnova' })).json;
   assert.equal(card.legal_entities.filter((e: any) => e.selected).length, ents.length);
   assert.equal(card.control_date, '2026-12-18', 'контрольная дата по умолчанию — за 14 дней до начала');
-  assert.equal(card.stage, 'PREPARATION');
-  assert.ok(card.actions.includes('START_NEGOTIATION'));
+  assert.equal(card.stage, 'NEGOTIATION', 'этапа «Подготовка» нет — кампания сразу на переговорах');
+  assert.ok(card.actions.includes('SUBMIT') && !card.actions.includes('START_NEGOTIATION'));
 
   const b = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: type, title: 'Ассортимент II полугодие', period_from: '2027-07-01', period_to: '2027-12-31', legal_entity_ids: [ents[0]] } });
   assert.equal(b.status, 201);
@@ -97,19 +97,18 @@ test('проверки реквизитов: обязательные поля, 
   assert.equal(r3.json.error.field, 'control_date');
 });
 
-test('переход в переговоры, правка с If-Match, конфликт ревизий, отмена с причиной', async () => {
+test('правка с If-Match, конфликт ревизий, отмена с причиной', async () => {
   const created = await call(`${C(env)}/campaigns`, { as: 'dmitry.petrov', body: { network_id: await netId('Неофарм'), type_id: await typeId('Разовая акция'), title: 'Акция лето', period_from: '2027-06-01', period_to: '2027-06-30' } });
   const url = `${C(env)}/campaigns/${created.json.id}`;
   const first = await call(url, { as: 'dmitry.petrov' });
   const etag = first.etag!;
-  const moved = await call(`${url}/transitions`, { as: 'dmitry.petrov', ifMatch: etag, body: { action: 'START_NEGOTIATION' } });
-  assert.equal(moved.status, 200);
-  assert.equal(moved.json.stage, 'NEGOTIATION');
+  const gone = await call(`${url}/transitions`, { as: 'dmitry.petrov', ifMatch: etag, body: { action: 'START_NEGOTIATION' } });
+  assert.equal(gone.status, 422, 'действия «Начать переговоры» больше нет');
+  const edit = await call(url, { as: 'dmitry.petrov', method: 'PATCH', ifMatch: etag, body: { title: 'Акция лето 2027' } });
+  assert.equal(edit.status, 200);
   // Устаревшая форма не затирает правку.
   const stale = await call(url, { as: 'dmitry.petrov', method: 'PATCH', ifMatch: etag, body: { title: 'Новое название' } });
   assert.equal(stale.status, 412);
-  const edit = await call(url, { as: 'dmitry.petrov', method: 'PATCH', ifMatch: moved.etag, body: { title: 'Акция лето 2027' } });
-  assert.equal(edit.status, 200);
   // КАМ другой группы не видит кампанию, руководитель своей группы может отменить за КАМ.
   assert.equal((await call(`${url}/transitions`, { as: 'ilya.ivanov', ifMatch: edit.etag, body: { action: 'CANCEL', comment: 'x' } })).status, 404);
   const noReason = await call(`${url}/transitions`, { as: 'elena.sokolova', ifMatch: edit.etag, body: { action: 'CANCEL' } });

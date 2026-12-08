@@ -153,7 +153,7 @@ test('сценарии 22–24: демо-компания наполняется
   const login = await env.app.inject({ method: 'POST', url: '/api/kam/v1/auth/login', payload: { email: 'olga.morozova@demo.truedata.tech', password: PASSWORD } });
   assert.equal(login.statusCode, 401);
   // Портфель КАМа — его сети; путь согласования КАМ → руководитель КАМ.
-  const mine = (await call(`${C(env, id)}/campaigns`, { as: keys.kam, query: { stage: 'PREPARATION,NEGOTIATION' } })).json.items;
+  const mine = (await call(`${C(env, id)}/campaigns`, { as: keys.kam, query: { stage: 'NEGOTIATION' } })).json.items;
   assert.ok(mine.length > 0);
   const pending = (await call(`${C(env, id)}/my-decisions/count`, { as: keys.head })).json.pending;
   assert.ok(pending > 0, 'у руководителя КАМ есть шаги на решение');
@@ -166,7 +166,6 @@ test('сценарии 22–24: демо-компания наполняется
   const made = await call(`${C(env, id)}/campaigns`, { as: keys.kam, body: { network_id: netId, type_id: typeId, title: 'Показ 2029', period_from: '2029-01-01', period_to: '2029-12-31' } });
   assert.equal(made.status, 201, made.body);
   const cid = made.json.id;
-  assert.equal((await call(`${C(env, id)}/campaigns/${cid}/transitions`, { as: keys.kam, ifMatch: await etag(cid, keys.kam), body: { action: 'START_NEGOTIATION' } })).status, 200);
   const draft = (await call(`${C(env, id)}/campaigns/${cid}/versions/draft`, { as: keys.kam })).json;
   const brandId = (await env.db.query<{ id: string }>("select id from kam.brand where client_id=$1 and name='Кардиовел'", [id])).rows[0]!.id;
   const per = 20_000_000 / draft.periods.length;
@@ -216,7 +215,7 @@ test('сценарии 22–24: демо-компания наполняется
   // Контрольная дата не уходит за конец периода: карточку по-прежнему можно редактировать.
   assert.equal((await env.db.query('select 1 from kam.campaign where client_id=$1 and control_date > period_to', [id])).rowCount, 0);
   const editable = (await env.db.query<{ id: string }>(
-    "select c.id from kam.campaign_with_owner c join kam.app_user u on u.id = c.owner_id where c.client_id=$1 and u.email=$2 and c.stage in ('PREPARATION','NEGOTIATION') order by c.control_date desc limit 1",
+    "select c.id from kam.campaign_with_owner c join kam.app_user u on u.id = c.owner_id where c.client_id=$1 and u.email=$2 and c.stage = 'NEGOTIATION' order by c.control_date desc limit 1",
     [id, keys.kam])).rows[0]!;
   const rename = await call(`${C(env, id)}/campaigns/${editable.id}`, { as: keys.kam, method: 'PATCH', ifMatch: await etag(editable.id, keys.kam), body: { title: 'Переименована после сдвига' } });
   assert.equal(rename.status, 200, rename.body);
@@ -339,7 +338,6 @@ test('переход с v0.7.0: раунд, ждущий национально�
   const typeId = (await env.db.query<{ id: string }>("select id from kam.campaign_type where client_id=$1 and name='Годовые условия'", [id])).rows[0]!.id;
   const etag = async (cid: string, as: string) => (await call(`${C(env, id)}/campaigns/${cid}`, { as })).etag!;
   const cid = (await call(`${C(env, id)}/campaigns`, { as: k.kam, body: { network_id: netId, type_id: typeId, title: 'До обновления', period_from: '2030-01-01', period_to: '2030-12-31' } })).json.id;
-  await call(`${C(env, id)}/campaigns/${cid}/transitions`, { as: k.kam, ifMatch: await etag(cid, k.kam), body: { action: 'START_NEGOTIATION' } });
   const draft = (await call(`${C(env, id)}/campaigns/${cid}/versions/draft`, { as: k.kam })).json;
   const brandId = (await env.db.query<{ id: string }>("select id from kam.brand where client_id=$1 and name='Кардиовел'", [id])).rows[0]!.id;
   const per = 20_000_000 / draft.periods.length;

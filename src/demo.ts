@@ -103,7 +103,8 @@ const TYPES = [
   { key: 'promo', name: 'Разовая акция', split: 'MONTH', days: 7 },
 ] as const;
 
-const ORDER = ['PREPARATION', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'];
+// Этапа «Подготовка» нет (08.12.2026): кампания создаётся на «Переговорах с сетью».
+const ORDER = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'];
 
 /** Контрольный разряд БИН (12 цифр): веса 1–11, при остатке 10 — веса 3–11, 1, 2. */
 function bin12(r: () => number): string {
@@ -358,12 +359,15 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     // Кампании ---------------------------------------------------------------
     let number = 0;
     let campaigns = 0;
-    const made: { id: string; net: (typeof nets)[number]; type: string; from: string; to: string; stage: string; owner: string; times: Date[] }[] = [];
+    const made: { id: string; net: (typeof nets)[number]; type: string; from: string; to: string; stage: string; owner: string; times: Date[]; fresh: boolean }[] = [];
     const insertCampaign = async (o: { net: (typeof nets)[number]; type: keyof typeof typeIds; title: string; from: string; to: string; control: string; stage: string; created: string; cancel?: string }) => {
       const id = randomUUID();
       number += 1;
       campaigns += 1;
       const owner = userIds[o.net.kam]!;
+      // «Свежая» кампания (раньше — этап «Подготовка») — на переговорах, версий почти нет.
+      const fresh = o.stage === 'FRESH';
+      o = { ...o, stage: fresh ? 'NEGOTIATION' : o.stage };
       // Этапы проходятся по порядку с правдоподобными датами между созданием и сегодняшним днём.
       const target = o.stage === 'CANCELLED' ? 'NEGOTIATION' : o.stage;
       const steps = ORDER.slice(0, ORDER.indexOf(target) + 1);
@@ -381,7 +385,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       const ev = (kind: string, at: Date, actor: string, from: string | null, to: string | null, comment: string | null = null) =>
         tx.query('insert into kam.campaign_event(client_id, id, campaign_id, kind, from_stage, to_stage, comment, actor, at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
           [clientId, randomUUID(), id, kind, from, to, comment, actor, at]);
-      await ev('CREATED', times[0]!, owner, null, 'PREPARATION');
+      await ev('CREATED', times[0]!, owner, null, 'NEGOTIATION');
       for (let i = 1; i < steps.length; i++) {
         const to = steps[i]!;
         // Переход «Согласовано внутри» пишет демо-согласование (seedApprovals) — от имени последнего согласующего.
@@ -389,11 +393,11 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
         await ev('STAGE', times[i]!, owner, steps[i - 1]!, to, null);
       }
       if (o.stage === 'CANCELLED') await ev('STAGE', stageAt, owner, 'NEGOTIATION', 'CANCELLED', o.cancel ?? null);
-      made.push({ id, net: o.net, type: o.type, from: o.from, to: o.to, stage: o.stage, owner, times: o.stage === 'CANCELLED' ? [...times, stageAt] : times });
+      made.push({ id, net: o.net, type: o.type, from: o.from, to: o.to, stage: o.stage, owner, times: o.stage === 'CANCELLED' ? [...times, stageAt] : times, fresh });
     };
 
     // Годовые условия 2027: основной поток переговоров в ноябре.
-    const annual2027 = ['PREPARATION', 'NEGOTIATION', 'NEGOTIATION', 'NEGOTIATION', 'APPROVAL', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'];
+    const annual2027 = ['FRESH', 'NEGOTIATION', 'NEGOTIATION', 'NEGOTIATION', 'APPROVAL', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'];
     for (const net of nets) {
       const stage = pick(annual2027);
       // Контрольная дата — 1 декабря; часть кампаний не успевает, у части дата уже прошла (просрочка).
@@ -406,7 +410,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     }
     // Разовые акции и пересмотры.
     const promos = m.promos;
-    const promoStages = ['PREPARATION', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CANCELLED'];
+    const promoStages = ['FRESH', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CANCELLED'];
     for (let i = 0; i < m.promoCount; i++) {
       const net = nets[(i * 7) % nets.length]!;
       const [title, from, to] = promos[i % promos.length]!;
@@ -419,7 +423,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       const isAssort = i % 2 === 1;
       await insertCampaign({ net, type: isAssort ? 'assort' : 'review', title: isAssort ? 'Расширение ассортимента 2027' : 'Пересмотр условий IV кв. 2026',
         from: isAssort ? '2027-01-01' : '2026-10-01', to: isAssort ? '2027-06-30' : '2026-12-31', control: isAssort ? '2026-12-10' : '2026-09-20',
-        stage: isAssort ? pick(['PREPARATION', 'NEGOTIATION', 'APPROVAL']) : pick(['FINAL', 'CONFIRMED', 'CLOSED']), created: day(-Math.floor(10 + r() * 70)) });
+        stage: isAssort ? pick(['FRESH', 'NEGOTIATION', 'APPROVAL']) : pick(['FINAL', 'CONFIRMED', 'CLOSED']), created: day(-Math.floor(10 + r() * 70)) });
     }
     await tx.query('insert into kam.campaign_counter(client_id, last_no) values ($1,$2)', [clientId, number]);
     await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big, scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir() });
@@ -504,7 +508,7 @@ const JUSTIFY = [
 
 async function seedVersions(tx: Tx, o: {
   clientId: string; nets: { id: string; name: string; kam: string }[];
-  made: { id: string; net: { id: string; name: string }; type: string; from: string; to: string; stage: string; owner: string; times: Date[] }[];
+  made: { id: string; net: { id: string; name: string }; type: string; from: string; to: string; stage: string; owner: string; times: Date[]; fresh?: boolean }[];
   brandIds: Record<string, string>; userIds: Record<string, string>; typeSplit: Record<string, string>; filesDir: string;
   big: string[]; scale: number; currency: Currency;
 }) {
@@ -551,7 +555,7 @@ async function seedVersions(tx: Tx, o: {
     const prior = portfolio.get(c.net.id) ?? [];
     let count = 0;
     if (c.type === 'annual' && c.from.startsWith('2026')) count = 1;
-    else if (c.stage === 'PREPARATION') count = r() < 0.3 ? 1 : 0;
+    else if (c.fresh) count = r() < 0.3 ? 1 : 0;
     else if (c.stage === 'NEGOTIATION' || c.stage === 'CANCELLED') count = 1 + Math.floor(r() * 3);
     else count = 2 + Math.floor(r() * 2);
     if (!count) continue;

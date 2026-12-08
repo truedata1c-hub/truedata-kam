@@ -94,7 +94,7 @@ test('аналитика: переходящая кампания учитыва
     title: 'Переходящая акция', period_from: '2027-12-01', period_to: '2028-01-31' } });
   assert.equal(r.status, 201, r.body);
   const card = await call(`${C(env)}/campaigns/${r.json.id}`, { as: 'anna.smirnova' });
-  const moved = await call(`${C(env)}/campaigns/${r.json.id}/transitions`, { as: 'anna.smirnova', ifMatch: card.etag, body: { action: 'START_NEGOTIATION' } });
+  const moved = card;
   const brand = (await one("select id from kam.brand where name='Кардиовел'")).id;
   const v = await call(`${C(env)}/campaigns/${r.json.id}/versions`, { as: 'anna.smirnova', ifMatch: moved.etag, body: { cells: [
     { brand_id: brand, period_key: '2027-M12', investment: 100000, turnover: 500000 },

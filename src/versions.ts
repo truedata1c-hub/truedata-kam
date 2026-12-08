@@ -9,7 +9,7 @@ import { type Period, type Split, periodsFor, quartersOf, yearBack } from './per
 import { thresholds, type Thresholds } from './settings.js';
 import { checkTolerance, notifyVersionChanged } from './approval.js';
 
-const VERSION_STAGES = ['PREPARATION', 'NEGOTIATION', 'APPROVED'];
+const VERSION_STAGES = ['NEGOTIATION', 'APPROVED'];
 const MAX_AMOUNT = 1e12;
 
 export const roi = (inv: number, turn: number) => (inv > 0 ? Math.round((turn / inv) * 100) / 100 : null);
@@ -78,7 +78,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   await lockCampaign(tx, ctx, campaignId, ifMatch);
   const c = await campaignFor(tx, ctx, campaignId);
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (!VERSION_STAGES.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Новую версию можно добавить на этапах подготовки, переговоров и «Согласовано внутри». На согласовании сначала отзовите отправку.');
+  if (!VERSION_STAGES.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Новую версию можно добавить на этапах «Переговоры с сетью» и «Согласовано внутри». На согласовании сначала отзовите отправку.');
   const periods = campaignPeriods(c);
   const cells = await normalizeCells(tx, ctx.clientId, periods, b.cells);
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
