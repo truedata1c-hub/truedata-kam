@@ -44,6 +44,8 @@ export interface Version {
   totals: Money & { roi: number | null; previous: Money | null; prior: PriorView | null; highlights: string[] };
   prior_label: string; brand_limited: boolean;
   thresholds: Thresholds;
+  /** Бренды с фактом прошлого года, которых нет в версии: строка «Нет в предложении», чтобы итог факта сходился. */
+  prior_missing: { count: number; names: string[]; prior: PriorView | null; period_prior: Record<string, PriorView | null> | null } | null;
 }
 export interface VersionSummary { number: number; created_at: string; author: string; investment: number; turnover: number; roi: number | null; comment: string; documents: number; brands: number }
 export interface Doc {

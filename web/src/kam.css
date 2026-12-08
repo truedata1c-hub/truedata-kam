@@ -166,6 +166,17 @@ button.kpi:focus-visible { background: var(--hover); }
 .banner.warn { background: #fffaeb; color: #93370d; border-color: #fedf89; }
 .miniTable .num, .miniTable th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .miniTable tr.current td { background: var(--purple-soft); }
+/* Карточка кампании: блок «Предложение» на всю ширину; шапка переносит переключатель, а не сжимает заголовок. */
+.offerPanel { margin-top: 12px; }
+.offerHead { flex-wrap: wrap; row-gap: 8px; }
+.offerHead .panelTitle { white-space: nowrap; }
+.miniTable td.nowrap { white-space: nowrap; }
+/* Версии предложения: строка открывает версию; «текущая» — подпись под номером, по левому краю. */
+.miniTable tr.verRow { cursor: pointer; }
+.miniTable tr.verRow:not(.current):hover td { background: #f9fafb; }
+.miniTable tr.verRow.current { cursor: default; }
+.miniTable tr.verRow:focus-visible td { background: #f9fafb; }
+.verCurrent { color: var(--purple, #6941c6); font-weight: 600; }
 .kpiValue .muted { font-size: 12px; }
 a.tdBtn { text-decoration: none; }
 .tdBtn.dangerSolid { background: var(--red); border-color: var(--red); color: #fff; }

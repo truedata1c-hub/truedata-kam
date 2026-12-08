@@ -1,5 +1,7 @@
 <template>
-  <div class="miniWrap breakdown">
+  <!-- Широкая таблица прокручивается вбок: «Бренд» закреплён, тень у правого края — признак, что справа есть ещё столбцы. -->
+  <div class="bdOuter">
+  <div ref="wrap" class="miniWrap breakdown" @scroll="measure">
     <table class="miniTable">
       <thead>
         <tr>
@@ -31,6 +33,21 @@
             </div>
           </td>
         </tr>
+        <tr v-if="version.prior_missing" class="missing">
+          <td class="sticky">
+            <div>Нет в предложении</div>
+            <div class="cellSub">{{ version.prior_missing.count }} {{ plural(version.prior_missing.count, 'бренд', 'бренда', 'брендов') }} с фактом {{ version.prior_label }}</div>
+            <q-tooltip max-width="320px">Факт прошлого года по брендам сети, которых нет в этой версии: {{ version.prior_missing.names.join(', ') }}. Без этой строки итог факта не сходился бы со строками.</q-tooltip>
+          </td>
+          <td v-for="p in version.periods" :key="p.key" class="num">
+            <div>—</div>
+            <div v-if="version.prior_missing.period_prior?.[p.key]" class="cellSub">факт {{ priorCell(version.prior_missing.period_prior[p.key]) }}</div>
+          </td>
+          <td class="num total">—</td>
+          <td class="num">{{ version.prior_missing.prior ? priorText(version.prior_missing.prior) : '—' }}</td>
+          <td class="num">—</td>
+          <td />
+        </tr>
       </tbody>
       <tfoot>
         <tr>
@@ -44,15 +61,27 @@
       </tfoot>
     </table>
   </div>
+  <div v-if="moreRight" class="edgeShadow" aria-hidden="true" />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Money, PriorView, Version } from '../types';
-import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands } from '../format';
+import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
 
 const props = defineProps<{ version: Version; metric: 'investment' | 'turnover' | 'roi' }>();
-const roiOf = (m: Money | undefined) => (m && m.investment > 0 ? m.turnover / m.investment : null);
+const roiOf = (m: Money | undefined) => (m ? roiOfMoney(m.investment, m.turnover) : null);
+const wrap = ref<HTMLElement | null>(null);
+const moreRight = ref(false);
+function measure() {
+  const el = wrap.value;
+  moreRight.value = !!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+}
+let ro: ResizeObserver | null = null;
+onMounted(() => { measure(); ro = new ResizeObserver(measure); if (wrap.value) ro.observe(wrap.value); });
+onBeforeUnmount(() => ro?.disconnect());
+watch(() => [props.version, props.metric], () => nextTick(measure));
 const val = (m: Money) => (props.metric === 'turnover' ? m.turnover : m.investment);
 const cellText = (m: Money | undefined) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(m ? val(m) : 0));
 const totalText = (m: Money) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(val(m)));
@@ -97,7 +126,12 @@ function periodTotal(key: string): Money {
 </script>
 
 <style scoped>
+.bdOuter { position: relative; }
 .breakdown { overflow-x: auto; }
+.edgeShadow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 24px; pointer-events: none; border-radius: 0 8px 8px 0;
+  background: linear-gradient(to right, rgba(16, 24, 40, 0), rgba(16, 24, 40, 0.08)); }
+.breakdown tr.missing td { color: var(--muted); background: #fcfcfd; }
+.breakdown tr.missing .sticky { background: #fcfcfd; }
 .breakdown th, .breakdown td { white-space: nowrap; }
 .breakdown .num { text-align: right; font-variant-numeric: tabular-nums; }
 .breakdown .total { background: #f9fafb; }

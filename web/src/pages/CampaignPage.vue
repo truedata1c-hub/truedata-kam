@@ -45,43 +45,43 @@
     <div v-if="version" class="kpiGrid" style="margin-top: 12px">
       <div class="kpi"><div class="kpiLabel">План инвестиций</div><div class="kpiValue">{{ fmtShort(version.totals.investment) }}</div><div class="kpiSub">{{ vsPrior('investment') }}</div></div>
       <div class="kpi"><div class="kpiLabel">Ожидаемый оборот</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}</div><div class="kpiSub">{{ vsPrior('turnover') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>Ожидаемый оборот на 1 {{ cur.sign }} инвестиций; это не окупаемость.</q-tooltip></div><div class="kpiValue">{{ fmtRoi(version.totals.roi) }}</div>
+      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>Ожидаемый оборот на 1 {{ cur.sign }} инвестиций; это не окупаемость.</q-tooltip></div><div class="kpiValue">{{ fmtRoi(roiOfMoney(version.totals.investment, version.totals.turnover)) }}</div>
         <div class="kpiSub">{{ version.totals.prior?.fact_roi ? `факт ${version.prior_label}: ${fmtRoi(version.totals.prior.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
       <div class="kpi"><div class="kpiLabel">Версия предложения</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500"> · не текущая</span></div>
         <div class="kpiSub">{{ version.author }}, {{ fmtDate(version.created_at) }}</div></div>
     </div>
 
+    <!-- Предложение — на всю ширину карточки: широкая таблица с предупреждениями не помещается в левую колонку (решение 08.12.2026). -->
+    <div class="panel offerPanel">
+      <div class="panelHead offerHead">
+        <!-- Главный блок кампании: условия, которые согласуют. Номер — показанной версии; старая версия помечена. -->
+        <div class="panelTitle">Предложение<template v-if="version"> · версия {{ version.number }}</template></div>
+        <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">не текущая</span>
+        <span v-if="version?.brand_limited" class="pill gray">ваши бренды подробно, остальные — итогом</span>
+        <div class="spacer" />
+        <div v-if="version" class="tdTabs small" role="tablist" aria-label="Показатель">
+          <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="metric = m.key">{{ m.label }}</button>
+        </div>
+        <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>Новая версия</span></button>
+      </div>
+      <div class="panelBody">
+        <div v-if="!version" class="placeholder">
+          <Icon id="layers-three-01" :size="20" />
+          <div><div style="color: var(--text); font-weight: 600">Версий пока нет</div>
+            Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
+        </div>
+        <template v-else>
+          <div class="note" style="margin-bottom: 8px">Инвестиции и ожидаемый оборот по брендам и {{ splitText }}, тыс. {{ cur.sign }}. Под суммой периода — факт того же периода прошлого года.</div>
+          <BreakdownTable :version="version" :metric="metric" />
+          <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
+            <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
+          </div>
+        </template>
+      </div>
+    </div>
+
     <div class="twoCol">
       <div class="stack">
-        <div class="panel">
-          <div class="panelHead">
-            <!-- Главный блок кампании: условия, которые согласуют. Номер — показанной версии; старая версия помечена. -->
-            <div class="panelTitle">Предложение<template v-if="version"> · версия {{ version.number }}</template></div>
-            <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">не текущая</span>
-            <span v-else class="note">инвестиции и ожидаемый оборот по брендам и {{ splitText }}</span>
-            <span v-if="version?.brand_limited" class="pill gray">ваши бренды подробно, остальные — итогом</span>
-            <div class="spacer" />
-            <div v-if="version" class="tdTabs small" role="tablist" aria-label="Показатель">
-              <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="metric = m.key">{{ m.label }}</button>
-            </div>
-            <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>Новая версия</span></button>
-          </div>
-          <div class="panelBody">
-            <div v-if="!version" class="placeholder">
-              <Icon id="layers-three-01" :size="20" />
-              <div><div style="color: var(--text); font-weight: 600">Версий пока нет</div>
-                Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
-            </div>
-            <template v-else>
-              <div class="note" style="margin-bottom: 8px">Суммы в тыс. {{ cur.sign }}. Под суммой периода — факт того же периода прошлого года.</div>
-              <BreakdownTable :version="version" :metric="metric" />
-              <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
-                <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
-              </div>
-            </template>
-          </div>
-        </div>
-
         <div v-if="version" class="panel">
           <div class="panelHead"><div class="panelTitle">Обоснование версии {{ version.number }}</div></div>
           <div class="panelBody">
@@ -99,16 +99,19 @@
           <div class="panelBody">
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th style="width: 70px">Версия</th><th>Автор и дата</th><th class="num">Инвестиции</th><th class="num">Оборот</th><th class="num">ROI</th><th>Что изменилось</th><th style="width: 90px"></th></tr></thead>
+                <thead><tr><th style="width: 76px">Версия</th><th>Автор и дата</th><th class="num">Инвестиции</th><th class="num">Оборот</th><th class="num">ROI</th><th>Что изменилось</th></tr></thead>
                 <tbody>
-                  <tr v-for="v in versions" :key="v.number" :class="{ current: version?.number === v.number }">
-                    <td><b>v{{ v.number }}</b><span v-if="v.number === versions[0]!.number" class="pill purple" style="margin-left: 6px">текущая</span></td>
-                    <td>{{ v.author }}<div class="cellSub">{{ fmtTime(v.created_at) }}</div></td>
-                    <td class="num">{{ fmtShort(v.investment) }}</td>
-                    <td class="num">{{ fmtShort(v.turnover) }}</td>
-                    <td class="num">{{ fmtRoi(v.roi) }}</td>
+                  <!-- Версия открывается кликом по строке (как документ); показанная — подсвечена. -->
+                  <tr v-for="v in versions" :key="v.number" class="verRow" :class="{ current: version?.number === v.number }"
+                      :tabindex="version?.number === v.number ? -1 : 0" :aria-current="version?.number === v.number ? 'true' : undefined"
+                      :title="version?.number === v.number ? 'Эта версия показана выше' : `Показать версию ${v.number}`"
+                      @click="version?.number !== v.number && openVersion(v.number)" @keydown.enter="version?.number !== v.number && openVersion(v.number)">
+                    <td><b>v{{ v.number }}</b><div v-if="v.number === versions[0]!.number" class="cellSub verCurrent">текущая</div></td>
+                    <td class="nowrap">{{ v.author }}<div class="cellSub">{{ fmtTime(v.created_at) }}</div></td>
+                    <td class="num nowrap">{{ fmtShort(v.investment) }}</td>
+                    <td class="num nowrap">{{ v.turnover ? fmtShort(v.turnover) : '—' }}</td>
+                    <td class="num nowrap">{{ fmtRoi(roiOfMoney(v.investment, v.turnover)) }}</td>
                     <td><span class="cellSub">{{ v.comment || '—' }}</span></td>
-                    <td class="actionCell"><button v-if="version?.number !== v.number" class="tdBtn compact" @click="openVersion(v.number)">Показать</button></td>
                   </tr>
                 </tbody>
               </table>
@@ -193,7 +196,7 @@ import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
 import { base, go, announceTitle, refreshPending, openInPlatform } from '../store';
 import { useCommand } from '../command';
-import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural } from '../format';
+import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from '../components/Icon.vue';
 import EditCampaignDialog from '../components/EditCampaignDialog.vue';
 import type { ApprovalView, Campaign, Doc, Version, VersionSummary } from '../types';

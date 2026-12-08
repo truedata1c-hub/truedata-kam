@@ -58,10 +58,14 @@ export const fmtShort = (v: number | null | undefined) => {
   return `${nf0.format(v)} ${cur.value.sign}`;
 };
 export const fmtThousands = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nf0.format(v / 1000));
-export const fmtRoi = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf1.format(v)}×`);
-export const fmtPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf1.format(v)} %`);
+export const fmtRoi = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf1.format(v).replace('-', '−')}×`);
+/** ROI суммы: без оборота не считается (оборот не введён) — прочерк, а не «0,0×». */
+export const roiOfMoney = (investment: number, turnover: number) => (investment > 0 && turnover > 0 ? turnover / investment : null);
+/** Знак минус (−), а не дефис: Intl для ru-RU ставит дефис. */
+const minus = (t: string) => t.replace('-', '−');
+export const fmtPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${minus(nf1.format(v))} %`);
 export const deltaPct = (cur: number, base: number | null | undefined) => (base ? ((cur - base) / base) * 100 : null);
-export const fmtDelta = (v: number | null) => (v === null ? '' : `${v > 0 ? '+' : ''}${nf1.format(v)} %`);
+export const fmtDelta = (v: number | null) => (v === null ? '' : `${v > 0 ? '+' : ''}${minus(nf1.format(v))} %`);
 export const fmtSize = (b: number) => (b >= 1048576 ? `${nf1.format(b / 1048576)} МБ` : `${nf0.format(Math.max(1, b / 1024))} КБ`);
 
 export const HIGHLIGHT: Record<string, { label: string; short: string; tone: string; hint: string }> = {
@@ -116,7 +120,8 @@ export function explainHighlights(
     out.push({ code: 'INVESTMENT_GROWTH', label: HIGHLIGHT.INVESTMENT_GROWTH!.label,
       detail: `Инвестиции ${fmtShort(t.investment)} — ${fmtDelta(d)} к факту ${y} (${fmtShort(p.fact_investment)}). Предупреждение — при росте больше ${nf0.format(th.investment_growth_pct)} %.` });
   }
-  const r = t.investment > 0 ? t.turnover / t.investment : null;
+  // Без оборота ROI не считается: ноль оборота значит «не введён», а не «ROI упал».
+  const r = t.investment > 0 && t.turnover > 0 ? t.turnover / t.investment : null;
   if (th.roi_below_prior && r !== null && p.fact_roi !== null && r < p.fact_roi * (1 - th.roi_drop_pct / 100)) {
     out.push({ code: 'ROI_BELOW_PRIOR', label: HIGHLIGHT.ROI_BELOW_PRIOR!.label,
       detail: `ROI ${fmtRoi(r)} против ${fmtRoi(p.fact_roi)} в ${y}. Предупреждение — ${th.roi_drop_pct ? `при снижении больше ${nf0.format(th.roi_drop_pct)} %` : 'при любом снижении'}.` });

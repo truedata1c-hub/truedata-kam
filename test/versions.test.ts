@@ -266,3 +266,29 @@ test('черновик версии: бренды в архиве не подс�
     await env.db.query('delete from kam.prior_period where client_id=$1 and year=2030', [env.demo]);
   }
 });
+
+test('итог факта сходится со строками: бренды с фактом, которых нет в версии, — отдельной строкой; без оборота ROI не подсвечивается', async () => {
+  // Свой прошлый период (2032) по трём брендам сети — независимо от других тестов.
+  const brands = (await env.db.query<{ id: string; name: string }>("select id, name from kam.brand where client_id=$1 and not archived order by name limit 3", [env.demo])).rows;
+  const net = await netId('Ригла');
+  const facts = [1000, 2000, 4000];
+  for (const [i, b] of brands.entries()) await env.db.query('insert into kam.prior_period(client_id, network_id, brand_id, year, quarter, fact_investment, fact_turnover) values ($1,$2,$3,2032,4,$4,$5)', [env.demo, net, b.id, facts[i], facts[i]! * 10]);
+  try {
+    const c = await freshCampaign('anna.smirnova', 'Ригла', 'Ассортиментное соглашение', '2033-10-01', '2033-12-31');
+    const draft = (await call(`${C(env)}/campaigns/${c.id}/versions/draft`, { as: 'anna.smirnova' })).json;
+    // В версии только первый бренд, оборот не введён.
+    const v = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'anna.smirnova', ifMatch: c.etag, body: { cells: [{ brand_id: brands[0]!.id, period_key: draft.periods[0].key, investment: 500, turnover: 0 }] } });
+    assert.equal(v.status, 201, v.body);
+    const view = (await call(`${C(env)}/campaigns/${c.id}/versions/current`, { as: 'anna.smirnova' })).json;
+    assert.equal(view.totals.prior.fact_investment, 7000, 'итог факта — по всем брендам сети');
+    assert.equal(view.prior_missing.count, 2);
+    assert.deepEqual(view.prior_missing.names, [brands[1]!.name, brands[2]!.name]);
+    assert.equal(view.prior_missing.prior.fact_investment, 6000);
+    assert.equal(view.brands[0].prior.fact_investment + view.prior_missing.prior.fact_investment, view.totals.prior.fact_investment, 'строки + «нет в предложении» = итог');
+    assert.equal(view.prior_missing.period_prior[draft.periods[0].key].fact_investment, 6000);
+    assert.ok(!view.brands[0].highlights.includes('ROI_BELOW_PRIOR'), 'нулевой оборот — «не введён», а не падение ROI');
+    assert.ok(!view.totals.highlights.includes('ROI_BELOW_PRIOR'));
+  } finally {
+    await env.db.query('delete from kam.prior_period where client_id=$1 and year=2032', [env.demo]);
+  }
+});

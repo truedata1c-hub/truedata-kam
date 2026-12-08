@@ -158,7 +158,8 @@ export function highlightsFor(t: Thresholds, cur: { investment: number; turnover
   const r = roi(cur.investment, cur.turnover);
   if (t.investment_growth_on && prior.fact_investment && cur.investment > prior.fact_investment * (1 + t.investment_growth_pct / 100)) h.push('INVESTMENT_GROWTH');
   if (!prior.fact_investment && cur.investment > 0) h.push('INVESTMENT_NEW');
-  if (t.roi_below_prior && r !== null && prior.fact_roi !== null && r < prior.fact_roi * (1 - t.roi_drop_pct / 100)) h.push('ROI_BELOW_PRIOR');
+  // Без оборота ROI не считается: ноль оборота значит «не введён», а не «ROI упал».
+  if (t.roi_below_prior && cur.turnover > 0 && r !== null && prior.fact_roi !== null && r < prior.fact_roi * (1 - t.roi_drop_pct / 100)) h.push('ROI_BELOW_PRIOR');
   if (t.execution_below_on && prior.execution_pct !== null && prior.execution_pct < t.execution_below_pct) h.push('PRIOR_UNDERPERFORMED');
   return h;
 }
@@ -280,6 +281,26 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   const inv = money(cells.reduce((a, x) => a + x.investment, 0));
   const turn = money(cells.reduce((a, x) => a + x.turnover, 0));
   const totalPrior = priorView(prior.byBrand.get('*'));
+  // Бренды с фактом прошлого года, которых нет в версии: без этой строки итог факта не сходится со строками таблицы
+  // (итог — по всем брендам сети, строки — только по брендам предложения).
+  // Считаем по брендам, а не по строкам: у бренд-менеджера чужие бренды свёрнуты в «Прочие», их имена не раскрываем.
+  const missingIds = [...prior.byBrand.keys()].filter((id) => id !== '*' && !rows.has(keyOf(id)));
+  let missing: { count: number; names: string[]; prior: ReturnType<typeof priorView>; period_prior: Record<string, ReturnType<typeof priorView>> | null } | null = null;
+  if (missingIds.length) {
+    const sum = (aggs: (PriorAgg | undefined)[]) => {
+      const out: PriorAgg = { plan_investment: null, fact_investment: null, plan_turnover: null, fact_turnover: null };
+      for (const a of aggs) if (a) for (const f of ['plan_investment', 'fact_investment', 'plan_turnover', 'fact_turnover'] as const) if (a[f] !== null) out[f] = money((out[f] ?? 0) + a[f]!);
+      return out;
+    };
+    const named = missingIds.filter((id) => keyOf(id) !== '__other');
+    const { rows: names } = named.length ? await ctx.db.query<{ name: string }>('select name from kam.brand where client_id=$1 and id = any($2::uuid[]) order by name', [ctx.clientId, named]) : { rows: [] as { name: string }[] };
+    if (named.length < missingIds.length) names.push({ name: `прочие (${missingIds.length - named.length})` });
+    missing = {
+      count: missingIds.length, names: names.map((n) => n.name),
+      prior: priorView(sum(missingIds.map((k) => prior.byBrand.get(k)))),
+      period_prior: quarterly ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(sum(missingIds.map((k) => prior.byBrandQuarter.get(`${k}|${p.key}`))))])) : null,
+    };
+  }
   const prevTotal = prev ? { investment: money(prevCells.reduce((a, x) => a + x.investment, 0)), turnover: money(prevCells.reduce((a, x) => a + x.turnover, 0)) } : null;
   return {
     number: v.number, latest, created_at: v.created_at, author: v.author, periods: v.periods,
@@ -287,6 +308,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     brands: brandRows,
     totals: { investment: inv, turnover: turn, roi: roi(inv, turn), previous: prevTotal, prior: totalPrior,
       highlights: highlightsFor(t, { investment: inv, turnover: turn }, totalPrior) },
+    prior_missing: missing,
     prior_label: prior.label, thresholds: t, brand_limited: Boolean(limit),
   };
 }
