@@ -61,7 +61,7 @@
             <div v-if="version" class="tdTabs small" role="tablist" aria-label="Показатель">
               <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="metric = m.key">{{ m.label }}</button>
             </div>
-            <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>{{ versions.length ? 'Новая версия' : 'Первая версия' }}</span></button>
+            <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>Новая версия</span></button>
           </div>
           <div class="panelBody">
             <div v-if="!version" class="placeholder">
