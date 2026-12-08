@@ -54,6 +54,8 @@ export interface Draft {
   periods: Period[]; base_number: number | null; cells: { brand_id: string; period_key: string; investment: number; turnover: number }[];
   justification: string; prior: Record<string, PriorView | null>; prior_label: string;
   thresholds: Thresholds;
+  /** Бренды в архиве, которые были в текущей версии или в данных прошлого года, — в редактор не подставлены. */
+  archived_brands: { id: string; name: string; from_version: boolean }[];
 }
 
 export interface RouteStepView {

@@ -301,7 +301,18 @@ export async function versionDraft(ctx: Ctx, campaignId: string) {
     .filter((x) => periods.some((p) => p.key === x.period_key)) : [];
   const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to);
   const priorBrands = Object.fromEntries([...prior.byBrand.entries()].filter(([k]) => k !== '*').map(([k, v]) => [k, priorView(v)]));
-  return { periods, base_number: latest?.number ?? null, cells, justification: latest?.justification ?? '', prior: priorBrands, prior_label: prior.label, thresholds: await thresholds(ctx.db, ctx.clientId) };
+  // Бренды в архиве не подставляются ни из текущей версии, ни из данных прошлого года: сохранить версию с ними нельзя.
+  // Их имена отдаём отдельно — редактор показывает, что именно не подставлено и почему.
+  const candidates = [...new Set([...cells.map((x) => x.brand_id), ...Object.keys(priorBrands)])];
+  const { rows: archived } = candidates.length ? await ctx.db.query<{ id: string; name: string; from_version: boolean }>(
+    'select id, name, id = any($3::uuid[]) from_version from kam.brand where client_id=$1 and archived and id = any($2::uuid[]) order by name',
+    [ctx.clientId, candidates, cells.map((x) => x.brand_id)]) : { rows: [] };
+  const skip = new Set(archived.map((b) => b.id));
+  return {
+    periods, base_number: latest?.number ?? null, cells: cells.filter((x) => !skip.has(x.brand_id)), justification: latest?.justification ?? '',
+    prior: Object.fromEntries(Object.entries(priorBrands).filter(([k]) => !skip.has(k))), prior_label: prior.label,
+    archived_brands: archived, thresholds: await thresholds(ctx.db, ctx.clientId),
+  };
 }
 
 /** Итоги версии и прошлого периода для условий маршрута (ТЗ §5). */

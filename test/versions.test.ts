@@ -241,3 +241,28 @@ test('прошлые периоды: шаблон, ошибки без изме�
   assert.deepEqual((await call(`${C(env)}/prior-periods`, { as: 'admin', query: { year: '2026' } })).json.networks.map((n: any) => n.network), [keep]);
   assert.equal((await call(`${C(env)}/prior-periods`, { as: 'anna.smirnova' })).status, 403);
 });
+
+test('черновик версии: бренды в архиве не подставляются ни из прошлого периода, ни из текущей версии', async () => {
+  // Свой прошлый период (2030) по двум брендам сети — независимо от других тестов, меняющих данные 2026 года.
+  const brands = (await env.db.query<{ id: string }>("select id from kam.brand where client_id=$1 and not archived order by name limit 2", [env.demo])).rows.map((r) => r.id);
+  const [gone, keep] = brands as [string, string];
+  const net = await netId('Ригла');
+  for (const b of brands) await env.db.query('insert into kam.prior_period(client_id, network_id, brand_id, year, quarter, fact_investment, fact_turnover) values ($1,$2,$3,2030,1,1000,9000)', [env.demo, net, b]);
+  const c = await freshCampaign('anna.smirnova', 'Ригла', 'Ассортиментное соглашение', '2031-01-01', '2031-03-31');
+  const draft = (await call(`${C(env)}/campaigns/${c.id}/versions/draft`, { as: 'anna.smirnova' })).json;
+  assert.deepEqual(Object.keys(draft.prior).sort(), [...brands].sort(), 'первая версия — бренды прошлого периода сети');
+  const v = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'anna.smirnova', ifMatch: c.etag, body: { justification: 'База', cells: [
+    { brand_id: gone, period_key: draft.periods[0].key, investment: 1000, turnover: 9000 },
+    { brand_id: keep, period_key: draft.periods[0].key, investment: 2000, turnover: 15000 }] } });
+  assert.equal(v.status, 201, v.body);
+  await env.db.query('update kam.brand set archived = true where client_id=$1 and id=$2', [env.demo, gone]);
+  try {
+    const next = (await call(`${C(env)}/campaigns/${c.id}/versions/draft`, { as: 'anna.smirnova' })).json;
+    assert.ok(!next.cells.some((x: any) => x.brand_id === gone) && next.cells.some((x: any) => x.brand_id === keep));
+    assert.ok(!(gone in next.prior));
+    assert.deepEqual(next.archived_brands.map((b: any) => [b.id, b.from_version]), [[gone, true]]);
+  } finally {
+    await env.db.query('update kam.brand set archived = false where client_id=$1 and id=$2', [env.demo, gone]);
+    await env.db.query('delete from kam.prior_period where client_id=$1 and year=2030', [env.demo]);
+  }
+});

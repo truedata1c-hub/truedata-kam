@@ -31,6 +31,12 @@
           <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
         </div>
         <div class="fieldHint" style="margin: -4px 0 8px">Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку таблицы — значения разложатся вправо и вниз.</div>
+        <div v-if="draft?.archived_brands.length" class="banner info" style="margin-bottom: 10px">
+          <Icon id="info-circle" :size="15" />
+          <span><b>Не подставлены бренды в архиве:</b> {{ draft.archived_brands.map((b) => b.name).join(', ') }}.
+            <template v-if="draft.archived_brands.some((b) => b.from_version)">{{ draft.archived_brands.length === 1 ? 'Он был' : 'Они были' }} в версии {{ draft.base_number }} — в новой версии {{ draft.archived_brands.length === 1 ? 'его' : 'их' }} не будет.</template>
+            Если бренд нужен, его возвращает из архива администратор в справочнике «Бренды».</span>
+        </div>
         <div v-if="issues.length" class="banner error" style="margin-bottom: 10px">
           <Icon id="alert-triangle" :size="15" />
           <div><b>В файле есть ошибки — значения из этих ячеек не загружены:</b>
