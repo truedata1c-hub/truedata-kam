@@ -46,7 +46,19 @@ export interface ListQuery {
   year?: string; stage?: string; type?: string; network?: string; owner?: string; q?: string; overdue?: string; group?: string; brand?: string;
 }
 
-export async function listCampaigns(ctx: Ctx, q: ListQuery) {
+type Facet = 'type' | 'network' | 'brand' | 'owner';
+const FACETS: Facet[] = ['type', 'network', 'brand', 'owner'];
+// Бренд — есть в разбивке текущей версии.
+const brandSql = (p: string) => `exists (select 1 from kam.offer_version_cell x join kam.offer_version ov on ov.client_id = x.client_id and ov.id = x.version_id
+                 where ov.client_id = c.client_id and ov.campaign_id = c.id and x.brand_id = ${p}
+                   and ov.number = (select max(number) from kam.offer_version m where m.client_id = c.client_id and m.campaign_id = c.id))`;
+
+/**
+ * Условия отбора портфеля. omit — фильтр, который не учитывается: так считаются варианты для его списка
+ * (каждый список показывает только значения, при которых с остальными фильтрами результат не пустой).
+ * withStage — учитывать этап и «просрочены» (счётчики этапов считаются без них).
+ */
+function portfolioWhere(ctx: Ctx, q: ListQuery, opts: { omit?: Facet; withStage: boolean }) {
   const vis = campaignVisibility(ctx, 2);
   const where: string[] = ['c.client_id = $1', vis.sql];
   const params: unknown[] = [ctx.clientId, ...vis.params];
@@ -55,30 +67,55 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
     const y = push(Number(q.year));
     where.push(`daterange(c.period_from, c.period_to, '[]') && daterange(make_date(${y}::int,1,1), make_date(${y}::int,12,31), '[]')`);
   }
-  if (q.type && isUuid(q.type)) where.push(`c.type_id = ${push(q.type)}`);
-  if (q.network && isUuid(q.network)) where.push(`c.network_id = ${push(q.network)}`);
-  if (q.owner && isUuid(q.owner)) where.push(`c.owner_id = ${push(q.owner)}`);
+  if (opts.omit !== 'type' && q.type && isUuid(q.type)) where.push(`c.type_id = ${push(q.type)}`);
+  if (opts.omit !== 'network' && q.network && isUuid(q.network)) where.push(`c.network_id = ${push(q.network)}`);
+  if (opts.omit !== 'owner' && q.owner && isUuid(q.owner)) where.push(`c.owner_id = ${push(q.owner)}`);
   if (q.group && isUuid(q.group)) where.push(`n.group_id = ${push(q.group)}`);
-  // Бренд — есть в разбивке текущей версии.
-  if (q.brand && isUuid(q.brand)) {
-    where.push(`exists (select 1 from kam.offer_version_cell x join kam.offer_version ov on ov.client_id = x.client_id and ov.id = x.version_id
-                 where ov.client_id = c.client_id and ov.campaign_id = c.id and x.brand_id = ${push(q.brand)}
-                   and ov.number = (select max(number) from kam.offer_version m where m.client_id = c.client_id and m.campaign_id = c.id))`);
-  }
+  if (opts.omit !== 'brand' && q.brand && isUuid(q.brand)) where.push(brandSql(push(q.brand)));
   if (q.q && q.q.trim()) {
     const term = q.q.trim().slice(0, 100);
     const like = push(`%${term.replace(/[\\%_]/g, (m) => '\\' + m)}%`);
     const num = push(term.replace(/^К-?/i, ''));
     where.push(`(c.title ilike ${like} or n.name ilike ${like} or c.number::text = ${num})`);
   }
+  if (opts.withStage) {
+    if (q.overdue === '1') where.push(`c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])`);
+    if (q.stage && (STAGES as readonly string[]).includes(q.stage)) where.push(`c.stage = ${push(q.stage)}`);
+    else if (q.stage === 'ACTIVE') where.push(`c.stage <> all(array['CANCELLED','CLOSED'])`);
+    else if (q.stage === 'AGREED') where.push(`c.stage = any(${push(AGREED_STAGES)}::text[])`);
+    else if (q.stage === 'NOT_STARTED') where.push(NOT_STARTED_SQL);
+  }
+  return { sql: where.join(' and '), params };
+}
+
+/** Варианты для списков фильтров: значение → число кампаний при остальных выбранных фильтрах. */
+async function portfolioFacets(ctx: Ctx, q: ListQuery) {
+  const out = {} as Record<Facet, Record<string, number>>;
+  await Promise.all(FACETS.map(async (f) => {
+    const w = portfolioWhere(ctx, q, { omit: f, withStage: true });
+    const from = 'from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id';
+    const sql = f === 'brand'
+      ? `select x.brand_id::text id, count(distinct c.id)::int n ${from}
+           join kam.offer_version ov on ov.client_id = c.client_id and ov.campaign_id = c.id
+            and ov.number = (select max(number) from kam.offer_version m where m.client_id = c.client_id and m.campaign_id = c.id)
+           join kam.offer_version_cell x on x.client_id = ov.client_id and x.version_id = ov.id
+          where ${w.sql} group by 1`
+      : `select ${f === 'type' ? 'c.type_id' : f === 'network' ? 'c.network_id' : 'c.owner_id'}::text id, count(*)::int n ${from}
+          where ${w.sql} group by 1`;
+    const { rows } = await ctx.db.query<{ id: string | null; n: number }>(sql, w.params);
+    out[f] = Object.fromEntries(rows.filter((r) => r.id).map((r) => [r.id!, r.n]));
+  }));
+  return out;
+}
+
+export async function listCampaigns(ctx: Ctx, q: ListQuery) {
   // Счётчики кнопок относятся к одному портфелю до выбора этапа или просрочки.
-  const baseWhere = where.join(' and ');
-  const stageParams = [...params];
-  if (q.overdue === '1') where.push(`c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])`);
-  if (q.stage && (STAGES as readonly string[]).includes(q.stage)) where.push(`c.stage = ${push(q.stage)}`);
-  else if (q.stage === 'ACTIVE') where.push(`c.stage <> all(array['CANCELLED','CLOSED'])`);
-  else if (q.stage === 'AGREED') where.push(`c.stage = any(${push(AGREED_STAGES)}::text[])`);
-  else if (q.stage === 'NOT_STARTED') where.push(NOT_STARTED_SQL);
+  const base = portfolioWhere(ctx, q, { withStage: false });
+  const baseWhere = base.sql;
+  const stageParams = base.params;
+  const full = portfolioWhere(ctx, q, { withStage: true });
+  const where = [full.sql];
+  const params = full.params;
   const { rows } = await ctx.db.query(
     `select c.id, c.number, c.title, c.stage, c.stage_changed_at, c.period_from, c.period_to, c.control_date, c.updated_at,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
@@ -129,6 +166,7 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
       by_stage: byStage,
       not_started: notStarted,
     },
+    facets: await portfolioFacets(ctx, q),
   };
 }
 

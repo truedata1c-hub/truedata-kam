@@ -176,3 +176,31 @@ test('часовой пояс модуля: «сегодня» и даты в б
   const tz = (await env.db.query<{ tz: string }>("select current_setting('TimeZone') tz")).rows[0]!.tz;
   assert.equal(tz, 'Europe/Moscow');
 });
+
+test('портфель: варианты фильтров считаются при остальных выбранных фильтрах (без самого фильтра)', async () => {
+  const get = async (qs: string) => (await call(`${C(env)}/campaigns?year=2027&stage=ACTIVE${qs}`, { as: 'admin' })).json;
+  const sum = (o: Record<string, number>) => Object.values(o).reduce((a, n) => a + n, 0);
+  const all = await get('');
+  assert.ok(all.items.length > 0);
+  assert.equal(sum(all.facets.network), all.items.length, 'у кампании одна сеть: сумма по сетям = число кампаний');
+  assert.equal(sum(all.facets.type), all.items.length);
+  // Бренд: число в списке = сколько кампаний будет после выбора.
+  const [brand, n] = Object.entries(all.facets.brand as Record<string, number>).sort((a, b) => a[1] - b[1])[0]!;
+  const byBrand = await get(`&brand=${brand}`);
+  assert.equal(byBrand.items.length, n);
+  assert.equal(byBrand.facets.brand[brand], n, 'свой список считается без самого фильтра — в нём есть и другие бренды');
+  assert.ok(Object.keys(byBrand.facets.brand).length > 1);
+  assert.equal(sum(byBrand.facets.network), n, 'сети — только те, где есть кампании с этим брендом');
+  // КАМ при выбранном бренде: только те, у кого есть кампании с этим брендом, с их числом.
+  const [owner, k] = Object.entries(byBrand.facets.owner as Record<string, number>)[0]!;
+  const both = await get(`&brand=${brand}&owner=${owner}`);
+  assert.equal(both.items.length, k);
+  assert.ok(both.items.every((c: any) => c.owner_id === owner));
+  // Сочетание без кампаний: выбранный КАМ, у которого нет этого бренда, — пусто, а его список по-прежнему показывает, кого выбрать.
+  const other = Object.keys(all.facets.owner).find((o) => !(o in byBrand.facets.owner));
+  if (other) {
+    const none = await get(`&brand=${brand}&owner=${other}`);
+    assert.equal(none.items.length, 0);
+    assert.ok(Object.keys(none.facets.owner).length > 0, 'снять КАМ — помогает');
+  }
+});

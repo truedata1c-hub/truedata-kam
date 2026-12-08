@@ -78,7 +78,7 @@
       <TdSelect v-model="filters.type" clearable :options="typeOptions" placeholder="Все типы" aria-label="Тип" />
       <TdSelect v-model="filters.network" clearable :options="networkOptions" placeholder="Все сети" aria-label="Сеть" />
       <TdSelect v-model="filters.brand" clearable :options="brandOptions" placeholder="Все бренды" aria-label="Бренд" />
-      <TdSelect v-if="ownerOptions.length > 1" v-model="filters.owner" clearable :options="ownerOptions" placeholder="Все КАМ" aria-label="Ответственный" />
+      <TdSelect v-if="allOwners.length > 1" v-model="filters.owner" clearable :options="ownerOptions" placeholder="Все КАМ" aria-label="Ответственный" />
       <div class="spacer" />
       <button v-if="hasFilters" class="tdBtn accent" @click="reset"><Icon id="eraser" :size="15" /><span>Сбросить</span></button>
     </div>
@@ -89,6 +89,10 @@
       no-data-label="Кампаний по этим условиям нет"
       @row-click="(_: unknown, row: Row) => go('campaign', row.id)"
     >
+      <template #no-data="{ message }">
+        <div class="portfolioEmpty"><Icon id="alert-triangle" :size="18" /><span>{{ message }}<template v-if="emptyHint">. {{ emptyHint }}</template></span>
+          <button v-if="hasFilters" class="tdBtn compact" @click="reset">Сбросить фильтры</button></div>
+      </template>
       <template #header-cell-control="p"><q-th :props="p">{{ p.col.label }}<q-tooltip>Срок, к которому условия должны быть согласованы</q-tooltip></q-th></template>
       <template #body-cell-network="p">
         <q-td :props="p">
@@ -151,6 +155,7 @@ interface Row {
   id: string; number: number; title: string; stage: string; period_from: string; period_to: string; control_date: string; overdue: boolean; not_started: boolean; updated_at: string;
   network_name: string; network_regions: string[]; type_name: string; owner_name: string;
 }
+interface Facets { type: Record<string, number>; network: Record<string, number>; brand: Record<string, number>; owner: Record<string, number> }
 interface Kpi { investment: number; turnover: number; roi: number | null; with_versions: number; active: number; overdue: number; awaiting_decision: number; approved: number; by_stage: Record<string, number>; not_started: number }
 
 const $q = useQuasar();
@@ -185,11 +190,34 @@ const stageOptions = [
   { label: 'Отменённые', value: 'CANCELLED' },
   { label: 'Завершённые', value: 'CLOSED' },
 ];
-const typeOptions = computed(() => (state.ref?.types ?? []).map((t) => ({ label: t.name, value: t.id })));
-const allNetworkOptions = computed(() => (state.ref?.networks ?? []).map((n) => ({ label: n.name, value: n.id })));
-const networkOptions = allNetworkOptions;
-const ownerOptions = computed(() => (state.ref?.owners ?? []).map((o) => ({ label: o.name, value: o.id })));
-const brandOptions = computed(() => (state.ref?.brands ?? []).map((b) => ({ label: b.name, value: b.id })));
+// Списки фильтров показывают только значения, при которых с остальными выбранными фильтрами есть кампании, с их числом.
+// Выбранное значение остаётся в списке и при нуле — его видно и можно снять (решение Сергея 08.12.2026).
+const facets = ref<Facets | null>(null);
+function facetOptions(all: { id: string; name: string }[], f: keyof Facets, selected: string | null) {
+  const counts = facets.value?.[f];
+  if (!counts) return all.map((x) => ({ label: x.name, value: x.id }));
+  return all.filter((x) => (counts[x.id] ?? 0) > 0 || x.id === selected).map((x) => ({ label: x.name, value: x.id, count: counts[x.id] ?? 0 }));
+}
+const typeOptions = computed(() => facetOptions(state.ref?.types ?? [], 'type', filters.type));
+const networkOptions = computed(() => facetOptions(state.ref?.networks ?? [], 'network', filters.network));
+const allOwners = computed(() => state.ref?.owners ?? []);
+const ownerOptions = computed(() => facetOptions(allOwners.value, 'owner', filters.owner));
+const brandOptions = computed(() => facetOptions(state.ref?.brands ?? [], 'brand', filters.brand));
+// Подсказка в пустой таблице: какой выбранный фильтр достаточно снять. Снять фильтр помогает, если без него
+// в его списке есть значения с кампаниями (варианты считаются без самого фильтра).
+const emptyHint = computed(() => {
+  if (rows.value.length || !facets.value) return '';
+  const f = facets.value;
+  const helps = (k: keyof Facets) => Object.values(f[k]).some((n) => n > 0);
+  const names: string[] = [];
+  if (filters.type && helps('type')) names.push('тип');
+  if (filters.network && helps('network')) names.push('сеть');
+  if (filters.brand && helps('brand')) names.push('бренд');
+  if (filters.owner && helps('owner')) names.push('КАМ');
+  if (names.length === 1) return `Снимите фильтр «${names[0]}».`;
+  if (names.length > 1) return `Снимите один из фильтров: ${names.join(', ')}.`;
+  return hasFilters.value ? 'Измените или сбросьте фильтры.' : '';
+});
 const canCreate = computed(() => (state.ref?.assignable.length ?? 0) > 0);
 const hasFilters = computed(() => JSON.stringify({ ...filters }) !== JSON.stringify(defaults()));
 const scopeText = computed(() => {
@@ -207,12 +235,13 @@ async function load() {
   const request = ++latestRequest;
   loading.value = true;
   try {
-    const r = await api.get<{ items: Row[]; kpi: Kpi }>(`${base()}/campaigns`, {
+    const r = await api.get<{ items: Row[]; kpi: Kpi; facets: Facets }>(`${base()}/campaigns`, {
       q: filters.q, year: filters.year, stage: filters.stage, type: filters.type, network: filters.network, owner: filters.owner, brand: filters.brand, overdue: filters.overdue ? '1' : undefined,
     });
     if (request !== latestRequest) return;
     rows.value = r.items;
     kpi.value = r.kpi;
+    facets.value = r.facets ?? null;
   } catch (e) {
     if (request === latestRequest) $q.notify({ type: 'negative', message: (e as Error).message });
   } finally {

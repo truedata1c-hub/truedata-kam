@@ -231,3 +231,8 @@ a.tdBtn { text-decoration: none; }
 .focusFlash { animation: focusFlash 2.4s ease-out; border-radius: 10px; }
 .metaTag.focusFlash { border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .focusFlash { animation: none; box-shadow: 0 0 0 3px var(--purple); } }
+
+/* Пустой портфель: что снять, чтобы появились кампании. */
+.portfolioEmpty { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--text-2); }
+.portfolioEmpty .tdIcon { color: var(--muted); flex: none; }
+.portfolioEmpty .tdBtn { margin-left: auto; }
