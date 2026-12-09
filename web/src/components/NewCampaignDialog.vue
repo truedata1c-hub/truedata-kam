@@ -51,7 +51,7 @@
             <div class="fieldHint">Исполнение условий в {{ cur.product }} отслеживается по выбранным {{ cur.tax }}.</div>
           </div>
         </div>
-        <div v-if="err.message" class="formError" role="alert">{{ err.message }}
+        <div v-if="err.message" ref="errBox" class="formError" role="alert">{{ err.message }}
           <!-- Тип «одна кампания на сеть и период»: сразу к имеющейся кампании. -->
           <div v-if="err.code === 'DUPLICATE_CAMPAIGN' && dupId" style="margin-top: 8px"><button type="button" class="tdBtn compact" @click="openExisting">Перейти к {{ dupNo }}</button></div></div>
         <button type="submit" hidden />
@@ -66,7 +66,7 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { api } from '../api';
 import { base, go, state } from '../store';
 import { useCommand } from '../command';
@@ -141,6 +141,20 @@ async function save() {
     owner_id: owner.value?.id, network_id: form.network_id, type_id: form.type_id, title: form.title,
     period_from: form.period_from, period_to: form.period_to, control_date: form.control_date || null, legal_entity_ids: selected.value,
   }));
-  if (r) emit('created', r.data);
+  if (r) { emit('created', r.data); return; }
+  await showError();
+}
+
+// Ошибка выводится под списком юрлиц, вне видимой части окна: прокручиваем к ней и подсвечиваем,
+// иначе после нажатия «Создать кампанию» кажется, что ничего не произошло (замечание Сергея 09.12.2026).
+const errBox = ref<HTMLElement | null>(null);
+async function showError() {
+  await nextTick();
+  const el = errBox.value;
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('errorFlash');
+  void el.offsetWidth;
+  el.classList.add('errorFlash');
 }
 </script>

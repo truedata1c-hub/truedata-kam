@@ -243,3 +243,9 @@ a.tdBtn { text-decoration: none; }
 /* Меню «⋯» в шапке кампании: опасное действие — красным. */
 .dangerItem { color: var(--red); }
 .headActions .moreBtn { width: 36px; height: 36px; }
+/* Ошибка формы вне видимой части окна: после прокрутки к ней — короткая красная обводка. */
+@keyframes errorFlash {
+  0%, 60% { box-shadow: 0 0 0 2px var(--red), 0 0 0 6px rgba(217, 45, 32, 0.16); }
+  100% { box-shadow: 0 0 0 2px rgba(217, 45, 32, 0), 0 0 0 6px rgba(217, 45, 32, 0); }
+}
+.errorFlash { animation: errorFlash 2s ease-out; }
