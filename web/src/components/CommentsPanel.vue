@@ -11,8 +11,9 @@
       </div>
       <div class="composer">
         <q-input ref="inputRef" v-model="text" type="textarea" autogrow outlined dense maxlength="4000" hide-bottom-space placeholder="Написать… (@ — упомянуть)" aria-label="Сообщение"
-          @update:model-value="onInput" @keydown.enter.ctrl.prevent="send" @keydown.enter.meta.prevent="send" />
-        <q-menu v-model="mentionOpen" no-focus no-refocus fit :offset="[0, 4]">
+          @update:model-value="onInput" @click="onInput(text)" @keydown.esc="mentionOpen = false" @keydown.enter.ctrl.prevent="send" @keydown.enter.meta.prevent="send" />
+        <!-- Список участников открывается только по «@» (no-parent-event: не от клика в поле) — решение Сергея 09.12.2026. -->
+        <q-menu v-model="mentionOpen" no-parent-event no-focus no-refocus fit :offset="[0, 4]">
           <q-list dense style="min-width: 220px">
             <q-item v-for="p in mentionOptions" :key="p.id" clickable @click="pickMention(p)"><q-item-section>{{ p.name }}</q-item-section></q-item>
             <q-item v-if="!mentionOptions.length"><q-item-section class="muted">Нет участников с таким именем</q-item-section></q-item>
@@ -31,6 +32,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
+import type { QInput } from 'quasar';
 import { api } from '../api';
 import { base } from '../store';
 import { useCommand } from '../command';
@@ -44,10 +46,15 @@ const people = ref<Person[]>([]);
 const text = ref('');
 const mentioned = ref<Person[]>([]);
 const mentionOpen = ref(false);
+const inputRef = ref<QInput | null>(null);
 const query = ref('');
 const feed = ref<HTMLElement | null>(null);
 const { err, busy, run } = useCommand();
-const mentionOptions = computed(() => people.value.filter((p) => p.name.toLowerCase().includes(query.value.toLowerCase())).slice(0, 8));
+// Совпадение по началу имени или фамилии: «@Ел» — Елена, но не Павел.
+const mentionOptions = computed(() => {
+  const q = query.value.toLowerCase();
+  return people.value.filter((p) => !q || p.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 8);
+});
 
 async function load() {
   const r = await api.get<{ items: Comment[]; participants: Person[] }>(`${base()}/campaigns/${props.campaignId}/comments`);
@@ -56,17 +63,28 @@ async function load() {
   await nextTick();
   if (feed.value) feed.value.scrollTop = feed.value.scrollHeight;
 }
-/** Открывает подсказку, если курсор стоит после «@слово». */
+// Позиция курсора в поле: «@» работает в любом месте текста, а не только в конце.
+const caret = () => (inputRef.value?.getNativeElement() as HTMLTextAreaElement | undefined)?.selectionStart ?? text.value.length;
+const MENTION_AT_CARET = /(?:^|\s)@([^\s@]{0,30})$/;
+/** Открывает подсказку, если перед курсором стоит «@слово». */
 function onInput(v: string | number | null) {
-  const s = String(v ?? '');
-  const m = /(?:^|\s)@([^\s@]{0,30})$/.exec(s);
-  query.value = m ? m[1]! : '';
-  mentionOpen.value = Boolean(m);
+  void nextTick(() => {
+    const s = String(v ?? '').slice(0, caret());
+    const m = MENTION_AT_CARET.exec(s);
+    query.value = m ? m[1]! : '';
+    mentionOpen.value = Boolean(m);
+  });
 }
-function pickMention(p: Person) {
-  text.value = text.value.replace(/@([^\s@]{0,30})$/, `@${p.name} `);
+/** Заменяет «@начало имени» перед курсором на полное имя и ставит курсор после него. */
+async function pickMention(p: Person) {
+  const at = caret();
+  const before = text.value.slice(0, at).replace(/@([^\s@]{0,30})$/, `@${p.name} `);
+  text.value = before + text.value.slice(at);
   if (!mentioned.value.some((x) => x.id === p.id)) mentioned.value.push(p);
   mentionOpen.value = false;
+  await nextTick();
+  const el = inputRef.value?.getNativeElement() as HTMLTextAreaElement | undefined;
+  if (el) { el.focus(); el.setSelectionRange(before.length, before.length); }
 }
 function highlight(body: string, ms: Person[]) {
   if (!ms.length) return [{ t: body, m: false }];
