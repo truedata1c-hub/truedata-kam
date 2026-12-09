@@ -39,6 +39,9 @@ export async function setup(): Promise<TestEnv> {
   const db = createPool(url.toString());
   await migrate(db);
   const { clientId: demo } = await seedDemo(db, { password: PASSWORD, domain: DOMAIN, today: '2026-11-17' });
+  // Правило «одна кампания типа на сеть и период» проверяет свой тест (campaigns.test.ts, сценарий 4); остальным тестам
+  // нужны повторные кампании одной сети на тот же период, поэтому правило здесь выключено.
+  await db.query('update kam.campaign_type set one_per_period = false');
   const other = randomUUID();
   await db.query("insert into kam.client(id, code, name) values ($1,'OTHER','Другой клиент')", [other]);
   const roleId = randomUUID();

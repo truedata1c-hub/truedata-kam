@@ -118,7 +118,7 @@
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, company, loadMe, reloadTo, state } from '../store';
+import { base, company, loadMe, reloadTo, resetWorkFilters, state } from '../store';
 import { useCommand } from '../command';
 import { PERMISSION_LABEL, SCOPE_LABEL, fmtDate } from '../format';
 import type { Role, User } from '../types';
@@ -135,7 +135,7 @@ const canImpersonate = computed(() => Boolean(company.value?.demo) && !state.me?
   && props.user.active && !props.user.disabled && !targetAdmin.value);
 async function impersonate() {
   const r = await run(() => api.post<{ client_id: string }>(`${base()}/users/${props.user.id}/impersonate`, {}));
-  if (r) reloadTo(`/?client=${r.data.client_id}#/portfolio`);
+  if (r) { resetWorkFilters(); reloadTo(`/?client=${r.data.client_id}#/portfolio`); }
 }
 const tabs = [{ key: 'profile', label: 'Профиль' }, { key: 'roles', label: 'Роли' }, { key: 'manager', label: 'Руководитель' }, { key: 'networks', label: 'Сети' }, { key: 'access', label: 'Доступ' }];
 const tab = ref('profile');

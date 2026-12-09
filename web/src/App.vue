@@ -136,7 +136,7 @@
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, provide } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, setUnauthorizedHandler } from './api';
-import { state, company, embedded, isAdmin, can, loadBrand, reloadTo, loadMe, loadRef, selectCompany, go, readRoute, refreshPending, type Page } from './store';
+import { state, company, embedded, isAdmin, can, loadBrand, reloadTo, resetWorkFilters, loadMe, loadRef, selectCompany, go, readRoute, refreshPending, type Page } from './store';
 import { initials } from './format';
 import LoginPage from './pages/LoginPage.vue';
 import PortfolioPage from './pages/PortfolioPage.vue';
@@ -251,12 +251,14 @@ async function stopImpersonation() {
   stopping.value = true;
   try {
     const r = await api.post<{ relogin: boolean; client_id: string | null }>('/auth/impersonation/stop', {});
+    resetWorkFilters();
     reloadTo(r.data.relogin ? '/' : `/?client=${r.data.client_id ?? ''}#/admin/users`);
   } catch { stopping.value = false; }
 }
 
 async function logout() {
   await api.post('/auth/logout', {}).catch(() => undefined);
+  resetWorkFilters();
   state.me = null;
 }
 

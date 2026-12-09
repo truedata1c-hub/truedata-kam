@@ -154,3 +154,11 @@ export async function refreshPending() {
   if (!state.companyId) return;
   try { state.pendingDecisions = (await api.get<{ pending: number }>(`${base()}/my-decisions/count`)).pending; } catch { /* значок не критичен */ }
 }
+
+/**
+ * Рабочие фильтры (портфель) живут в пределах сеанса: при входе, выходе и смене пользователя — к умолчанию,
+ * иначе утром после входа КАМ видит вчерашний отбор и «всё пропало» (решение Сергея 09.12.2026).
+ */
+export function resetWorkFilters() {
+  try { sessionStorage.removeItem('kam.portfolio'); } catch { /* хранилище недоступно — фильтры и так по умолчанию */ }
+}

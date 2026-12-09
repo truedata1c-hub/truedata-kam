@@ -279,6 +279,31 @@ async function overlaps(tx: Tx, ctx: Ctx, c: { id: string | null; network_id: st
   return rows.length ? [{ code: 'PERIOD_OVERLAP', message: 'У сети уже есть кампания этого типа на пересекающийся период.', campaigns: rows }] : [];
 }
 
+const STAGE_RU: Record<string, string> = { NEGOTIATION: 'переговоры с сетью', APPROVAL: 'внутреннее согласование', APPROVED: 'согласовано внутри', CONFIRMED: 'подтверждено сетью', FINAL: 'финальные условия' };
+/**
+ * Тип «одна кампания на сеть и период»: вторая открытая кампания этого типа у сети на пересекающийся период запрещена.
+ * Сообщение называет имеющуюся кампанию и что делать (решение Сергея 09.12.2026).
+ */
+async function forbidDuplicate(tx: Tx, ctx: Ctx, c: { id: string | null; network_id: string; type_id: string; period_from: string; period_to: string }) {
+  const one = (await tx.query<{ one_per_period: boolean; name: string }>('select one_per_period, name from kam.campaign_type where client_id=$1 and id=$2', [ctx.clientId, c.type_id])).rows[0];
+  if (!one?.one_per_period) return;
+  const { rows } = await tx.query<{ id: string; number: number; title: string; stage: string; owner: string | null; network: string; period_from: string; period_to: string }>(
+    `select c.id, c.number, c.title, c.stage, u.display_name owner, n.name network, c.period_from::text period_from, c.period_to::text period_to
+       from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id
+       left join kam.employee_profile u on u.client_id = c.client_id and u.id = c.owner_id
+      where c.client_id=$1 and c.network_id=$2 and c.type_id=$3 and ($4::uuid is null or c.id <> $4)
+        and c.stage <> all(array['CANCELLED','CLOSED'])
+        and daterange(c.period_from, c.period_to, '[]') && daterange($5::date, $6::date, '[]')
+      order by c.number limit 1`, [ctx.clientId, c.network_id, c.type_id, c.id, c.period_from, c.period_to]);
+  const d = rows[0];
+  if (!d) return;
+  const no = `К-${String(d.number).padStart(4, '0')}`;
+  throw new ApiError(409, 'DUPLICATE_CAMPAIGN',
+    `У сети «${d.network}» уже есть кампания «${d.title}» (${no}, ${STAGE_RU[d.stage] ?? d.stage}${d.owner ? `, ведёт ${d.owner}` : ''}) того же типа «${one.name}» на пересекающийся период. `
+    + 'Продолжите работу в ней или отмените её, если нужно начать заново.',
+    { campaign: { id: d.id, number: d.number, title: d.title } }, 'type_id');
+}
+
 // Команды -------------------------------------------------------------------
 
 export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
@@ -307,6 +332,7 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
   checkSubmittedOwner(b.owner_id, ownerId);
   const entities = await checkEntities(tx, ctx, b.network_id, b.legal_entity_ids);
   const id = randomUUID();
+  await forbidDuplicate(tx, ctx, { id: null, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to });
   const warnings = await overlaps(tx, ctx, { id: null, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to });
   const counter = await tx.query<{ last_no: number }>(
     `insert into kam.campaign_counter(client_id, last_no) values ($1, 1)
@@ -361,6 +387,7 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'UPDATE',
     before: { title: before.title, period_from: before.period_from, period_to: before.period_to, control_date: before.control_date },
     after: { ...next, ...(entities ? { legal_entity_ids: entities } : {}) } });
+  await forbidDuplicate(tx, ctx, { id, network_id: locked.network_id, type_id: before.type_id, period_from: next.period_from, period_to: next.period_to });
   const warnings = await overlaps(tx, ctx, { id, network_id: locked.network_id, type_id: before.type_id, period_from: next.period_from, period_to: next.period_to });
   return { status: 200, body: { id, revision: rev, warnings }, etag: campaignEtag(id, rev, before.owner_id) };
 }

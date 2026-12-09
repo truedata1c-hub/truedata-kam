@@ -51,7 +51,9 @@
             <div class="fieldHint">Исполнение условий в {{ cur.product }} отслеживается по выбранным {{ cur.tax }}.</div>
           </div>
         </div>
-        <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+        <div v-if="err.message" class="formError" role="alert">{{ err.message }}
+          <!-- Тип «одна кампания на сеть и период»: сразу к имеющейся кампании. -->
+          <div v-if="err.code === 'DUPLICATE_CAMPAIGN' && dupId" style="margin-top: 8px"><button type="button" class="tdBtn compact" @click="openExisting">Открыть {{ dupNo }}</button></div></div>
         <button type="submit" hidden />
       </form>
       <div class="dlgFoot">
@@ -66,14 +68,17 @@
 import { cur } from '../store';
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../api';
-import { base, state } from '../store';
+import { base, go, state } from '../store';
 import { useCommand } from '../command';
-import { fmtDate } from '../format';
+import { campaignNo, fmtDate } from '../format';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
 
 const emit = defineEmits<{ close: []; created: [r: { id: string; warnings: { message: string }[] }] }>();
 const { err, busy, run } = useCommand();
+const dupId = computed(() => (err.details as { campaign?: { id: string } }).campaign?.id ?? null);
+const dupNo = computed(() => { const n = (err.details as { campaign?: { number: number } }).campaign?.number; return n ? campaignNo(n) : 'кампанию'; });
+function openExisting() { if (dupId.value) { emit('close'); go('campaign', dupId.value); } }
 const assignable = computed(() => state.ref?.assignable ?? []);
 const form = reactive({
   network_id: null as string | null,

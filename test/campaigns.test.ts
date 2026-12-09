@@ -67,14 +67,35 @@ test('сценарий 3: по умолчанию в кампанию попад
   assert.equal(bad.json.error.field, 'legal_entity_ids');
 });
 
-test('сценарий 4: годовая и акция одной сети существуют одновременно; пересечение двух годовых — предупреждение', async () => {
+test('сценарий 4: годовая и акция одной сети существуют одновременно; вторые годовые на тот же период — запрет', async () => {
   const network = await netId('АСНА');
+  const annualType = await typeId('Годовые условия');
+  await env.db.query('update kam.campaign_type set one_per_period = true where id = $1', [annualType]);
   const promo = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: await typeId('Разовая акция'), title: 'Майская акция', period_from: '2027-05-01', period_to: '2027-05-31' } });
   assert.equal(promo.status, 201);
   assert.deepEqual(promo.json.warnings, []);
-  const annual = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: await typeId('Годовые условия'), title: 'Годовые условия 2027 (дубль)', period_from: '2027-01-01', period_to: '2027-12-31' } });
-  assert.equal(annual.status, 201, 'пересечение не запрещено');
-  assert.equal(annual.json.warnings[0].code, 'PERIOD_OVERLAP');
+  try {
+    // У АСНА в демо уже есть годовые условия 2027 — вторые создать нельзя, ошибка называет имеющуюся кампанию.
+    const dup = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: annualType, title: 'Годовые условия 2027 (дубль)', period_from: '2027-01-01', period_to: '2027-12-31' } });
+    assert.equal(dup.status, 409);
+    assert.equal(dup.json.error.code, 'DUPLICATE_CAMPAIGN');
+    assert.match(dup.json.error.message, /уже есть кампания «.+» \(К-\d{4}/);
+    const existing = dup.json.error.details.campaign.id;
+    // Период, который не пересекается, — можно; сдвинуть его на занятый — нельзя.
+    const next = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: annualType, title: 'Годовые условия 2028', period_from: '2028-01-01', period_to: '2028-12-31' } });
+    assert.equal(next.status, 201, next.body);
+    const card = await call(`${C(env)}/campaigns/${next.json.id}`, { as: 'anna.smirnova' });
+    const move = await call(`${C(env)}/campaigns/${next.json.id}`, { method: 'PATCH', as: 'anna.smirnova', ifMatch: card.etag, body: { period_from: '2027-07-01', period_to: '2028-06-30', control_date: '2027-06-01' } });
+    assert.equal(move.json.error?.code, 'DUPLICATE_CAMPAIGN');
+    // Отменённая кампания не мешает начать заново.
+    const ex = await call(`${C(env)}/campaigns/${existing}`, { as: 'anna.smirnova' });
+    const cancel = await call(`${C(env)}/campaigns/${existing}/transitions`, { as: 'anna.smirnova', ifMatch: ex.etag, body: { action: 'CANCEL', comment: 'Начинаем заново' } });
+    assert.equal(cancel.status, 200, cancel.body);
+    const again = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: { network_id: network, type_id: annualType, title: 'Годовые условия 2027', period_from: '2027-01-01', period_to: '2027-12-31' } });
+    assert.equal(again.status, 201, again.body);
+  } finally {
+    await env.db.query('update kam.campaign_type set one_per_period = false where id = $1', [annualType]);
+  }
 });
 
 test('ответственный должен быть закреплён за сетью; назначить можно себя или подчинённого', async () => {

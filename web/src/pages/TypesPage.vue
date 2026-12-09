@@ -8,7 +8,7 @@
       <button class="tdBtn primary" @click="open(null)"><Icon id="plus" :size="15" /><span>Новый тип</span></button>
     </div>
     <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Типов нет" @row-click="(_: unknown, r: CType) => open(r)">
-      <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><span v-if="p.row.archived" class="pill red" style="margin-left: 6px">в архиве</span></q-td></template>
+      <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><span v-if="p.row.archived" class="pill red" style="margin-left: 6px">в архиве</span><div v-if="p.row.one_per_period" class="cellSub">одна кампания на сеть и период</div></q-td></template>
       <template #body-cell-split="p"><q-td :props="p">{{ SPLIT_LABEL[p.row.period_split]?.toLowerCase() }}</q-td></template>
       <template #body-cell-order="p"><q-td :props="p" class="actionCell">
         <template v-if="!p.row.archived">
@@ -36,6 +36,8 @@
               <div class="fieldHint">Сколько колонок в таблице сумм версии: 12 месяцев, 4 квартала, 2 полугодия и т. д. Нельзя менять у типа, который уже используется в кампаниях.</div></div>
             <div class="full"><label class="fieldLabel" for="tp-days">Срок согласования, дней до начала периода</label>
               <NumInput for="tp-days" v-model="editing.control_days" :decimals="0" aria-label="Срок согласования, дней до начала периода" /></div>
+            <!-- Решение Сергея 09.12.2026: для годовых условий вторую кампанию той же сети на пересекающийся период не создать. -->
+            <div class="full"><label class="archiveLine"><input v-model="editing.one_per_period" type="checkbox" /><span><b>Одна кампания на сеть и период</b><small>Вторую открытую кампанию этого типа для той же сети на пересекающийся период создать нельзя — система предложит продолжить имеющуюся. Подходит для годовых условий; для разовых акций и дополнительных условий обычно выключено.</small></span></label></div>
             <div v-if="editing.id" class="full"><label class="archiveLine"><input v-model="editing.archived" type="checkbox" /><span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Тип не предлагается для новых кампаний. Снимите флажок, чтобы вернуть его.' : 'Тип перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -59,7 +61,7 @@ import Icon from '../components/Icon.vue';
 import NumInput from '../components/NumInput.vue';
 import TdSelect from '../components/TdSelect.vue';
 
-interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number; campaigns?: number; active?: number }
+interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number; one_per_period: boolean; campaigns?: number; active?: number }
 const $q = useQuasar();
 const rows = ref<CType[]>([]);
 const editing = ref<(Omit<CType, 'id'> & { id: string | null }) | null>(null);
@@ -74,7 +76,7 @@ const columns = [
 ];
 function open(t: CType | null) {
   resetErr();
-  editing.value = t ? { ...t } : { id: null, name: '', period_split: 'QUARTER', control_days: 14, archived: false, sort_order: rows.value.length };
+  editing.value = t ? { ...t } : { id: null, name: '', period_split: 'QUARTER', control_days: 14, archived: false, one_per_period: false, sort_order: rows.value.length };
 }
 // Порядок типов — как в этой таблице: так же они идут в списках выбора типа (новая кампания, фильтры, правила маршрутов).
 // Меняется стрелками; номера порядка пересчитываются подряд, чтобы не зависеть от прежних значений.
@@ -99,7 +101,7 @@ async function save() {
     const lines = ['Тип перестанет предлагаться для новых кампаний и в правилах маршрутов.', `${t0.active} ${plural(t0.active, 'кампания', 'кампании', 'кампаний')} этого типа в работе продолжат работу.`];
     if (!(await confirmAction({ title: `Перенести тип «${t0.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
   }
-  const body = { name: e.name, period_split: e.period_split, control_days: e.control_days, sort_order: e.sort_order, archived: e.archived };
+  const body = { name: e.name, period_split: e.period_split, control_days: e.control_days, sort_order: e.sort_order, archived: e.archived, one_per_period: e.one_per_period };
   if (await run(() => (e.id ? api.put(`${base()}/campaign-types/${e.id}`, body) : api.post(`${base()}/campaign-types`, body)))) {
     editing.value = null;
     $q.notify({ type: 'positive', message: 'Сохранено' });

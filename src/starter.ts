@@ -52,8 +52,8 @@ export async function ensureTypes(tx: Pick<Tx, 'query'>, clientId: string,
     const found = (await tx.query<{ id: string }>('select id from kam.campaign_type where client_id=$1 and lower(name)=lower($2) and not archived', [clientId, t.name])).rows[0];
     ids[t.key] = found?.id ?? randomUUID();
     if (!found) {
-      await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order) values ($1,$2,$3,$4,$5,$6)',
-        [clientId, ids[t.key], t.name, t.split, t.days, sort++]);
+      await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order, one_per_period) values ($1,$2,$3,$4,$5,$6,$7)',
+        [clientId, ids[t.key], t.name, t.split, t.days, sort++, t.key === 'annual' || t.key === 'assort']);
     }
   }
   return ids;

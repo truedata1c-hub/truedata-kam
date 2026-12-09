@@ -23,7 +23,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { api, ApiError } from '../api';
-import { state } from '../store';
+import { resetWorkFilters, state } from '../store';
 
 const emit = defineEmits<{ 'logged-in': [] }>();
 const email = ref('');
@@ -36,6 +36,7 @@ async function submit() {
   loading.value = true;
   try {
     await api.post('/auth/login', { email: email.value.trim(), password: password.value });
+    resetWorkFilters();
     password.value = '';
     emit('logged-in');
   } catch (e) {

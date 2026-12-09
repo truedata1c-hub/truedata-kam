@@ -434,7 +434,7 @@ export async function listTypes(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
   // campaigns / active — сколько кампаний этого типа всего и в работе (без отменённых и завершённых).
   const { rows } = await ctx.db.query(
-    `select t.id, t.name, t.period_split, t.control_days, t.archived, t.sort_order,
+    `select t.id, t.name, t.period_split, t.control_days, t.archived, t.sort_order, t.one_per_period,
             count(c.id)::int campaigns, count(c.id) filter (where c.stage <> all(array['CANCELLED','CLOSED']))::int active
        from kam.campaign_type t left join kam.campaign c on c.client_id = t.client_id and c.type_id = t.id
       where t.client_id=$1 group by t.client_id, t.id order by t.archived, t.sort_order, t.name`, [ctx.clientId]);
@@ -450,13 +450,13 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
   const sort = Number.isInteger(b.sort_order) ? Number(b.sort_order) : 0;
   if (id === null) {
     const tid = randomUUID();
-    await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order) values ($1,$2,$3,$4,$5,$6)',
-      [ctx.clientId, tid, name, b.period_split, days, sort]);
+    await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order, one_per_period) values ($1,$2,$3,$4,$5,$6,$7)',
+      [ctx.clientId, tid, name, b.period_split, days, sort, b.one_per_period === true]);
     await audit(tx, ctx, { entityType: 'campaign_type', entityId: tid, action: 'CREATE', after: { name, period_split: b.period_split, control_days: days } });
     return { status: 201, body: { id: tid } };
   }
   if (!isUuid(id)) throw notFound();
-  const before = (await tx.query('select name, period_split, control_days, archived from kam.campaign_type where client_id=$1 and id=$2 for update', [ctx.clientId, id])).rows[0];
+  const before = (await tx.query('select name, period_split, control_days, archived, one_per_period from kam.campaign_type where client_id=$1 and id=$2 for update', [ctx.clientId, id])).rows[0];
   if (!before) throw notFound();
   // Деление периода задаёт столбцы разбивки версий: менять его у используемого типа нельзя.
   if (before.period_split !== b.period_split) {
@@ -464,9 +464,11 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
     if (used) throw invalid('period_split', 'Тип уже используется в кампаниях, поэтому «Суммы в предложении» менять нельзя. Создайте новый тип.', 'TYPE_IN_USE');
   }
   const archived = b.archived === undefined ? before.archived : Boolean(b.archived);
-  await tx.query('update kam.campaign_type set name=$3, period_split=$4, control_days=$5, archived=$6, sort_order=$7 where client_id=$1 and id=$2',
-    [ctx.clientId, id, name, b.period_split, days, archived, sort]);
-  await audit(tx, ctx, { entityType: 'campaign_type', entityId: id, action: 'UPDATE', before, after: { name, period_split: b.period_split, control_days: days, archived } });
+  // Без поля в запросе (перестановка порядка) правило не меняется.
+  const one = b.one_per_period === undefined ? before.one_per_period : b.one_per_period === true;
+  await tx.query('update kam.campaign_type set name=$3, period_split=$4, control_days=$5, archived=$6, sort_order=$7, one_per_period=$8 where client_id=$1 and id=$2',
+    [ctx.clientId, id, name, b.period_split, days, archived, sort, one]);
+  await audit(tx, ctx, { entityType: 'campaign_type', entityId: id, action: 'UPDATE', before, after: { name, period_split: b.period_split, control_days: days, archived, one_per_period: one } });
   return { status: 200, body: { id } };
 }
 

@@ -250,10 +250,14 @@ async function load() {
 }
 
 function readFilters() {
-  try { return { ...defaults(), ...JSON.parse(sessionStorage.getItem('kam.portfolio') ?? '{}') }; } catch { return defaults(); }
+  // Сохранённые фильтры — только этого пользователя: чужой отбор (вход под сотрудником, другой логин) не подхватываем.
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('kam.portfolio') ?? '{}');
+    return saved.user === state.me?.user_id && saved.filters ? { ...defaults(), ...saved.filters } : defaults();
+  } catch { return defaults(); }
 }
 watch(filters, () => {
-  try { sessionStorage.setItem('kam.portfolio', JSON.stringify(filters)); } catch { /* удобство */ }
+  try { sessionStorage.setItem('kam.portfolio', JSON.stringify({ user: state.me?.user_id, filters })); } catch { /* удобство */ }
   void load();
 });
 
