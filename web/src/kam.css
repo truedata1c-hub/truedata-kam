@@ -249,3 +249,4 @@ a.tdBtn { text-decoration: none; }
   100% { box-shadow: 0 0 0 2px rgba(217, 45, 32, 0), 0 0 0 6px rgba(217, 45, 32, 0); }
 }
 .errorFlash { animation: errorFlash 2s ease-out; }
+.formError, [role="alert"] { scroll-margin: 16px; }

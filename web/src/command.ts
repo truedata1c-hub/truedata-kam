@@ -1,5 +1,5 @@
 // Выполнение команды из диалога: ошибки поля, конфликт ревизии (412) с обновлением черновика.
-import { reactive, ref } from 'vue';
+import { nextTick, reactive, ref } from 'vue';
 import { ApiError } from './api';
 
 export function useCommand() {
@@ -27,6 +27,7 @@ export function useCommand() {
       } else {
         err.message = (e as Error).message;
       }
+      void revealError();
       return undefined;
     } finally {
       busy.value = false;
@@ -35,4 +36,23 @@ export function useCommand() {
   /** Сбросить ошибку целиком (текст и подсветку поля) — при открытии окна, чтобы не тянуть ошибку прошлого окна. */
   function reset() { err.field = null; err.message = ''; err.code = ''; err.details = {}; }
   return { err, busy, run, reset };
+}
+
+/**
+ * Ошибка команды часто выводится внизу длинного окна, вне видимой части: после нажатия кнопки кажется,
+ * что ничего не произошло (замечание Сергея 09.12.2026). Прокручиваем к сообщению верхнего открытого окна
+ * (или страницы) и коротко подсвечиваем его. Уже видимое сообщение не сдвигается.
+ */
+async function revealError() {
+  await nextTick();
+  const dialogs = document.querySelectorAll<HTMLElement>('.q-dialog');
+  const scope: ParentNode = dialogs.length ? dialogs[dialogs.length - 1]! : document;
+  const el = [...scope.querySelectorAll<HTMLElement>('.formError, [role="alert"]')]
+    .find((x) => !x.closest('.q-notifications') && x.offsetParent !== null);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  el.classList.remove('errorFlash');
+  void el.offsetWidth;
+  el.classList.add('errorFlash');
+  setTimeout(() => el.classList.remove('errorFlash'), 2100);
 }
