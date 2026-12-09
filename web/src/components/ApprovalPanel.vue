@@ -68,7 +68,7 @@
         <button class="tdBtn compact" @click="showPast = !showPast"><Icon :id="showPast ? 'chevron-up' : 'chevron-down'" :size="13" /> Предыдущие раунды · {{ pastRounds.length }}</button>
         <div v-if="showPast">
           <div v-for="r in pastRounds" :key="r.id" class="pastRound">
-            <div class="pastHead"><b>Раунд {{ r.round }}</b> · v{{ r.version }} · {{ fmtDate(r.submitted_at) }}<span class="pill" :class="ROUND[r.status].tone">{{ ROUND[r.status].label }}</span></div>
+            <div class="pastHead"><b>Раунд {{ r.round }}</b><span class="pastMeta">версия {{ r.version }} · {{ fmtDate(r.submitted_at) }}</span><span class="pill" :class="ROUND[r.status].tone">{{ ROUND[r.status].label }}</span></div>
             <StepList :steps="r.steps" compact />
           </div>
         </div>
@@ -208,23 +208,26 @@ async function doWithdraw() {
 </script>
 
 <style scoped>
-.approvalPanel :deep(.routeSteps) { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.approvalPanel :deep(.routeSteps li) { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; align-items: start; }
-.approvalPanel :deep(.routeSteps .dot) { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--control); display: grid; place-items: center; font-size: 11px; color: var(--muted); background: #fff; }
+.approvalPanel :deep(.routeSteps) { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.approvalPanel :deep(.routeSteps li) { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.approvalPanel :deep(.routeSteps .dot) { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--control); display: grid; place-items: center; font-size: 11px; line-height: 1; color: var(--muted); background: #fff; }
 .approvalPanel :deep(.routeSteps li.active .dot) { border-color: #f79009; color: #b54708; background: #fffaeb; }
 .approvalPanel :deep(.routeSteps li.approved .dot) { border-color: #75e0a7; color: #067647; background: #ecfdf3; }
 .approvalPanel :deep(.routeSteps li.rejected .dot) { border-color: #fda29b; color: var(--red); background: #fef3f2; }
 .approvalPanel :deep(.routeSteps li.skipped), .approvalPanel :deep(.routeSteps li.cancelled) { opacity: 0.7; }
-.approvalPanel :deep(.stepTitle) { font-weight: 600; color: var(--ink); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.approvalPanel :deep(.who) { color: var(--text); font-size: 12px; }
-.approvalPanel :deep(.comment) { margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: #f9fafb; color: var(--text); white-space: pre-wrap; }
+.approvalPanel :deep(.stepTitle) { font-weight: 600; color: var(--ink); display: flex; column-gap: 8px; row-gap: 4px; align-items: center; flex-wrap: wrap; min-height: 22px; line-height: 20px; }
+.approvalPanel :deep(.who) { color: var(--text); font-size: 12px; line-height: 18px; margin-top: 2px; }
+.approvalPanel :deep(.routeSteps .cellSub) { margin-top: 2px; }
+.approvalPanel :deep(.comment) { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #f9fafb; color: var(--text); line-height: 18px; white-space: pre-wrap; }
 .approvalPanel :deep(.warnText) { color: #b54708; }
 .approvalPanel :deep(.badText) { color: var(--red); }
-.approvalPanel :deep(.routeSteps.compact) { gap: 6px; margin-top: 6px; }
+.approvalPanel :deep(.routeSteps.compact) { gap: 12px; margin-top: 12px; }
 .decideBox { border: 1px solid var(--purple-line); background: var(--purple-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
 .sectionLabel { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-weight: 600; color: var(--ink); }
-.comment { padding: 6px 8px; border-radius: 6px; background: #f9fafb; color: var(--text); white-space: pre-wrap; }
-.pastRounds { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
-.pastRound { margin-top: 10px; }
-.pastHead { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+.comment { padding: 8px 10px; border-radius: 6px; background: #f9fafb; color: var(--text); line-height: 18px; white-space: pre-wrap; }
+.pastRounds { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+.pastRound { margin-top: 14px; }
+.pastRound + .pastRound { margin-top: 18px; padding-top: 16px; border-top: 1px dashed var(--line); }
+.pastHead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; line-height: 20px; color: var(--ink); }
+.pastMeta { color: var(--muted); }
 </style>
