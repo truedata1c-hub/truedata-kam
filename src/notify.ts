@@ -27,6 +27,7 @@ export const KINDS = {
   MENTION: { label: 'Упоминание в переписке', email: true },
   CONFIRMED: { label: 'Сеть подтвердила условия', email: false },
   CANCELLED: { label: 'Кампания отменена (моя, подчинённого или на моём согласовании)', email: true },
+  WITHDRAWN: { label: 'Отправка на моё согласование отозвана', email: false },
   SUBSTITUTION: { label: 'Замещение: меня назначили заместителем, замещение завершено', email: true },
 } as const;
 export type Kind = keyof typeof KINDS;

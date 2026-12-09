@@ -391,3 +391,22 @@ test('замещение КАМа: заместитель ведёт кампа�
   // История остаётся объяснимой.
   assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json.events.find((e: any) => e.kind === 'APPROVAL_SUBMITTED').actor_name, 'Дмитрий Петров за Анна Смирнова');
 });
+
+test('уведомления о шаге: после отзыва и повторной отправки у согласующего один непрочитанный призыв, об отзыве — отдельное уведомление', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Разовая акция', 200_000);
+  const unread = async (kind: string) => (await env.db.query(`select count(*)::int n from kam.notification n join kam.app_user u on u.id=n.user_id
+     where n.client_id=$1 and n.campaign_id=$2 and n.kind=$3 and n.read_at is null and u.email like 'elena.sokolova@%'`, [env.demo, cid, kind])).rows[0].n as number;
+  assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  assert.equal(await unread('STEP_ASSIGNED'), 1);
+  const w = await call(`${C(env)}/campaigns/${cid}/approval/withdraw`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: { comment: 'Забыла приложить расчёт' } });
+  assert.equal(w.status, 200, w.body);
+  assert.equal(await unread('STEP_ASSIGNED'), 0, 'призыв по отозванной отправке гаснет');
+  assert.equal(await unread('WITHDRAWN'), 1, 'согласующий узнаёт об отзыве');
+  assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  assert.equal(await unread('STEP_ASSIGNED'), 1, 'после повторной отправки — один актуальный призыв');
+  assert.equal((await decide('elena.sokolova', cid, 'APPROVE')).status, 200);
+  assert.equal(await unread('STEP_ASSIGNED'), 0, 'после решения призыв гаснет');
+  const all = (await env.db.query(`select count(*)::int n from kam.notification n join kam.app_user u on u.id=n.user_id
+     where n.client_id=$1 and n.campaign_id=$2 and n.kind='STEP_ASSIGNED' and u.email like 'elena.sokolova@%'`, [env.demo, cid])).rows[0].n;
+  assert.equal(all, 2, 'сами уведомления остаются в списке');
+});

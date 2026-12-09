@@ -54,7 +54,7 @@ import Icon from './Icon.vue';
 interface N { id: string; kind: string; title: string; body: string; campaign_id: string | null; created_at: string; read_at: string | null }
 const KIND_LABEL: Record<string, string> = {
   STEP_ASSIGNED: 'Согласование', STEP_REMINDER: 'Напоминание', STEP_OVERDUE: 'Просрочка', DECISION: 'Решение', APPROVED: 'Согласовано', RETURNED: 'Возврат',
-  VERSION_CHANGED: 'Новая версия', CONTROL_OVERDUE: 'Контрольная дата', MENTION: 'Переписка', CONFIRMED: 'Подтверждение сети', CANCELLED: 'Отмена кампании', SUBSTITUTION: 'Замещение',
+  VERSION_CHANGED: 'Новая версия', CONTROL_OVERDUE: 'Контрольная дата', MENTION: 'Переписка', CONFIRMED: 'Подтверждение сети', CANCELLED: 'Отмена кампании', SUBSTITUTION: 'Замещение', WITHDRAWN: 'Отзыв отправки',
 };
 const $q = useQuasar();
 const items = ref<N[]>([]);
@@ -74,7 +74,7 @@ async function load() {
 // Место в карточке кампании, к которому относится событие.
 const FOCUS: Record<string, string> = {
   STEP_ASSIGNED: 'approval', STEP_REMINDER: 'approval', STEP_OVERDUE: 'approval', DECISION: 'approval', APPROVED: 'approval', RETURNED: 'approval',
-  VERSION_CHANGED: 'offer', CONTROL_OVERDUE: 'deadline', MENTION: 'comments', CONFIRMED: 'stage', CANCELLED: 'stage',
+  VERSION_CHANGED: 'offer', CONTROL_OVERDUE: 'deadline', MENTION: 'comments', CONFIRMED: 'stage', CANCELLED: 'stage', WITHDRAWN: 'approval',
 };
 async function markRead(n: N) {
   if (n.read_at) return;

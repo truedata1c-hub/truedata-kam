@@ -64,7 +64,20 @@ export async function closeApproval(tx: Tx, clientId: string, campaignId: string
   if (!a) return null;
   await tx.query("update kam.approval set status=$3, finished_at=now() where client_id=$1 and id=$2", [clientId, a.id, status]);
   await tx.query("update kam.approval_step set status='CANCELLED' where client_id=$1 and approval_id=$2 and status in ('ACTIVE','WAITING')", [clientId, a.id]);
+  await retireStepNotifications(tx, clientId, campaignId);
   return a;
+}
+
+/**
+ * Шаг больше не ждёт решения (решён, отклонён, отозван, кампания отменена или отправлена заново): прежние
+ * «Нужно ваше решение», напоминания и просрочки по кампании отмечаются прочитанными — иначе в колокольчике
+ * висят призывы, по которым решать уже нечего (замечание Сергея 09.12.2026). Сами уведомления остаются в списке.
+ */
+export async function retireStepNotifications(q: Q, clientId: string, campaignId: string) {
+  await q.query(
+    `update kam.notification set read_at = now()
+      where client_id=$1 and campaign_id=$2 and read_at is null and kind = any(array['STEP_ASSIGNED','STEP_REMINDER','STEP_OVERDUE'])`,
+    [clientId, campaignId]);
 }
 
 // Уведомления ----------------------------------------------------------------------
@@ -138,6 +151,7 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
         s.candidates.map((x) => x.id), s.assign_note, s.deadline_days, status === 'ACTIVE' ? addWorkdays(day, s.deadline_days) : null]);
   }
   const first = included[0];
+  await retireStepNotifications(tx, ctx.clientId, campaignId);
   if (first) await notifyStep(tx, ctx, campaignId, { title: first.title, candidates: first.candidates.map((x) => x.id), due: addWorkdays(day, first.deadline_days) });
   const to = done ? 'APPROVED' : 'APPROVAL';
   await tx.query('update kam.campaign set stage=$3, stage_changed_at=now() where client_id=$1 and id=$2', [ctx.clientId, campaignId, to]);
@@ -159,7 +173,15 @@ export async function withdraw(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: st
   if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Кампания уже не на согласовании. Обновите карточку.');
   const decided = (await tx.query("select 1 from kam.approval_step where client_id=$1 and approval_id=$2 and status='APPROVED'", [ctx.clientId, a.id])).rowCount;
   if (decided) throw new ApiError(409, 'ALREADY_DECIDED', 'Отозвать можно только до первого решения согласующих.');
+  // Исполнители текущего шага (и их заместители) узнают, что решать больше нечего.
+  const active = (await tx.query<{ title: string; candidates: string[] }>(
+    "select title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='ACTIVE'", [ctx.clientId, a.id])).rows[0];
   await closeApproval(tx, ctx.clientId, campaignId, 'WITHDRAWN');
+  if (active) {
+    const c = await campaignLabel(tx, ctx.clientId, campaignId);
+    await notify(tx, ctx.clientId, { kind: 'WITHDRAWN', users: await withDeputies(tx, ctx.clientId, active.candidates), campaignId, actorId: ctx.principal.userId,
+      title: `Отправка отозвана: ${c.label}`, body: `Шаг «${active.title}» больше не ждёт решения. Отозвано: ${ctx.principal.displayName}.${comment ? ` Причина: ${comment}` : ''}` });
+  }
   await campaignEvent(tx, ctx, campaignId, 'APPROVAL_WITHDRAWN', { comment: comment || null, payload: { round: a.round } });
   await setStage(tx, ctx, campaignId, 'APPROVAL', 'NEGOTIATION', null);
   const rev = await bumpCampaign(tx, ctx, campaignId);
@@ -223,6 +245,7 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
     const sender = d.users.get(a.submitted_by);
     if (sender && canSee(sender, c, d)) recipients.push(sender.id);
   }
+  await retireStepNotifications(tx, ctx.clientId, campaignId);
   let stage = 'APPROVAL';
   if (decision === 'REJECT') {
     await tx.query("update kam.approval set status='REJECTED', finished_at=now() where client_id=$1 and id=$2", [ctx.clientId, a.id]);
