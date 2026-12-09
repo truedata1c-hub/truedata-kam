@@ -327,6 +327,7 @@ function eventTitle(e: Campaign['events'][number]) {
   if (e.kind === 'APPROVAL_SUBMITTED') return `Отправлено на согласование: версия ${e.payload?.number ?? e.payload?.version}, маршрут «${e.payload?.template}»`;
   if (e.kind === 'APPROVAL_DECISION') return `${e.payload?.decision === 'REJECT' ? 'Отклонено' : 'Согласовано'}: шаг «${e.payload?.title}»${e.payload?.for_user_name ? ` (за ${e.payload.for_user_name})` : ''}`;
   if (e.kind === 'APPROVAL_WITHDRAWN') return 'Отправка отозвана с согласования';
+  if (e.kind === 'DECISION_REVOKED') return `Согласование шага «${e.payload?.step}» отменено — шаг снова на решении`;
   if (e.kind === 'VERSION_WITHIN_TOLERANCE') return `Версия ${e.payload?.number} после согласования — в пределах допусков, кампания осталась согласованной`;
   if (e.kind === 'ACTIVITY_DONE') return `${e.payload?.kind_label ?? 'Активность'} с сетью`;
   if (e.kind === 'STAGE') return `${STAGE_LABEL[e.from_stage ?? ''] ?? ''} → ${STAGE_LABEL[e.to_stage ?? ''] ?? ''}`;

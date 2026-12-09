@@ -448,3 +448,33 @@ test('отзыв отправки — только у отправителя: р
   const w = await call(`${C(env)}/campaigns/${cid}/approval/withdraw`, { as: 'elena.sokolova', ifMatch: await etag(cid, 'elena.sokolova'), body: {} });
   assert.equal(w.status, 403);
 });
+
+test('согласующий отменяет своё согласование, пока следующий шаг не решил; после решения следующего — нельзя', async () => {
+  const cid = await campaignWithVersion('ilya.ivanov', 'Норман', 'Годовые условия', 4_000_000);
+  assert.equal((await submit('ilya.ivanov', cid)).status, 201);
+  assert.equal((await decide('sergey.volkov', cid, 'APPROVE', 'Ок')).status, 200);
+  const view = await approvalOf('sergey.volkov', cid);
+  assert.equal(view.can_revoke.step, 'Руководитель КАМ');
+  assert.equal((await approvalOf('olga.morozova', cid)).can_revoke, null, 'чужое согласование не отменить');
+  const url = `${C(env)}/campaigns/${cid}/approval/revoke`;
+  const noReason = await call(url, { as: 'sergey.volkov', ifMatch: await etag(cid, 'sergey.volkov'), body: {} });
+  assert.equal(noReason.status, 422);
+  assert.equal((await call(url, { as: 'olga.morozova', ifMatch: await etag(cid, 'olga.morozova'), body: { comment: 'x' } })).json.error.code, 'CANNOT_REVOKE');
+  const ok = await call(url, { as: 'sergey.volkov', ifMatch: await etag(cid, 'sergey.volkov'), body: { comment: 'Уточню ставку у КАМа' } });
+  assert.equal(ok.status, 200, ok.body);
+  const after = await approvalOf('sergey.volkov', cid);
+  assert.ok(after.my_decision, 'шаг снова ждёт решения Сергея');
+  const steps = after.current.steps;
+  assert.equal(steps[0].status, 'ACTIVE');
+  assert.equal(steps[1].status, 'WAITING');
+  assert.equal((await approvalOf('olga.morozova', cid)).my_decision, null, 'следующий шаг больше не ждёт решения');
+  const notes = await env.db.query(`select u.email from kam.notification n join kam.app_user u on u.id=n.user_id where n.client_id=$1 and n.campaign_id=$2 and n.kind='DECISION_REVOKED'`, [env.demo, cid]);
+  const to = notes.rows.map((x: any) => x.email.split('@')[0]);
+  assert.ok(to.includes('olga.morozova') && to.includes('ilya.ivanov'), to.join());
+  const ev = (await call(`${C(env)}/campaigns/${cid}`, { as: 'ilya.ivanov' })).json.events.find((e: any) => e.kind === 'DECISION_REVOKED');
+  assert.equal(ev.comment, 'Уточню ставку у КАМа');
+  // Решает заново; после решения следующего шага отмена недоступна.
+  assert.equal((await decide('sergey.volkov', cid, 'APPROVE', 'Уточнил, ок')).status, 200);
+  assert.equal((await decide('olga.morozova', cid, 'APPROVE')).status, 200);
+  assert.equal((await approvalOf('sergey.volkov', cid)).can_revoke, null);
+});

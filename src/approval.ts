@@ -286,6 +286,52 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   return { status: 200, body: { stage, revision: rev }, etag: campaignEtag(campaignId, rev, locked.owner_id) };
 }
 
+// Отмена своего согласования ------------------------------------------------------
+
+/**
+ * Согласующий передумал после «Согласовать»: пока следующий шаг ещё не решил, он отменяет своё согласование
+ * с причиной — его шаг снова ждёт его решения, следующий шаг возвращается в ожидание (решение Сергея 09.12.2026).
+ * Отозвать всю отправку может только отправитель; согласующий откатывает только свой шаг.
+ */
+async function revocableStep(q: Q, ctx: Ctx, approvalId: string) {
+  const { rows } = await q.query<{ id: string; position: number; title: string; status: string; decided_by: string | null; deadline_days: number; candidates: string[] }>(
+    "select id, position, title, status, decided_by, deadline_days, candidates from kam.approval_step where client_id=$1 and approval_id=$2 order by position", [ctx.clientId, approvalId]);
+  const active = rows.find((r) => r.status === 'ACTIVE');
+  if (!active) return null;
+  // Ближайший решённый шаг перед активным (пропущенные не в счёт) — его и можно откатить.
+  const prev = rows.filter((r) => r.position < active.position && r.status !== 'SKIPPED').pop();
+  if (!prev || prev.status !== 'APPROVED' || prev.decided_by !== ctx.principal.userId) return null;
+  return { mine: prev, next: active };
+}
+
+export async function revoke(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: string | undefined, b: Record<string, unknown>): Promise<CommandResult> {
+  const locked = await lockCampaign(tx, ctx, campaignId, ifMatch);
+  await visibleCampaign(tx, ctx, campaignId);
+  const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
+  if (!comment) throw required('comment', 'Напишите, почему вы отменяете согласование: это увидят КАМ и следующий согласующий.');
+  if (comment.length > 2000) throw tooLong('comment', 'Причина', 2000);
+  const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
+  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', 'Кампания уже не на согласовании: следующий шаг решён или маршрут завершён. Напишите КАМу в переписке.');
+  const r = await revocableStep(tx, ctx, a.id);
+  if (!r) throw new ApiError(409, 'CANNOT_REVOKE', 'Отменить согласование можно, только пока следующий шаг не принял решение и только своё.');
+  const due = addWorkdays(await today(tx), r.mine.deadline_days);
+  await tx.query("update kam.approval_step set status='WAITING', activated_at=null, due_date=null where client_id=$1 and id=$2", [ctx.clientId, r.next.id]);
+  await tx.query(
+    `update kam.approval_step set status='ACTIVE', decided_by=null, decided_for=null, decision_comment=null, decided_at=null, activated_at=now(), due_date=$3
+      where client_id=$1 and id=$2`, [ctx.clientId, r.mine.id, due]);
+  await retireStepNotifications(tx, ctx.clientId, campaignId);
+  await campaignEvent(tx, ctx, campaignId, 'DECISION_REVOKED', { comment, payload: { step: r.mine.title, next: r.next.title } });
+  const c = await campaignLabel(tx, ctx.clientId, campaignId);
+  const owner = (await tx.query<{ owner_id: string | null }>('select owner_id from kam.campaign_with_owner where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]?.owner_id ?? null;
+  const users = [...await withDeputies(tx, ctx.clientId, r.next.candidates), owner, a.submitted_by];
+  await notify(tx, ctx.clientId, { kind: 'DECISION_REVOKED', users, campaignId, actorId: ctx.principal.userId,
+    title: `Согласование шага отменено: ${c.label}`,
+    body: `${ctx.principal.displayName} отменяет своё согласование шага «${r.mine.title}» и снова рассматривает кампанию. Шаг «${r.next.title}» пока не ждёт решения. Причина: ${comment}` });
+  const rev = await bumpCampaign(tx, ctx, campaignId);
+  await audit(tx, ctx, { entityType: 'approval', entityId: a.id, action: 'REVOKE', reason: comment, after: { step: r.mine.position, title: r.mine.title } });
+  return { status: 200, body: { stage: 'APPROVAL', revision: rev }, etag: campaignEtag(campaignId, rev, locked.owner_id) };
+}
+
 // Новая версия после «Согласовано внутри» -------------------------------------------
 
 /**
@@ -424,7 +470,9 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
       preview = { template: null, steps: [], version: v?.number ?? null, problems: [e.message] };
     }
   }
-  return { rounds: byRound, current, my_decision: my, can_withdraw: canWithdraw, preview, returned, i_am_sender: iAmSender };
+  const rv = current && c.stage === 'APPROVAL' ? await revocableStep(ctx.db, ctx, current.id) : null;
+  const canRevoke = rv ? { step: rv.mine.title, next: rv.next.title } : null;
+  return { rounds: byRound, current, my_decision: my, can_withdraw: canWithdraw, can_revoke: canRevoke, preview, returned, i_am_sender: iAmSender };
 }
 
 /**

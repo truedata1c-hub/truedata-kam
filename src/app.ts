@@ -333,6 +333,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get(`${C}/campaigns/:id/approval`, async (req) => approval.getApproval(await ctxOf(req), param(req, 'id')));
   app.post(`${C}/campaigns/:id/approval/submit`, command((tx, ctx, req) => approval.submit(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
   app.post(`${C}/campaigns/:id/approval/withdraw`, command((tx, ctx, req) => approval.withdraw(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
+  app.post(`${C}/campaigns/:id/approval/revoke`, command((tx, ctx, req) => approval.revoke(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
   app.post(`${C}/campaigns/:id/approval/decision`, command((tx, ctx, req) => approval.decide(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
   app.get(`${C}/my-decisions`, async (req) => approval.myDecisions(await ctxOf(req), (req.query as { status?: string }).status));
   app.get(`${C}/my-decisions/tabs`, async (req) => approval.decisionTabs(await ctxOf(req)));

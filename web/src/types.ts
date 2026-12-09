@@ -89,6 +89,8 @@ export interface ApprovalRound {
 }
 export interface ApprovalView {
   rounds: ApprovalRound[]; current: ApprovalRound | null; my_decision: { step_id: string; for_user: string | null } | null; can_withdraw: boolean;
+  /** Своё согласование можно отменить, пока следующий шаг не решил. */
+  can_revoke: { step: string; next: string } | null;
   preview: { template: { id: string; name: string; rule: string | null; tolerance_investment_pct: number; tolerance_turnover_pct: number } | null; steps: RouteStepView[]; version: number | null; problems: string[] } | null;
   /** Последний раунд закончился возвратом: кто отклонил, когда, комментарий; by_me — отклонил смотрящий. */
   returned: { version: number; by: string | null; for: string | null; at: string; comment: string | null; by_me: boolean; owner: string | null } | null;

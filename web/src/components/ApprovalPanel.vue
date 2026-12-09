@@ -36,6 +36,7 @@
         <div v-if="mainRound.submit_comment" class="comment" style="margin-bottom: 8px">{{ mainRound.submit_comment }}</div>
         <StepList :steps="mainRound.steps" />
         <button v-if="view.can_withdraw" class="tdBtn" style="margin-top: 10px; width: 100%" @click="withdrawDlg = true">Отозвать с согласования</button>
+        <button v-if="view.can_revoke" class="tdBtn" style="margin-top: 10px; width: 100%" @click="revokeDlg = true">Отменить моё согласование</button>
       </template>
 
       <!-- Предпросмотр до отправки -->
@@ -116,6 +117,22 @@
         <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="doWithdraw">Отозвать</button></div>
       </div>
     </q-dialog>
+
+    <q-dialog v-if="revokeDlg && view?.can_revoke" :model-value="true" @hide="revokeDlg = false">
+      <div class="q-card tdDialog narrow">
+        <div class="dlgHead"><div><div class="dlgTitle">Отменить моё согласование?</div>
+          <div class="dlgSub">Шаг «{{ view.can_revoke.step }}» снова будет ждать вашего решения</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgBody">
+          <p>Шаг «{{ view.can_revoke.next }}» перестанет ждать решения, пока вы не примете решение заново: согласуете или отклоните с комментарием. Следующий согласующий и КАМ получат уведомление с причиной.</p>
+          <label class="fieldLabel" for="ap-rv">Причина<span class="req" aria-hidden="true">*</span></label>
+          <q-input for="ap-rv" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space aria-label="Причина отмены согласования"
+                   :error="err.field === 'comment'" placeholder="Например, нужно уточнить у КАМа ставку по Кардиовелу" />
+          <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+        </div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">Не отменять</button><button class="tdBtn primary" :disabled="busy || !comment.trim()" @click="doRevoke">Отменить согласование</button></div>
+      </div>
+    </q-dialog>
   </div>
 </template>
 
@@ -137,6 +154,7 @@ const $q = useQuasar();
 const { err, busy, run, reset: resetErr } = useCommand();
 const submitDlg = ref(false);
 const withdrawDlg = ref(false);
+const revokeDlg = ref(false);
 const decision = ref<'APPROVE' | 'REJECT' | null>(null);
 const comment = ref('');
 const showPast = ref(false);
@@ -189,7 +207,7 @@ const StepList = defineComponent({
 
 function openDecision(d: 'APPROVE' | 'REJECT') { comment.value = ''; resetErr(); decision.value = d; }
 async function done(message: string) {
-  submitDlg.value = false; withdrawDlg.value = false; decision.value = null; comment.value = '';
+  submitDlg.value = false; withdrawDlg.value = false; revokeDlg.value = false; decision.value = null; comment.value = '';
   $q.notify({ type: 'positive', message });
   emit('changed');
 }
@@ -200,6 +218,10 @@ async function doSubmit() {
 async function doDecide() {
   const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/decision`, { step_id: props.view?.my_decision?.step_id, decision: decision.value, comment: comment.value }, props.etag));
   if (r) await done(decision.value === 'REJECT' ? 'Отклонено, кампания вернулась КАМ' : r.data.stage === 'APPROVED' ? 'Согласовано: все шаги пройдены' : 'Согласовано, кампания ушла на следующий шаг');
+}
+async function doRevoke() {
+  const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/revoke`, { comment: comment.value }, props.etag));
+  if (r) await done('Согласование отменено: шаг снова ждёт вашего решения');
 }
 async function doWithdraw() {
   const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/withdraw`, { comment: comment.value }, props.etag));
