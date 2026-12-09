@@ -10,7 +10,10 @@
         </div>
       </div>
       <div class="composer">
-        <q-input ref="inputRef" v-model="text" type="textarea" autogrow outlined dense maxlength="4000" hide-bottom-space placeholder="Написать… (@ — упомянуть)" aria-label="Сообщение"
+        <!-- Упоминания подсвечены прямо в поле: под прозрачный текст поля подложен слой с тем же текстом,
+             где «@Имя» окрашено (решение Сергея 09.12.2026). Поправили букву в имени — подсветка пропала: уведомление не уйдёт. -->
+        <div v-show="composerParts.some((x) => x.m)" ref="mirror" class="mentionMirror" aria-hidden="true"><template v-for="(part, i) in composerParts" :key="i"><span v-if="part.m" class="mentionInput">{{ part.t }}</span><template v-else>{{ part.t }}</template></template>&#8203;</div>
+        <q-input ref="inputRef" :class="{ hlActive: composerParts.some((x) => x.m) }" v-model="text" type="textarea" autogrow outlined dense maxlength="4000" hide-bottom-space placeholder="Написать… (@ — упомянуть)" aria-label="Сообщение"
           @update:model-value="onInput" @click="onInput(text)" @keydown.esc="mentionOpen = false" @keydown.enter.ctrl.prevent="send" @keydown.enter.meta.prevent="send" />
         <!-- Список участников открывается только по «@» (no-parent-event: не от клика в поле) — решение Сергея 09.12.2026. -->
         <q-menu v-model="mentionOpen" no-parent-event no-focus no-refocus fit :offset="[0, 4]">
@@ -31,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { QInput } from 'quasar';
 import { api } from '../api';
 import { base } from '../store';
@@ -101,7 +104,34 @@ async function send() {
     await load();
   }
 }
-onMounted(load);
+// Подсветка в поле ввода: слой повторяет текст поля с теми же шрифтом, отступами и переносами и лежит точно поверх него.
+const mirror = ref<HTMLDivElement | null>(null);
+const composerParts = computed(() => highlight(text.value, mentioned.value.filter((p) => text.value.includes(`@${p.name}`))));
+const COPY = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'boxSizing', 'textIndent', 'wordSpacing'] as const;
+function syncMirror() {
+  const ta = inputRef.value?.getNativeElement() as HTMLTextAreaElement | undefined;
+  const m = mirror.value;
+  if (!ta || !m) return;
+  const cs = getComputedStyle(ta);
+  for (const k of COPY) m.style[k] = cs[k];
+  const box = (m.offsetParent as HTMLElement | null)?.getBoundingClientRect();
+  const r = ta.getBoundingClientRect();
+  if (box) { m.style.left = `${r.left - box.left}px`; m.style.top = `${r.top - box.top}px`; }
+  m.style.width = `${ta.clientWidth}px`;
+  m.style.height = `${ta.clientHeight}px`;
+  m.scrollTop = ta.scrollTop;
+}
+let ro: ResizeObserver | null = null;
+onMounted(async () => {
+  await load();
+  await nextTick();
+  const ta = inputRef.value?.getNativeElement() as HTMLTextAreaElement | undefined;
+  if (ta) { ro = new ResizeObserver(syncMirror); ro.observe(ta); ta.addEventListener('scroll', syncMirror); }
+  syncMirror();
+});
+onBeforeUnmount(() => ro?.disconnect());
+watch(text, () => nextTick(syncMirror));
+watch(() => composerParts.value.some((x) => x.m), () => nextTick(syncMirror));
 </script>
 
 <style scoped>
@@ -113,4 +143,9 @@ onMounted(load);
 .msgBody { white-space: pre-wrap; color: var(--text); margin-top: 2px; }
 .mention { color: var(--purple); font-weight: 600; }
 .composer { position: relative; }
+.mentionMirror { position: absolute; pointer-events: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; color: var(--text); z-index: 1; }
+/* Не полужирным: другая ширина букв увела бы курсор от текста. */
+.mentionInput { color: var(--purple); background: var(--purple-soft); border-radius: 3px; }
+/* Пока есть упоминание, текст поля прозрачен — виден слой с подсветкой; курсор и выделение остаются от поля. */
+.composer :deep(.hlActive textarea) { color: transparent; caret-color: var(--text); }
 </style>
