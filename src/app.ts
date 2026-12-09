@@ -330,6 +330,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/campaigns/:id/approval/withdraw`, command((tx, ctx, req) => approval.withdraw(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
   app.post(`${C}/campaigns/:id/approval/decision`, command((tx, ctx, req) => approval.decide(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
   app.get(`${C}/my-decisions`, async (req) => approval.myDecisions(await ctxOf(req), (req.query as { status?: string }).status));
+  app.get(`${C}/my-decisions/tabs`, async (req) => approval.decisionTabs(await ctxOf(req)));
+  app.get(`${C}/my-submissions`, async (req) => approval.mySubmissions(await ctxOf(req), (req.query as { status?: string }).status !== 'all'));
   app.get(`${C}/my-decisions/count`, async (req) => ({ pending: await approval.pendingCount(await ctxOf(req)) }));
   app.get(`${C}/substitutions`, async (req) => approval.listSubstitutions(await ctxOf(req)));
   app.post(`${C}/substitutions`, command((tx, ctx, req) => approval.createSubstitution(tx, ctx, body(req))));

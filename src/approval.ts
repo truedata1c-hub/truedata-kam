@@ -373,6 +373,80 @@ export async function myDecisions(ctx: Ctx, status: string | undefined) {
   };
 }
 
+/**
+ * «Отправленные мной»: кампании, которые ведёт пользователь или которые он отправлял, — последний раунд согласования каждой.
+ * На согласовании — текущий шаг, у кого и срок; возвращено — кто, когда и с каким комментарием; согласовано — когда.
+ * active=true — только идущие сейчас (решение Сергея 09.12.2026).
+ */
+export async function mySubmissions(ctx: Ctx, active: boolean) {
+  const { rows } = await ctx.db.query(
+    `select * from (
+       select distinct on (c.id) c.id campaign_id, c.number, c.title, c.stage, c.period_from, c.period_to, n.name network, t.name type_name,
+              a.id approval_id, a.round, a.status, a.submitted_at, a.finished_at, a.total_investment::float8 investment, a.total_turnover::float8 turnover,
+              v.number version, sub.display_name submitted_by
+         from kam.approval a
+         join kam.campaign_with_owner c on c.client_id = a.client_id and c.id = a.campaign_id
+         join kam.network n on n.client_id = c.client_id and n.id = c.network_id
+         join kam.campaign_type t on t.client_id = c.client_id and t.id = c.type_id
+         join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id
+         join kam.employee_profile sub on sub.client_id = a.client_id and sub.id = a.submitted_by
+        where a.client_id = $1 and (c.owner_id = $2 or a.submitted_by = $2) and a.status <> 'SUPERSEDED'
+        order by c.id, a.round desc) last
+      where not $3::boolean or last.status = 'IN_PROGRESS'
+      order by (last.status = 'IN_PROGRESS') desc, coalesce(last.finished_at, last.submitted_at) desc limit 200`,
+    [ctx.clientId, ctx.principal.userId, active]);
+  if (!rows.length) return { items: [] };
+  const ids = rows.map((r) => r.approval_id as string);
+  // Текущий шаг (у кого и до какого числа, с действующими заместителями) и последнее решение раунда.
+  const { rows: steps } = await ctx.db.query<{ approval_id: string; title: string; position: number; status: string; due_date: string | null; overdue: boolean;
+    assignees: string | null; deputies: string | null; decided_by: string | null; decided_for: string | null; decided_at: string | null; decision_comment: string | null; total: number }>(
+    `select s.approval_id, s.title, s.position, s.status, s.due_date::text due_date, (s.status = 'ACTIVE' and s.due_date < current_date) overdue,
+            (select string_agg(u.display_name, ', ' order by u.display_name) from kam.employee_profile u where u.client_id = s.client_id and u.id = any(s.candidates)) assignees,
+            (select string_agg(d.display_name || ' за ' || u.display_name, ', ') from kam.substitution sb
+               join kam.employee_profile d on d.client_id = sb.client_id and d.id = sb.deputy_id
+               join kam.employee_profile u on u.client_id = sb.client_id and u.id = sb.user_id
+              where sb.client_id = s.client_id and sb.user_id = any(s.candidates) and sb.valid @> current_date) deputies,
+            db.display_name decided_by, df.display_name decided_for, s.decided_at, s.decision_comment,
+            (select count(*)::int from kam.approval_step x where x.client_id = s.client_id and x.approval_id = s.approval_id and x.status <> 'SKIPPED') total
+       from kam.approval_step s
+       left join kam.employee_profile db on db.client_id = s.client_id and db.id = s.decided_by
+       left join kam.employee_profile df on df.client_id = s.client_id and df.id = s.decided_for
+      where s.client_id = $1 and s.approval_id = any($2::uuid[]) and (s.status = 'ACTIVE' or s.decided_at is not null)
+      order by s.approval_id, s.position`, [ctx.clientId, ids]);
+  const byApproval = new Map<string, typeof steps>();
+  for (const s of steps) byApproval.set(s.approval_id, [...(byApproval.get(s.approval_id) ?? []), s]);
+  return {
+    items: rows.map((r) => {
+      const list = byApproval.get(r.approval_id) ?? [];
+      const current = list.find((s) => s.status === 'ACTIVE') ?? null;
+      const last = [...list].filter((s) => s.decided_at).sort((a, b) => String(b.decided_at).localeCompare(String(a.decided_at)))[0] ?? null;
+      return {
+        ...r,
+        roi: r.investment > 0 && r.turnover > 0 ? Math.round((r.turnover / r.investment) * 100) / 100 : null,
+        current: current && { title: current.title, position: current.position, total: current.total, assignees: current.assignees, deputies: current.deputies, due_date: current.due_date, overdue: current.overdue },
+        last_decision: last && { title: last.title, by: last.decided_by, for: last.decided_for, at: last.decided_at, comment: last.decision_comment, status: last.status },
+      };
+    }),
+  };
+}
+
+/** Какие вкладки «Согласования» показывать: по фактам, а не по названию роли (решение Сергея 09.12.2026). */
+export async function decisionTabs(ctx: Ctx) {
+  const me = ctx.principal.userId;
+  const { rows: [f] } = await ctx.db.query<{ deputy: boolean; decided: boolean; submitted: boolean; sent_active: number }>(
+    `select exists (select 1 from kam.substitution sb where sb.client_id = $1 and sb.deputy_id = $2 and sb.valid @> current_date) deputy,
+            exists (select 1 from kam.approval_step s where s.client_id = $1 and s.decided_by = $2) decided,
+            exists (select 1 from kam.approval a where a.client_id = $1 and a.submitted_by = $2) submitted,
+            (select count(distinct a.campaign_id)::int from kam.approval a join kam.campaign_with_owner c on c.client_id = a.client_id and c.id = a.campaign_id
+              where a.client_id = $1 and a.status = 'IN_PROGRESS' and (c.owner_id = $2 or a.submitted_by = $2)) sent_active`, [ctx.clientId, me]);
+  return {
+    approve: ctx.access.permissions.has('APPROVE') || f!.deputy || f!.decided,
+    sent: ctx.access.permissions.has('CAMPAIGN_EDIT') || f!.submitted,
+    pending: await pendingCount(ctx),
+    sent_active: f!.sent_active,
+  };
+}
+
 export async function pendingCount(ctx: Ctx): Promise<number> {
   const { rows } = await ctx.db.query<{ n: number }>(
     `select count(*)::int n from kam.approval_step s join kam.approval a on a.client_id = s.client_id and a.id = s.approval_id

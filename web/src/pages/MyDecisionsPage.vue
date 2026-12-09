@@ -3,17 +3,69 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Согласование</div>
-        <div class="note">Кампании, где решение по шагу согласования за вами — как согласующим или заместителем.</div>
+        <div class="note">{{ subtitle }}</div>
       </div>
     </div>
-    <div class="toolbar" style="margin-bottom: 12px">
-      <div class="tdTabs" role="tablist" aria-label="Решения">
-        <button role="tab" :class="{ active: tab === 'active' }" :aria-selected="tab === 'active'" @click="tab = 'active'">Ждут решения<span v-if="pending" class="navBadge" style="margin-left: 6px">{{ pending }}</span></button>
-        <button role="tab" :class="{ active: tab === 'done' }" :aria-selected="tab === 'done'" @click="tab = 'done'">Рассмотренные</button>
+    <!-- Вкладки — по фактам, а не по названию роли: согласующему — «Ждут решения» и «Рассмотренные»,
+         тому, кто ведёт кампании, — «Отправленные мной». Одна вкладка — без полосы вкладок (решение Сергея 09.12.2026). -->
+    <div v-if="visibleTabs.length > 1" class="toolbar" style="margin-bottom: 12px">
+      <div class="tdTabs" role="tablist" aria-label="Согласование">
+        <button v-if="tabs?.approve" role="tab" :class="{ active: tab === 'active' }" :aria-selected="tab === 'active'" @click="tab = 'active'">Ждут решения<span v-if="tabs.pending" class="navBadge" style="margin-left: 6px">{{ tabs.pending }}</span></button>
+        <button v-if="tabs?.approve" role="tab" :class="{ active: tab === 'done' }" :aria-selected="tab === 'done'" @click="tab = 'done'">Рассмотренные</button>
+        <button v-if="tabs?.sent" role="tab" :class="{ active: tab === 'sent' }" :aria-selected="tab === 'sent'" @click="tab = 'sent'">Отправленные мной<span v-if="tabs.sent_active" class="tabCount">{{ tabs.sent_active }}</span></button>
       </div>
     </div>
-    <div class="panel" style="margin-bottom: 12px">
-      <q-table class="tdTable" flat row-key="step_id" :rows="rows" :columns="columns" :loading="loading" :pagination="{ rowsPerPage: 50 }" @row-click="(_e: unknown, r: Row) => go('campaign', r.campaign_id)">
+
+    <div v-if="tab === 'sent'" class="panel" style="margin-bottom: 12px">
+      <div class="panelHead">
+        <div class="tdTabs small" role="group" aria-label="Какие показать">
+          <button :class="{ active: sentScope === 'active' }" :aria-pressed="sentScope === 'active'" @click="sentScope = 'active'">На согласовании · {{ tabs?.sent_active ?? 0 }}</button>
+          <button :class="{ active: sentScope === 'all' }" :aria-pressed="sentScope === 'all'" @click="sentScope = 'all'">Все</button>
+        </div>
+      </div>
+      <q-table class="tdTable" flat row-key="approval_id" :rows="sent" :columns="sentColumns" :loading="loading" :pagination="{ rowsPerPage: 50 }"
+               @row-click="(_e: unknown, r: Sent) => goFocus(r.campaign_id, 'approval')">
+        <template #body-cell-campaign="p">
+          <q-td :props="p"><div style="font-weight: 600; color: var(--ink)">{{ p.row.network }}</div><div class="cellSub">{{ p.row.title }} · {{ campaignNo(p.row.number) }}</div></q-td>
+        </template>
+        <template #body-cell-status="p">
+          <q-td :props="p">
+            <div><span class="pill" :class="STATUS[p.row.status]?.cls">{{ STATUS[p.row.status]?.label ?? p.row.status }}</span></div>
+            <div v-if="p.row.current" class="cellSub">{{ p.row.current.title }} · шаг {{ p.row.current.position }} из {{ p.row.current.total }} · раунд {{ p.row.round }}</div>
+            <div v-else-if="p.row.last_decision" class="cellSub">{{ p.row.last_decision.title }} · раунд {{ p.row.round }}</div>
+          </q-td>
+        </template>
+        <template #body-cell-who="p">
+          <q-td :props="p">
+            <template v-if="p.row.current">
+              <div>{{ p.row.current.assignees || 'согласующий не определён' }}</div>
+              <div v-if="p.row.current.deputies" class="cellSub">замещает: {{ p.row.current.deputies }}</div>
+            </template>
+            <template v-else-if="p.row.last_decision">
+              <div>{{ p.row.status === 'REJECTED' ? 'Вернул(а)' : p.row.status === 'APPROVED' ? 'Согласовал(а)' : 'Решение' }}: {{ p.row.last_decision.by }}<template v-if="p.row.last_decision.for"> за {{ p.row.last_decision.for }}</template></div>
+              <div v-if="p.row.last_decision.comment" class="cellSub clip2" :title="p.row.last_decision.comment">«{{ p.row.last_decision.comment }}»</div>
+            </template>
+            <template v-else><div class="muted">—</div></template>
+          </q-td>
+        </template>
+        <template #body-cell-when="p">
+          <q-td :props="p">
+            <template v-if="p.row.current">
+              <div :class="{ redText: p.row.current.overdue }">до {{ fmtDate(p.row.current.due_date) }}</div>
+              <div class="cellSub" :class="{ redText: p.row.current.overdue }">{{ p.row.current.overdue ? 'просрочено' : `отправлено ${fmtTime(p.row.submitted_at)}` }}</div>
+            </template>
+            <template v-else><div>{{ fmtTime(p.row.finished_at ?? p.row.submitted_at) }}</div><div class="cellSub">отправил(а) {{ p.row.submitted_by }}</div></template>
+          </q-td>
+        </template>
+        <template #body-cell-money="p">
+          <q-td :props="p" class="num"><div class="nowrap">{{ fmtShort(p.row.investment) }}</div><div class="cellSub nowrap">{{ p.row.turnover ? fmtShort(p.row.turnover) : '—' }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}</div></q-td>
+        </template>
+        <template #no-data><div class="emptyState" style="width: 100%">{{ sentScope === 'active' ? 'Ваших кампаний на согласовании сейчас нет.' : 'Вы ещё не отправляли кампании на согласование.' }}</div></template>
+      </q-table>
+    </div>
+
+    <div v-else-if="tabs" class="panel" style="margin-bottom: 12px">
+      <q-table class="tdTable" flat row-key="step_id" :rows="rows" :columns="columns" :loading="loading" :pagination="{ rowsPerPage: 50 }" @row-click="(_e: unknown, r: Row) => goFocus(r.campaign_id, 'approval')">
         <template #body-cell-campaign="p">
           <q-td :props="p"><div style="font-weight: 600; color: var(--ink)">{{ p.row.network }}</div><div class="cellSub">{{ p.row.title }} · {{ campaignNo(p.row.number) }}</div></q-td>
         </template>
@@ -40,9 +92,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api';
-import { base, go, announceTitle } from '../store';
+import { base, goFocus, announceTitle } from '../store';
 import { campaignNo, fmtDate, fmtRoi, fmtShort, fmtTime } from '../format';
 import SubstitutionsPanel from '../components/SubstitutionsPanel.vue';
 
@@ -51,10 +103,34 @@ interface Row {
   overdue: boolean; campaign_id: string; number: number; title: string; network: string; type_name: string; owner: string;
   investment: number; turnover: number; roi: number | null; version: number; on_behalf_of: string | null; decided_for: string | null;
 }
-const tab = ref<'active' | 'done'>('active');
+interface Sent {
+  approval_id: string; campaign_id: string; number: number; title: string; network: string; round: number; status: string; submitted_at: string; finished_at: string | null;
+  submitted_by: string; investment: number; turnover: number; roi: number | null; version: number;
+  current: { title: string; position: number; total: number; assignees: string | null; deputies: string | null; due_date: string | null; overdue: boolean } | null;
+  last_decision: { title: string; by: string | null; for: string | null; at: string; comment: string | null; status: string } | null;
+}
+interface Tabs { approve: boolean; sent: boolean; pending: number; sent_active: number }
+
+const STATUS: Record<string, { label: string; cls: string }> = {
+  IN_PROGRESS: { label: 'на согласовании', cls: 'purple' },
+  APPROVED: { label: 'согласовано', cls: 'green' },
+  REJECTED: { label: 'возвращено', cls: 'red' },
+  WITHDRAWN: { label: 'отозвано', cls: 'gray' },
+  CANCELLED: { label: 'отменено', cls: 'gray' },
+};
+const tabs = ref<Tabs | null>(null);
+const tab = ref<'active' | 'done' | 'sent'>('active');
+const sentScope = ref<'active' | 'all'>('active');
 const rows = ref<Row[]>([]);
-const pending = ref(0);
+const sent = ref<Sent[]>([]);
 const loading = ref(false);
+const visibleTabs = computed(() => [...(tabs.value?.approve ? ['active', 'done'] : []), ...(tabs.value?.sent ? ['sent'] : [])]);
+const subtitle = computed(() => {
+  const t = tabs.value;
+  if (t && !t.approve && t.sent) return 'Ваши кампании на согласовании: на каком шаге, у кого и до какого числа, а также чем закончились прошлые отправки.';
+  if (t && t.approve && t.sent) return 'Шаги, где решение за вами — как согласующим или заместителем, и ваши кампании, отправленные на согласование.';
+  return 'Кампании, где решение по шагу согласования за вами — как согласующим или заместителем.';
+});
 const columns = [
   { name: 'campaign', label: 'Сеть и кампания', field: 'network', align: 'left' as const },
   { name: 'step', label: 'Шаг', field: 'step_title', align: 'left' as const },
@@ -62,18 +138,38 @@ const columns = [
   { name: 'owner', label: 'КАМ', field: 'owner', align: 'left' as const },
   { name: 'when', label: 'Срок', field: 'due_date', align: 'left' as const },
 ];
+const sentColumns = [
+  { name: 'campaign', label: 'Сеть и кампания', field: 'network', align: 'left' as const },
+  { name: 'status', label: 'Статус', field: 'status', align: 'left' as const },
+  { name: 'who', label: 'У кого', field: 'approval_id', align: 'left' as const },
+  { name: 'when', label: 'Срок · дата', field: 'submitted_at', align: 'left' as const },
+  { name: 'money', label: 'Инвестиции · оборот', field: 'investment', align: 'right' as const },
+];
 async function load() {
   loading.value = true;
   try {
-    const r = await api.get<{ items: Row[]; pending?: number }>(`${base()}/my-decisions`, { status: tab.value });
-    rows.value = r.items;
-    if (tab.value === 'active') pending.value = r.pending ?? r.items.length;
+    if (tab.value === 'sent') {
+      sent.value = (await api.get<{ items: Sent[] }>(`${base()}/my-submissions`, { status: sentScope.value })).items;
+    } else {
+      rows.value = (await api.get<{ items: Row[] }>(`${base()}/my-decisions`, { status: tab.value })).items;
+    }
   } finally { loading.value = false; }
 }
-watch(tab, load);
-onMounted(() => { announceTitle('Согласование'); void load(); });
+watch([tab, sentScope], load);
+onMounted(async () => {
+  announceTitle('Согласование');
+  const t = await api.get<Tabs>(`${base()}/my-decisions/tabs`);
+  tabs.value = t;
+  // Сейчас на согласовании ничего нет — сразу вся история отправок, а не пустой список.
+  if (!t.sent_active) sentScope.value = 'all';
+  // Первой — вкладка, где есть что-то сейчас: ждут моего решения, иначе мои отправленные.
+  const first = t.approve && t.pending ? 'active' : t.sent && t.sent_active ? 'sent' : t.approve ? 'active' : 'sent';
+  if (tab.value === first) void load(); else tab.value = first;
+});
 </script>
 
 <style scoped>
 .redText { color: var(--red); }
+.tabCount { margin-left: 6px; color: var(--muted); font-weight: 600; }
+.clip2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 320px; }
 </style>

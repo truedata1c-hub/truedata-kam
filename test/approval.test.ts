@@ -282,3 +282,36 @@ test('замещение передаёт право решать любому �
   const step = (await approvalOf('anna.smirnova', cid)).rounds[0].steps[0];
   assert.deepEqual([step.decided_by_name, step.decided_for_name], ['Дмитрий Петров', 'Елена Соколова']);
 });
+
+test('«Согласование»: вкладки по фактам; «Отправленные мной» — текущий шаг, у кого и срок, затем итог раунда', async () => {
+  // КАМ без права «Согласование» — только «Отправленные мной».
+  const kamTabs = (await call(`${C(env)}/my-decisions/tabs`, { as: 'anna.smirnova' })).json;
+  assert.equal(kamTabs.approve, false);
+  assert.equal(kamTabs.sent, true);
+  // КАМ, который сейчас замещает согласующего (Дмитрий за Елену, тест выше), видит и вкладки согласующего.
+  assert.equal((await call(`${C(env)}/my-decisions/tabs`, { as: 'dmitry.petrov' })).json.approve, true);
+  // Руководитель: и решения, и свои отправки.
+  const headTabs = (await call(`${C(env)}/my-decisions/tabs`, { as: 'sergey.volkov' })).json;
+  assert.equal(headTabs.approve, true);
+  const cid = await campaignWithVersion('dmitry.petrov', 'Неофарм', 'Годовые условия', 3_000_000);
+  assert.equal((await submit('dmitry.petrov', cid)).status, 201);
+  const active = (await call(`${C(env)}/my-submissions`, { as: 'dmitry.petrov' })).json.items;
+  const row = active.find((x: any) => x.campaign_id === cid);
+  assert.ok(row, 'своя отправленная кампания видна КАМу');
+  assert.equal(row.status, 'IN_PROGRESS');
+  assert.equal(row.current.position, 1);
+  assert.ok(row.current.assignees, 'у кого сейчас шаг');
+  assert.ok(row.current.due_date, 'срок рассмотрения');
+  assert.ok((await call(`${C(env)}/my-decisions/tabs`, { as: 'dmitry.petrov' })).json.sent_active >= 1);
+  // Возврат: в «Все» — кто вернул и с каким комментарием; в «На согласовании» кампании больше нет.
+  const approver = (await call(`${C(env)}/my-decisions`, { as: 'elena.sokolova' })).json.items.find((x: any) => x.campaign_id === cid) ? 'elena.sokolova' : 'sergey.volkov';
+  assert.equal((await decide(approver, cid, 'REJECT', 'Снизьте ставку')).status, 200);
+  assert.ok(!(await call(`${C(env)}/my-submissions`, { as: 'dmitry.petrov' })).json.items.some((x: any) => x.campaign_id === cid));
+  const all = (await call(`${C(env)}/my-submissions`, { as: 'dmitry.petrov', query: { status: 'all' } })).json.items;
+  const back = all.find((x: any) => x.campaign_id === cid);
+  assert.equal(back.status, 'REJECTED');
+  assert.equal(back.current, null);
+  assert.equal(back.last_decision.comment, 'Снизьте ставку');
+  // Чужие отправки не видны.
+  assert.ok(!(await call(`${C(env)}/my-submissions`, { as: 'anna.smirnova', query: { status: 'all' } })).json.items.some((x: any) => x.campaign_id === cid));
+});
