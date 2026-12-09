@@ -101,13 +101,20 @@ async function notifyStep(q: Q, ctx: Ctx, campaignId: string, step: { title: str
 }
 
 /** Новая версия согласованной кампании: уведомить согласовавших. */
-export async function notifyVersionChanged(q: Q, ctx: Ctx, campaignId: string, number: number, reason: string) {
+export async function notifyVersionChanged(q: Q, ctx: Ctx, campaignId: string, number: number, t: ToleranceResult) {
   const { rows } = await q.query<{ u: string }>(
     `select distinct s.decided_by u from kam.approval a join kam.approval_step s on s.client_id = a.client_id and s.approval_id = a.id and s.status='APPROVED'
       where a.client_id=$1 and a.campaign_id=$2 and a.round = (select max(round) from kam.approval where client_id=$1 and campaign_id=$2 and status in ('APPROVED','SUPERSEDED'))`,
     [ctx.clientId, campaignId]);
   const c = await campaignLabel(q, ctx.clientId, campaignId);
-  await notify(q, ctx.clientId, { kind: 'VERSION_CHANGED', users: rows.map((r) => r.u), campaignId, actorId: ctx.principal.userId, title: `Версия ${number}: ${c.label}`, body: reason });
+  const what = `Что изменилось в версии ${number} (${ctx.principal.displayName}) по сравнению с согласованной версией ${t.approved_number}: ${t.changes}.`;
+  await notify(q, ctx.clientId, t.within
+    ? { kind: 'VERSION_CHANGED', users: rows.map((r) => r.u), campaignId, actorId: ctx.principal.userId,
+        title: `Изменения после согласования: ${c.label}`,
+        body: `${what} Это в пределах допусков маршрута — кампания осталась согласованной. Если вы не согласны, напишите КАМу в переписке кампании.` }
+    : { kind: 'VERSION_CHANGED', users: rows.map((r) => r.u), campaignId, actorId: ctx.principal.userId,
+        title: `Согласование сброшено: ${c.label}`,
+        body: `${what} Это больше допусков маршрута: ${t.issues.join('; ')}. Кампания вернулась в переговоры — КАМ отправит её на согласование заново.` });
 }
 
 // Отправка --------------------------------------------------------------------
@@ -173,6 +180,9 @@ export async function withdraw(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: st
   if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Кампания уже не на согласовании. Обновите карточку.');
   const decided = (await tx.query("select 1 from kam.approval_step where client_id=$1 and approval_id=$2 and status='APPROVED'", [ctx.clientId, a.id])).rowCount;
   if (decided) throw new ApiError(409, 'ALREADY_DECIDED', 'Отозвать можно только до первого решения согласующих.');
+  // Отзывает тот, кто отправлял: КАМ (или его заместитель) либо сам отправитель. Согласующий не отзывает — он отклоняет с причиной.
+  if (!actsAsOwner(ctx, locked.owner_id, locked.last_owner_id) && a.submitted_by !== ctx.principal.userId)
+    throw forbidden('Отозвать отправку может только тот, кто отправлял кампанию. Согласующий может отклонить её с причиной.');
   // Исполнители текущего шага (и их заместители) узнают, что решать больше нечего.
   const active = (await tx.query<{ title: string; candidates: string[] }>(
     "select title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='ACTIVE'", [ctx.clientId, a.id])).rows[0];
@@ -278,22 +288,67 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
 
 // Новая версия после «Согласовано внутри» -------------------------------------------
 
-/** Возвращает null, если версия в допусках (этап сохраняется), иначе текст причины возврата в переговоры. */
-export async function checkTolerance(q: Q, clientId: string, campaignId: string, inv: number, turn: number): Promise<{ within: boolean; reason: string }> {
-  const a = (await q.query<{ inv: number; turn: number; ti: number; tt: number }>(
-    `select total_investment::float8 inv, total_turnover::float8 turn, tolerance_investment_pct::float8 ti, tolerance_turnover_pct::float8 tt
-       from kam.approval where client_id=$1 and campaign_id=$2 and status='APPROVED' order by round desc limit 1`, [clientId, campaignId])).rows[0];
-  if (!a) return { within: false, reason: 'Нет согласованной версии для сравнения.' };
-  const invLimit = a.inv * (1 + a.ti / 100);
-  const turnLimit = a.turn * (1 - a.tt / 100);
-  const issues: string[] = [];
+/**
+ * Новая версия после «Согласовано внутри» сравнивается с согласованной: в допусках маршрута этап сохраняется,
+ * иначе кампания возвращается в переговоры. Тексты — для людей: что изменилось и что из этого следует (ТЗ §4).
+ */
+export interface ToleranceResult {
+  within: boolean;
+  /** Для истории кампании и уведомлений: «инвестиции 500 тыс. ₽ при согласованных 400 тыс. ₽ (допуск +10 %)». */
+  issues: string[];
+  /** Что изменилось относительно согласованной версии. */
+  changes: string;
+  approved_number: number | null;
+  reason: string;
+}
+
+export async function checkTolerance(q: Q, clientId: string, campaignId: string, inv: number, turn: number,
+  cells?: { brand_id: string; investment: number }[]): Promise<ToleranceResult> {
+  const a = (await q.query<{ inv: number; turn: number; ti: number; tt: number; version_id: string; number: number }>(
+    `select a.total_investment::float8 inv, a.total_turnover::float8 turn, a.tolerance_investment_pct::float8 ti, a.tolerance_turnover_pct::float8 tt, a.version_id, v.number
+       from kam.approval a join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id
+      where a.client_id=$1 and a.campaign_id=$2 and a.status='APPROVED' order by a.round desc limit 1`, [clientId, campaignId])).rows[0];
+  if (!a) return { within: false, issues: [], changes: '', approved_number: null, reason: 'Нет согласованной версии для сравнения.' };
   const sign = CURRENCY_SIGN[await currencyOf(q, clientId)];
   const fm = (v: number) => fmtMoney(v, sign);
-  if (inv > invLimit + 0.005) issues.push(`инвестиции ${fm(inv)} больше согласованных ${fm(a.inv)}${a.ti ? ` с допуском ${a.ti} %` : ''}`);
-  if (turn < turnLimit - 0.005) issues.push(`оборот ${fm(turn)} меньше согласованного ${fm(a.turn)}${a.tt ? ` с допуском ${a.tt} %` : ''}`);
-  return issues.length
-    ? { within: false, reason: `Новая версия вне допусков согласования: ${issues.join('; ')}. Нужна повторная отправка.` }
-    : { within: true, reason: 'Новая версия в пределах допусков — согласование сохраняется.' };
+  const issues: string[] = [];
+  if (inv > a.inv * (1 + a.ti / 100) + 0.005) issues.push(`инвестиции ${fm(inv)} при согласованных ${fm(a.inv)}${a.ti ? ` (допуск +${a.ti} %)` : ''}`);
+  if (turn < a.turn * (1 - a.tt / 100) - 0.005) issues.push(`оборот ${fm(turn)} при согласованном ${fm(a.turn)}${a.tt ? ` (допуск −${a.tt} %)` : ''}`);
+  const changes = await describeChanges(q, clientId, a.version_id, { inv: a.inv, turn: a.turn }, { inv, turn }, cells, fm);
+  const reason = issues.length
+    ? `Изменения больше допусков согласования версии ${a.number}: ${issues.join('; ')}. Согласование сброшено — кампанию нужно отправить на согласование заново.`
+    : `Изменения в пределах допусков согласования версии ${a.number} — кампания осталась согласованной.`;
+  return { within: !issues.length, issues, changes, approved_number: a.number, reason };
+}
+
+/** «инвестиции 400 тыс. ₽ → 380 тыс. ₽; по брендам: Кардиовел 300 → 250 тыс. ₽, …; добавлен …». */
+async function describeChanges(q: Q, clientId: string, approvedVersionId: string, was: { inv: number; turn: number }, now: { inv: number; turn: number },
+  cells: { brand_id: string; investment: number }[] | undefined, fm: (v: number) => string): Promise<string> {
+  const parts: string[] = [];
+  const near = (x: number, y: number) => Math.abs(x - y) < 0.005;
+  if (!near(was.inv, now.inv)) parts.push(`инвестиции ${fm(was.inv)} → ${fm(now.inv)}`);
+  if (!near(was.turn, now.turn)) parts.push(`оборот ${fm(was.turn)} → ${fm(now.turn)}`);
+  if (cells) {
+    const { rows } = await q.query<{ brand_id: string; name: string; inv: number }>(
+      `select c.brand_id, b.name, sum(c.investment)::float8 inv from kam.offer_version_cell c join kam.brand b on b.client_id = c.client_id and b.id = c.brand_id
+        where c.client_id=$1 and c.version_id=$2 group by 1,2`, [clientId, approvedVersionId]);
+    const before = new Map(rows.map((r) => [r.brand_id, r]));
+    const after = new Map<string, number>();
+    for (const c of cells) after.set(c.brand_id, (after.get(c.brand_id) ?? 0) + c.investment);
+    const names = new Map((await q.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and id = any($2::uuid[])', [clientId, [...after.keys()]])).rows.map((r) => [r.id, r.name]));
+    const changed: string[] = [], added: string[] = [], removed: string[] = [];
+    for (const [id, v] of after) {
+      const b = before.get(id);
+      if (!b) added.push(names.get(id) ?? '—');
+      else if (!near(b.inv, v)) changed.push(`${b.name} ${fm(b.inv)} → ${fm(v)}`);
+    }
+    for (const [id, b] of before) if (!after.has(id)) removed.push(b.name);
+    const list = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} и ещё ${xs.length - 3}` : xs.join(', '));
+    if (changed.length) parts.push(`${parts.length ? 'по брендам' : 'перераспределены суммы по брендам'}: ${list(changed.sort())}`);
+    if (added.length) parts.push(`добавлены бренды: ${list(added.sort())}`);
+    if (removed.length) parts.push(`убраны бренды: ${list(removed.sort())}`);
+  }
+  return parts.length ? parts.join('; ') : 'суммы и бренды не изменились';
 }
 
 // Чтение ------------------------------------------------------------------------
@@ -334,7 +389,9 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
     }
   }
   const edit = canEditFor(ctx, c.owner_id, c.last_owner_id);
-  const canWithdraw = Boolean(current && edit && !current.steps.some((s: { status: string }) => s.status === 'APPROVED'));
+  // Отзыв — только у отправителя; согласующий (даже руководитель с правом вести кампании подчинённых) отклоняет с причиной.
+  const canWithdraw = Boolean(current && edit && (actsAsOwner(ctx, c.owner_id, c.last_owner_id) || current.submitted_by === ctx.principal.userId)
+    && !current.steps.some((s: { status: string }) => s.status === 'APPROVED'));
   // Отправляет ответственный КАМ: предпросмотр и кнопка отправки — ему (а пока сеть без КАМа — тому, кто ведёт кампанию),
   // и маршрут считается от него, а не от того, кто смотрит (иначе руководитель видел «сам отправил…»). 09.12.2026.
   const iAmSender = actsAsOwner(ctx, c.owner_id, c.last_owner_id);

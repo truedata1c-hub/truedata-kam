@@ -93,9 +93,12 @@
             <label class="fieldLabel" for="ve-just">Обоснование<span class="req" aria-hidden="true">*</span></label>
             <q-input for="ve-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" aria-label="Обоснование" aria-required="true" hide-bottom-space
                      :error="err.field === 'justification'" placeholder="Почему такие условия и как они соотносятся с результатами прошлого периода" />
-            <!-- Обоснование обязательно в каждой версии (решение Сергея 09.12.2026); из прошлой версии подставляется — напоминаем сверить с новыми цифрами. -->
-            <div v-if="draft?.base_number && justification.trim() && justification === draft.justification" class="fieldHint">Скопировано из версии {{ draft.base_number }} — проверьте, подходит ли оно к новым цифрам.</div>
-            <div v-else class="fieldHint">Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.</div>
+            <!-- Обоснование обязательно и пишется заново в каждой версии: скопированное из прошлой не перечитывали (решение Сергея 09.12.2026).
+                 Прошлое обоснование — справкой под полем. -->
+            <div v-if="draft?.base_number && draft.justification" class="prevJust">
+              <span class="prevJustLabel">Обоснование версии {{ draft.base_number }}:</span> {{ draft.justification }}
+            </div>
+            <div class="fieldHint">Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.</div>
           </div>
           <div>
             <label class="fieldLabel" for="ve-comment">Комментарий к изменениям <span class="muted">(необязательно)</span></label>
@@ -110,18 +113,31 @@
             <div v-else class="fieldHint">В кампании пока нет документов — их можно загрузить в карточке.</div>
           </div>
         </div>
-        <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+        <div v-if="err.message && err.code !== 'APPROVAL_RESET_CONFIRM'" class="formError" role="alert">{{ err.message }}</div>
       </div>
 
       <div class="dlgFoot">
         <span class="note">Итог: {{ fmtRub(totals.investment) }} инвестиций · {{ fmtRub(totals.turnover) }} оборота</span>
         <div class="spacer" />
         <button v-close-popup class="tdBtn">Отмена</button>
-        <button class="tdBtn primary" :disabled="busy || !filledBrands || !justification.trim()" :title="!justification.trim() ? 'Заполните обоснование' : undefined" @click="save"><q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
+        <button class="tdBtn primary" :disabled="busy || !filledBrands || !justification.trim()" :title="!justification.trim() ? 'Заполните обоснование' : undefined" @click="save()"><q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
       </div>
     </div>
 
     <!-- «Распределить итог»: общая сумма → бренды и периоды; дальше КАМ правит цифры в таблице -->
+    <q-dialog v-if="resetAsk" :model-value="true" @hide="resetAsk = null">
+      <div class="q-card tdDialog narrow">
+        <div class="dlgHead"><div><div class="dlgTitle">Сбросить согласование?</div>
+          <div class="dlgSub">Изменения больше допусков согласования версии {{ resetAsk.approved_number }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgBody">
+          <p><b>Что изменится:</b> {{ resetAsk.changes }}.</p>
+          <p><b>Больше допусков:</b> {{ resetAsk.issues.join('; ') }}.</p>
+          <p>Если сохранить версию, кампания вернётся на этап «Переговоры с сетью», а согласующие получат уведомление. Новую версию нужно будет отправить на согласование заново.</p>
+        </div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">Вернуться к правке</button><button class="tdBtn primary" :disabled="busy" @click="save(true)">Сохранить и сбросить согласование</button></div>
+      </div>
+    </q-dialog>
     <q-dialog v-if="spreadOpen" :model-value="true" @hide="spreadOpen = false">
       <div class="q-card tdDialog narrow">
         <div class="dlgHead"><div><div class="dlgTitle">Распределить итог</div>
@@ -378,7 +394,9 @@ async function onFile(e: Event) {
   }
 }
 
-async function save() {
+/** Версия больше допусков согласования: сервер просит подтвердить сброс (APPROVAL_RESET_CONFIRM). */
+const resetAsk = ref<{ issues: string[]; changes: string; approved_number: number } | null>(null);
+async function save(confirmReset = false) {
   const cells: Draft['cells'] = [];
   for (const b of rows.value) {
     for (const p of draft.value!.periods) {
@@ -391,14 +409,15 @@ async function save() {
   }
   const brand_notes = Object.fromEntries(Object.entries(notes).filter(([id, n]) => n?.trim() && cells.some((c) => c.brand_id === id)));
   const r = await run(() => api.post<{ number: number; stage: string; tolerance: { within: boolean; reason: string } | null }>(`${base()}/campaigns/${props.campaignId}/versions`,
-    { cells, justification: justification.value, comment: comment.value, brand_notes, document_ids: docIds.value }, props.etag));
-  if (r) emit('saved', r.data.number, { stage: r.data.stage, tolerance: r.data.tolerance ?? null });
+    { cells, justification: justification.value, comment: comment.value, brand_notes, document_ids: docIds.value, confirm_reset: confirmReset || undefined }, props.etag));
+  if (r) { resetAsk.value = null; emit('saved', r.data.number, { stage: r.data.stage, tolerance: r.data.tolerance ?? null }); return; }
+  if (err.code === 'APPROVAL_RESET_CONFIRM') resetAsk.value = err.details as unknown as NonNullable<typeof resetAsk.value>;
 }
 
 onMounted(async () => {
   const d = await api.get<Draft>(`${base()}/campaigns/${props.campaignId}/versions/draft`);
   draft.value = d;
-  justification.value = d.justification;
+  justification.value = '';
   fill(d.cells);
   // Новая кампания: строки брендов, по которым у сети был прошлый период.
   if (!d.cells.length) for (const id of Object.keys(d.prior)) ensureRow(id);
@@ -425,4 +444,6 @@ onMounted(async () => {
 .hl { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .hl:focus-visible { outline: none; background: var(--amber-soft); border-radius: 3px; }
 .dlgFoot { border-top: 1px solid var(--line); }
+.prevJust { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: #f9fafb; color: var(--muted); font-size: 12.5px; line-height: 18px; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
+.prevJustLabel { color: var(--text); font-weight: 500; }
 </style>

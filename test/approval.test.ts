@@ -24,12 +24,12 @@ async function campaignWithVersion(as: string, network: string, type: string, in
   return cid;
 }
 
-async function addVersion(as: string, cid: string, investment: number, justification = 'Обновлено', turnoverRatio = 10) {
+async function addVersion(as: string, cid: string, investment: number, justification = 'Обновлено', turnoverRatio = 10, extra: Record<string, unknown> = {}) {
   const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as })).json;
   const brand = await id('brand', 'Кардиовел');
   const per = investment / draft.periods.length;
   const cells = draft.periods.map((p: { key: string }) => ({ brand_id: brand, period_key: p.key, investment: per, turnover: per * turnoverRatio }));
-  const v = await call(`${C(env)}/campaigns/${cid}/versions`, { as, ifMatch: await etag(cid, as), body: { cells, justification } });
+  const v = await call(`${C(env)}/campaigns/${cid}/versions`, { as, ifMatch: await etag(cid, as), body: { cells, justification, ...extra } });
   assert.equal(v.status, 201, v.body);
   return v.json;
 }
@@ -147,9 +147,24 @@ test('полный маршрут, «Согласование», отзыв по
   const within = await addVersion('ilya.ivanov', cid, 4_050_000, 'Мелкая правка');
   assert.equal(within.stage, 'APPROVED');
   assert.equal(within.tolerance.within, true);
-  const grown = await addVersion('ilya.ivanov', cid, 5_000_000, 'Рост');
+  assert.match(within.tolerance.changes, /инвестиции .* → /);
+  const okNote = await env.db.query(`select n.title, n.body from kam.notification n where n.client_id=$1 and n.campaign_id=$2 and n.kind='VERSION_CHANGED' order by n.created_at desc limit 1`, [env.demo, cid]);
+  assert.match(okNote.rows[0].title, /^Изменения после согласования/);
+  assert.match(okNote.rows[0].body, /в пределах допусков маршрута — кампания осталась согласованной/);
+  // Больше допусков: сначала предупреждение КАМу, без подтверждения версия не сохраняется.
+  const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'ilya.ivanov' })).json;
+  const brand = await id('brand', 'Кардиовел');
+  const cells = draft.periods.map((p: { key: string }) => ({ brand_id: brand, period_key: p.key, investment: 5_000_000 / draft.periods.length, turnover: 50_000_000 / draft.periods.length }));
+  const ask = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'ilya.ivanov', ifMatch: await etag(cid, 'ilya.ivanov'), body: { cells, justification: 'Рост' } });
+  assert.equal(ask.status, 409);
+  assert.equal(ask.json.error.code, 'APPROVAL_RESET_CONFIRM');
+  assert.ok(ask.json.error.details.issues[0].startsWith('инвестиции'));
+  assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'ilya.ivanov' })).json.stage, 'APPROVED', 'без подтверждения ничего не изменилось');
+  const grown = await addVersion('ilya.ivanov', cid, 5_000_000, 'Рост', 10, { confirm_reset: true });
   assert.equal(grown.stage, 'NEGOTIATION');
-  assert.match(grown.tolerance.reason, /вне допусков/);
+  assert.match(grown.tolerance.reason, /больше допусков/);
+  const resetNote = await env.db.query(`select n.title from kam.notification n where n.client_id=$1 and n.campaign_id=$2 and n.kind='VERSION_CHANGED' order by n.created_at desc limit 1`, [env.demo, cid]);
+  assert.match(resetNote.rows[0].title, /^Согласование сброшено/);
   const card = await call(`${C(env)}/campaigns/${cid}`, { as: 'ilya.ivanov' });
   assert.equal(card.json.stage, 'NEGOTIATION');
   assert.ok(card.json.actions.includes('SUBMIT'));
@@ -423,4 +438,13 @@ test('таблица версий: «что изменилось» считае�
   assert.equal(v2.changes.roi_to > v2.changes.roi_from, true);
   assert.deepEqual(v2.changes.added, []);
   assert.deepEqual(v2.changes.removed, []);
+});
+
+test('отзыв отправки — только у отправителя: руководитель-согласующий отклоняет, а не отзывает', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Разовая акция', 150_000);
+  assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  assert.equal((await approvalOf('elena.sokolova', cid)).can_withdraw, false);
+  assert.equal((await approvalOf('anna.smirnova', cid)).can_withdraw, true);
+  const w = await call(`${C(env)}/campaigns/${cid}/approval/withdraw`, { as: 'elena.sokolova', ifMatch: await etag(cid, 'elena.sokolova'), body: {} });
+  assert.equal(w.status, 403);
 });

@@ -7,7 +7,7 @@ import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { type Period, type Split, periodsFor, quartersOf, yearBack } from './periods.js';
 import { thresholds, type Thresholds } from './settings.js';
-import { checkTolerance, notifyVersionChanged } from './approval.js';
+import { checkTolerance, notifyVersionChanged, type ToleranceResult } from './approval.js';
 
 const VERSION_STAGES = ['NEGOTIATION', 'APPROVED'];
 const MAX_AMOUNT = 1e12;
@@ -84,7 +84,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   // Обоснование обязательно в каждой версии: цифры версии менять нельзя, поэтому «почему такие цифры» пишется вместе с ними
-  // (решение Сергея 09.12.2026). В редакторе новой версии оно подставляется из предыдущей.
+  // (решение Сергея 09.12.2026). В новой версии поле пустое, прошлое обоснование показано справкой (решение Сергея 09.12.2026).
   if (!justification) throw required('justification', 'Заполните обоснование: почему такие инвестиции и оборот. Без него версию не отправить на согласование.');
   if (justification.length > 5000) throw tooLong('justification', 'Обоснование', 5000);
   if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
@@ -109,6 +109,14 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   }
   const totalInv = money(cells.reduce((a, x) => a + x.investment, 0));
   const totalTurn = money(cells.reduce((a, x) => a + x.turnover, 0));
+  // Версия больше допусков сбросит согласование: сначала предупреждаем КАМа и сохраняем только после подтверждения
+  // (решение Сергея 09.12.2026).
+  if (c.stage === 'APPROVED' && b.confirm_reset !== true) {
+    const t = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn, cells);
+    if (!t.within) throw new ApiError(409, 'APPROVAL_RESET_CONFIRM',
+      `Изменения больше допусков согласования версии ${t.approved_number}: ${t.issues.join('; ')}. Если сохранить версию, согласование сбросится и кампанию нужно будет отправить на согласование заново.`,
+      { issues: t.issues, changes: t.changes, approved_number: t.approved_number });
+  }
   const number = ((await tx.query<{ n: number }>('select coalesce(max(number),0)::int n from kam.offer_version where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n) + 1;
   const id = randomUUID();
   await tx.query(
@@ -126,17 +134,17 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   await campaignEvent(tx, ctx, campaignId, 'VERSION_CREATED', { comment: comment || null, payload: { number, total_investment: totalInv, total_turnover: totalTurn } });
   // После «Согласовано внутри»: в допусках этап сохраняется, иначе кампания возвращается в переговоры (ТЗ §4).
   let stage = c.stage;
-  let tolerance: { within: boolean; reason: string } | null = null;
+  let tolerance: ToleranceResult | null = null;
   if (c.stage === 'APPROVED') {
-    tolerance = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn);
-    if (tolerance.within) await campaignEvent(tx, ctx, campaignId, 'VERSION_WITHIN_TOLERANCE', { comment: tolerance.reason, payload: { number } });
+    tolerance = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn, cells);
+    if (tolerance.within) await campaignEvent(tx, ctx, campaignId, 'VERSION_WITHIN_TOLERANCE', { comment: tolerance.reason, payload: { number, changes: tolerance.changes } });
     else {
       await tx.query("update kam.approval set status='SUPERSEDED' where client_id=$1 and campaign_id=$2 and status='APPROVED'", [ctx.clientId, campaignId]);
       await tx.query("update kam.campaign set stage='NEGOTIATION', stage_changed_at=now() where client_id=$1 and id=$2", [ctx.clientId, campaignId]);
       await campaignEvent(tx, ctx, campaignId, 'STAGE', { from: 'APPROVED', to: 'NEGOTIATION', comment: tolerance.reason });
       stage = 'NEGOTIATION';
     }
-    await notifyVersionChanged(tx, ctx, campaignId, number, tolerance.reason);
+    await notifyVersionChanged(tx, ctx, campaignId, number, tolerance);
   }
   const rev = await bumpCampaign(tx, ctx, campaignId);
   await audit(tx, ctx, { entityType: 'version', entityId: id, action: 'CREATE', after: { campaign_id: campaignId, number, total_investment: totalInv, total_turnover: totalTurn, brands: new Set(cells.map((x) => x.brand_id)).size } });

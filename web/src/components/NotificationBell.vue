@@ -13,7 +13,7 @@
           <div v-for="n in items" :key="n.id" class="bellItem" :class="{ unread: !n.read_at }">
             <button v-close-popup class="bellMain" :title="n.campaign_id ? 'Открыть кампанию' : n.kind === 'SUBSTITUTION' ? 'Открыть кампании' : undefined" @click="open(n)">
               <span class="dot" />
-              <span class="txt"><span class="t">{{ n.title }}</span><span v-if="n.body" class="b">{{ n.body }}</span><time>{{ KIND_LABEL[n.kind] ?? '' }} · {{ fmtTime(n.created_at) }}</time></span>
+              <span class="txt"><span class="t">{{ n.title }}</span><span v-if="n.body" class="b" :title="n.body">{{ n.body }}</span><time>{{ KIND_LABEL[n.kind] ?? '' }} · {{ fmtTime(n.created_at) }}</time></span>
               <Icon v-if="n.campaign_id || n.kind === 'SUBSTITUTION'" id="chevron-right" :size="16" class="go" />
             </button>
             <button v-if="!n.read_at" class="bellRead" aria-label="Отметить прочитанным" title="Отметить прочитанным" @click="markRead(n)"><Icon id="check" :size="14" /></button>
@@ -127,7 +127,7 @@ watch(() => [state.companyId, state.page, state.campaignId], () => { void load()
 .bellItem .txt { display: grid; gap: 2px; min-width: 0; }
 .bellItem .t { color: var(--ink); font-size: 12.5px; line-height: 17px; }
 .bellItem.unread .t { font-weight: 600; }
-.bellItem .b { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.bellItem .b { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .bellItem time { color: var(--muted); font-size: 11px; }
 .bellFoot { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); background: #fff; }
 .prefList { display: grid; gap: 6px; }

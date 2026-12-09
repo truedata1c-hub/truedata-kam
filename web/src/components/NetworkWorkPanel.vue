@@ -15,15 +15,23 @@
         <div v-if="!activities.length" class="muted">Встреч, звонков и писем пока нет. Завершённые активности попадают в историю кампании.</div>
         <div v-else class="miniWrap">
           <table class="miniTable">
-            <thead><tr><th style="width: 130px">Когда</th><th style="width: 90px">Формат</th><th>Контакт</th><th>Цель и итог</th><th style="width: 110px">Статус</th><th style="width: 80px"></th></tr></thead>
+            <thead><tr><th style="width: 130px">Когда</th><th style="width: 90px">Формат</th><th>Контакт</th><th>Цель и итог</th><th style="width: 110px">Статус</th><th style="width: 44px"></th></tr></thead>
             <tbody>
-              <tr v-for="a in activities" :key="a.id" :class="{ inactive: a.status === 'CANCELLED' }">
+              <!-- Строка открывает активность, действия — в меню «⋯», как у документов (замечание Сергея 09.12.2026). -->
+              <tr v-for="a in activities" :key="a.id" :class="{ inactive: a.status === 'CANCELLED', clickRow: canEditActivities }" @click="canEditActivities && openActivity(a)">
                 <td>{{ fmtTime(a.at) }}</td>
                 <td>{{ KIND[a.kind] }}</td>
                 <td>{{ a.contact_name ?? '—' }}<div v-if="a.contact_position" class="cellSub">{{ a.contact_position }}</div></td>
                 <td><div v-if="a.purpose">{{ a.purpose }}</div><div v-if="a.outcome" class="cellSub outcome">Итог: {{ a.outcome }}</div></td>
                 <td><span class="pill" :class="STATUS[a.status].tone">{{ STATUS[a.status].label }}</span></td>
-                <td class="actionCell"><button v-if="canEditActivities" class="tdBtn compact" @click="openActivity(a)">{{ a.status === 'PLANNED' ? 'Итог' : 'Изменить' }}</button></td>
+                <td class="actionCell" @click.stop>
+                  <button v-if="canEditActivities" class="iconBtn" :aria-label="`Действия: ${KIND[a.kind]} ${fmtTime(a.at)}`"><Icon id="dots-vertical" :size="16" />
+                    <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
+                      <q-item v-if="a.status === 'PLANNED'" v-close-popup clickable @click="openActivity(a)"><q-item-section>Записать итог</q-item-section></q-item>
+                      <q-item v-close-popup clickable @click="openActivity(a)"><q-item-section>Изменить</q-item-section></q-item>
+                    </q-list></q-menu>
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -33,15 +41,22 @@
         <div v-if="!contacts.length" class="muted">Контактов сети пока нет.</div>
         <div v-else class="miniWrap">
           <table class="miniTable">
-            <thead><tr><th>Контакт</th><th>Должность</th><th>Телефон</th><th>Почта</th><th style="width: 140px"></th></tr></thead>
+            <thead><tr><th>Контакт</th><th>Должность</th><th>Телефон</th><th>Почта</th><th style="width: 44px"></th></tr></thead>
             <tbody>
-              <tr v-for="c in contacts" :key="c.id" :class="{ inactive: c.archived_at }">
+              <tr v-for="c in contacts" :key="c.id" :class="{ inactive: c.archived_at, clickRow: canEditContacts && !c.archived_at }" @click="canEditContacts && !c.archived_at && openContact(c)">
                 <td style="font-weight: 500">{{ c.name }}<span v-if="c.is_key" class="pill purple" style="margin-left: 6px">ключевой</span><span v-if="c.archived_at" class="pill gray" style="margin-left: 6px">архив</span>
                   <div v-if="c.note" class="cellSub">{{ c.note }}</div></td>
                 <td>{{ c.position || '—' }}</td>
                 <td class="mono">{{ c.phone || '—' }}</td>
                 <td>{{ c.email || '—' }}</td>
-                <td class="actionCell"><template v-if="canEditContacts && !c.archived_at"><button class="tdBtn compact" @click="openContact(c)">Изменить</button><button class="tdBtn compact" @click="archiveContact(c)">В архив</button></template></td>
+                <td class="actionCell" @click.stop>
+                  <button v-if="canEditContacts && !c.archived_at" class="iconBtn" :aria-label="`Действия: ${c.name}`"><Icon id="dots-vertical" :size="16" />
+                    <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
+                      <q-item v-close-popup clickable @click="openContact(c)"><q-item-section>Изменить</q-item-section></q-item>
+                      <q-item v-close-popup clickable @click="archiveContact(c)"><q-item-section>Убрать в архив</q-item-section></q-item>
+                    </q-list></q-menu>
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>

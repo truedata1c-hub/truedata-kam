@@ -255,3 +255,5 @@ a.tdBtn { text-decoration: none; }
 }
 .errorFlash { animation: errorFlash 2s ease-out; }
 .formError, [role="alert"] { scroll-margin: 16px; }
+.miniTable tr.clickRow { cursor: pointer; }
+.miniTable tr.clickRow:hover td { background: #f9fafb; }
