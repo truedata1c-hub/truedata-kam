@@ -13,29 +13,35 @@
     <div class="panelBody">
       <template v-if="tab === 'activities'">
         <div v-if="!activities.length" class="muted">Встреч, звонков и писем пока нет. Завершённые активности попадают в историю кампании.</div>
-        <div v-else class="miniWrap">
-          <table class="miniTable">
-            <thead><tr><th style="width: 130px">Когда</th><th style="width: 90px">Формат</th><th>Контакт</th><th>Цель и итог</th><th style="width: 110px">Статус</th><th style="width: 44px"></th></tr></thead>
-            <tbody>
-              <!-- Строка открывает активность, действия — в меню «⋯», как у документов (замечание Сергея 09.12.2026). -->
-              <tr v-for="a in activities" :key="a.id" :class="{ inactive: a.status === 'CANCELLED', clickRow: canEditActivities }" @click="canEditActivities && openActivity(a)">
-                <td>{{ fmtTime(a.at) }}</td>
-                <td>{{ KIND[a.kind] }}</td>
-                <td>{{ a.contact_name ?? '—' }}<div v-if="a.contact_position" class="cellSub">{{ a.contact_position }}</div></td>
-                <td><div v-if="a.purpose">{{ a.purpose }}</div><div v-if="a.outcome" class="cellSub outcome">Итог: {{ a.outcome }}</div></td>
-                <td><span class="pill" :class="STATUS[a.status].tone">{{ STATUS[a.status].label }}</span></td>
-                <td class="actionCell" @click.stop>
-                  <button v-if="canEditActivities" class="iconBtn" :aria-label="`Действия: ${KIND[a.kind]} ${fmtTime(a.at)}`"><Icon id="dots-vertical" :size="16" />
+        <!-- Лента, а не таблица: активности читают как хронику, главное — цель и итог (решение Сергея 09.12.2026,
+             как в Salesforce/Dynamics/HubSpot). Сверху запланированные по возрастанию даты, ниже прошедшие по убыванию. -->
+        <template v-else>
+          <section v-for="g in groups" :key="g.key" class="actGroup">
+            <div class="actGroupTitle">{{ g.title }} · {{ g.items.length }}</div>
+            <article v-for="a in g.items" :key="a.id" class="actItem" :class="{ inactive: a.status === 'CANCELLED', clickRow: canEditActivities }"
+                     @click="canEditActivities && openActivity(a)">
+              <span class="actIcon" :class="a.kind"><Icon :id="KIND_ICON[a.kind] ?? 'calendar'" :size="16" /></span>
+              <div class="actMain">
+                <div class="actHead">
+                  <div class="actTitle">{{ a.purpose || KIND[a.kind] }}</div>
+                  <span class="pill" :class="STATUS[a.status].tone">{{ STATUS[a.status].label }}</span>
+                  <button v-if="canEditActivities" class="iconBtn" :aria-label="`Действия: ${KIND[a.kind]} ${fmtTime(a.at)}`" @click.stop><Icon id="dots-vertical" :size="16" />
                     <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
                       <q-item v-if="a.status === 'PLANNED'" v-close-popup clickable @click="openActivity(a)"><q-item-section>Записать итог</q-item-section></q-item>
                       <q-item v-close-popup clickable @click="openActivity(a)"><q-item-section>Изменить</q-item-section></q-item>
                     </q-list></q-menu>
                   </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                </div>
+                <div class="actMeta">{{ KIND[a.kind] }} · {{ fmtTime(a.at) }}<template v-if="a.contact_name"> · {{ a.contact_name }}<template v-if="a.contact_position">, {{ a.contact_position.toLowerCase() }}</template></template></div>
+                <template v-if="a.outcome">
+                  <div :ref="(el) => watchClamp(a.id, el as HTMLElement | null)" class="actOutcome" :class="{ open: expanded.has(a.id) }"><b>Итог:</b> {{ a.outcome }}</div>
+                  <button v-if="clamped.has(a.id) || expanded.has(a.id)" class="actMore" @click.stop="toggleOutcome(a.id)">{{ expanded.has(a.id) ? 'Свернуть' : 'Показать полностью' }}</button>
+                </template>
+                <div v-else-if="a.status === 'PLANNED'" class="actMeta">Итог запишите после {{ a.kind === 'EMAIL' ? 'ответа сети' : a.kind === 'CALL' ? 'звонка' : 'встречи' }}.</div>
+              </div>
+            </article>
+          </section>
+        </template>
       </template>
       <template v-else>
         <div v-if="!contacts.length" class="muted">Контактов сети пока нет.</div>
@@ -124,6 +130,20 @@ const { err, busy, run } = useCommand();
 interface Activity { id: string; kind: string; at: string; status: 'PLANNED' | 'DONE' | 'CANCELLED'; purpose: string; outcome: string; contact_id: string | null; contact_name: string | null; contact_position: string | null }
 interface Contact { id: string; name: string; position: string; phone: string; email: string; note: string; is_key: boolean; archived_at: string | null }
 const KIND: Record<string, string> = { MEETING: 'Встреча', CALL: 'Звонок', EMAIL: 'Письмо' };
+const KIND_ICON: Record<string, string> = { MEETING: 'users-01', CALL: 'phone', EMAIL: 'mail-01' };
+const groups = computed(() => {
+  const planned = activities.value.filter((a) => a.status === 'PLANNED').sort((x, y) => x.at.localeCompare(y.at));
+  const past = activities.value.filter((a) => a.status !== 'PLANNED').sort((x, y) => y.at.localeCompare(x.at));
+  return [{ key: 'planned', title: 'Запланировано', items: planned }, { key: 'past', title: 'Прошедшие', items: past }].filter((g) => g.items.length);
+});
+// Итог сворачивается до трёх строк; «Показать полностью» — только если текст действительно не поместился.
+const expanded = reactive(new Set<string>());
+const clamped = reactive(new Set<string>());
+function watchClamp(id: string, el: HTMLElement | null) {
+  if (!el || expanded.has(id)) return;
+  requestAnimationFrame(() => { if (el.scrollHeight > el.clientHeight + 1) clamped.add(id); else clamped.delete(id); });
+}
+function toggleOutcome(id: string) { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); }
 const STATUS: Record<string, { label: string; tone: string }> = { PLANNED: { label: 'запланирована', tone: 'amber' }, DONE: { label: 'завершена', tone: 'green' }, CANCELLED: { label: 'отменена', tone: 'gray' } };
 const kindOptions = Object.entries(KIND).map(([value, label]) => ({ value, label }));
 const tab = ref<'activities' | 'contacts'>('activities');
@@ -187,5 +207,23 @@ onMounted(load);
 </script>
 
 <style scoped>
+.actGroup + .actGroup { margin-top: 16px; }
+.actGroupTitle { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 4px; }
+.actItem { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; padding: 12px 8px; border-bottom: 1px solid var(--line); border-radius: 6px; }
+.actItem:last-child { border-bottom: 0; }
+.actItem.clickRow { cursor: pointer; }
+.actItem.clickRow:hover { background: #f9fafb; }
+.actItem.inactive { opacity: 0.6; }
+.actIcon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--purple-soft); color: var(--purple); }
+.actIcon.CALL { background: #ecfdf3; color: #067647; }
+.actIcon.EMAIL { background: #eff8ff; color: #175cd3; }
+.actHead { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.actTitle { font-weight: 600; color: var(--ink); flex: 1; min-width: 0; line-height: 20px; }
+.actMeta { color: var(--muted); font-size: 12.5px; line-height: 18px; margin-top: 2px; }
+.actOutcome { margin-top: 6px; color: var(--text); line-height: 20px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+.actOutcome b { font-weight: 500; color: var(--ink); }
+.actOutcome.open { display: block; -webkit-line-clamp: unset; }
+.actMore { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--purple); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.actMore:hover { text-decoration: underline; }
 .outcome { white-space: normal; max-width: none; }
 </style>

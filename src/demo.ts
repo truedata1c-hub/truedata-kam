@@ -850,6 +850,7 @@ async function seedCommunications(tx: Tx, o: {
   const product = PUBLISH_BRANDS[(await tx.query<{ brand: BrandCode }>('select brand from kam.client where id=$1', [o.clientId])).rows[0]?.brand ?? 'TRUEDATA'].product;
   const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
   const now = Date.parse(o.today + 'T12:00:00Z');
+  const tzOffset = (await tx.query<{ country: string }>('select country from kam.client where id=$1', [o.clientId])).rows[0]?.country === 'KZ' ? 5 : 3;
   const contacts = new Map<string, string[]>();
   for (const n of o.nets) {
     const ids: string[] = [];
@@ -879,7 +880,7 @@ async function seedCommunications(tx: Tx, o: {
     const end = Math.min(now, (c.times[3] ?? new Date(now)).getTime());
     const done = 1 + Math.floor(r() * 3);
     for (let i = 0; i < done; i++) {
-      const at = new Date(start + ((end - start) * (i + 1)) / (done + 1));
+      const at = new Date(Math.min(workHours(new Date(start + ((end - start) * (i + 1)) / (done + 1)), tzOffset, r).getTime(), now - 3600_000));
       const kind = pick(['MEETING', 'CALL', 'CALL', 'EMAIL']);
       const outcome = pick(OUTCOMES);
       await tx.query(
@@ -888,7 +889,7 @@ async function seedCommunications(tx: Tx, o: {
       await ev(c.id, 'ACTIVITY_DONE', at, c.owner, outcome, { kind, kind_label: KL[kind], at: at.toISOString() });
     }
     if (['NEGOTIATION', 'APPROVAL'].includes(c.stage) && r() < 0.6) {
-      const at = new Date(now + Math.floor(1 + r() * 10) * 86400_000 + 3600_000 * Math.floor(r() * 6));
+      const at = workHours(new Date(now + Math.floor(1 + r() * 10) * 86400_000), tzOffset, r);
       await tx.query(`insert into kam.activity(client_id, id, campaign_id, kind, at, contact_id, status, purpose, created_by) values ($1,$2,$3,'MEETING',$4,$5,'PLANNED',$6,$7)`,
         [o.clientId, randomUUID(), c.id, at, cs[0] ?? null, pick(PURPOSES), c.owner]);
     }
@@ -964,4 +965,11 @@ async function seedCommunications(tx: Tx, o: {
   }
   // Просроченные шаги и контрольные даты, по которым демо-набор уже «уведомил», не дублируются планировщиком.
   await tx.query("update kam.approval_step set reminded_at = now(), overdue_notified_at = case when due_date < current_date then now() end where client_id=$1 and status='ACTIVE' and due_date <= current_date", [o.clientId]);
+}
+
+/** Демо-встречи и звонки — в рабочие часы компании (10:00–16:30 по её часовому поясу), а не ночью. */
+function workHours(d: Date, tzOffset: number, r: () => number): Date {
+  const local = new Date(d.getTime() + tzOffset * 3600_000);
+  local.setUTCHours(10 + Math.floor(r() * 7), r() < 0.5 ? 0 : 30, 0, 0);
+  return new Date(local.getTime() - tzOffset * 3600_000);
 }
