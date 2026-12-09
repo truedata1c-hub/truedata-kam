@@ -11,10 +11,10 @@
         <div class="bellList">
           <!-- Клик по уведомлению открывает кампанию и показывает место события; галочка — отметить прочитанным, не уходя. -->
           <div v-for="n in items" :key="n.id" class="bellItem" :class="{ unread: !n.read_at }">
-            <button v-close-popup class="bellMain" :title="n.campaign_id ? 'Открыть кампанию' : undefined" @click="open(n)">
+            <button v-close-popup class="bellMain" :title="n.campaign_id ? 'Открыть кампанию' : n.kind === 'SUBSTITUTION' ? 'Открыть кампании' : undefined" @click="open(n)">
               <span class="dot" />
               <span class="txt"><span class="t">{{ n.title }}</span><span v-if="n.body" class="b">{{ n.body }}</span><time>{{ KIND_LABEL[n.kind] ?? '' }} · {{ fmtTime(n.created_at) }}</time></span>
-              <Icon v-if="n.campaign_id" id="chevron-right" :size="16" class="go" />
+              <Icon v-if="n.campaign_id || n.kind === 'SUBSTITUTION'" id="chevron-right" :size="16" class="go" />
             </button>
             <button v-if="!n.read_at" class="bellRead" aria-label="Отметить прочитанным" title="Отметить прочитанным" @click="markRead(n)"><Icon id="check" :size="14" /></button>
           </div>
@@ -46,7 +46,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, goFocus, state, refreshPending } from '../store';
+import { base, go, goFocus, refreshMe, state, refreshPending } from '../store';
 import { useCommand } from '../command';
 import { fmtTime } from '../format';
 import Icon from './Icon.vue';
@@ -54,7 +54,7 @@ import Icon from './Icon.vue';
 interface N { id: string; kind: string; title: string; body: string; campaign_id: string | null; created_at: string; read_at: string | null }
 const KIND_LABEL: Record<string, string> = {
   STEP_ASSIGNED: 'Согласование', STEP_REMINDER: 'Напоминание', STEP_OVERDUE: 'Просрочка', DECISION: 'Решение', APPROVED: 'Согласовано', RETURNED: 'Возврат',
-  VERSION_CHANGED: 'Новая версия', CONTROL_OVERDUE: 'Контрольная дата', MENTION: 'Переписка', CONFIRMED: 'Подтверждение сети', CANCELLED: 'Отмена кампании',
+  VERSION_CHANGED: 'Новая версия', CONTROL_OVERDUE: 'Контрольная дата', MENTION: 'Переписка', CONFIRMED: 'Подтверждение сети', CANCELLED: 'Отмена кампании', SUBSTITUTION: 'Замещение',
 };
 const $q = useQuasar();
 const items = ref<N[]>([]);
@@ -85,6 +85,8 @@ async function markRead(n: N) {
 async function open(n: N) {
   void markRead(n);
   if (n.campaign_id) goFocus(n.campaign_id, FOCUS[n.kind] ?? 'top');
+  // Замещение: обновить список замещаемых и открыть портфель, где видны их кампании.
+  else if (n.kind === 'SUBSTITUTION') { await refreshMe(); go('portfolio'); }
 }
 async function readAll() {
   await api.post(`${base()}/notifications/read`, { all: true });

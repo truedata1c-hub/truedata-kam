@@ -7,6 +7,10 @@
       </div>
       <button v-if="canCreate" class="tdBtn primary" @click="createDlg = true"><Icon id="plus" :size="15" /><span>Создать кампанию</span></button>
     </div>
+    <div v-for="x in company?.covering ?? []" :key="x.user_id" class="banner info coverBanner">
+      <Icon id="users-01" :size="15" />
+      <div><b>Замещение: {{ x.name }}</b>, по {{ fmtDate(x.to) }} включительно. Кампании этого сотрудника — в списке с пометкой «замещаю»: вы ведёте их и отправляете на согласование, а в истории кампании ваши действия отмечены «за» и именем отсутствующего.</div>
+    </div>
 
     <!-- KPI в области видимости пользователя и выбранного года: компактно, в одну строку; пояснения — в подсказках -->
     <div class="kpiBox"><div class="kpiGrid compact">
@@ -129,7 +133,7 @@
       </template>
       <template #body-cell-owner="p">
         <q-td :props="p">
-          <div>{{ p.row.owner_name }}</div>
+          <div class="ownerCell">{{ p.row.owner_name }}<span v-if="coveringOf(p.row.owner_id)" class="pill purple" :title="`Вы замещаете до ${fmtDate(coveringOf(p.row.owner_id)!.to)}`">замещаю</span></div>
           <div class="cellSub">обновлено {{ fmtDate(p.row.updated_at) }}</div>
         </q-td>
       </template>
@@ -144,7 +148,7 @@ import { cur } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, company, go, state, announceTitle } from '../store';
+import { base, company, coveringOf, go, state, announceTitle } from '../store';
 import { STAGES, STAGE_LABEL, STAGE_TONE, campaignNo, fmtDate, fmtRoi, fmtShort, plural } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
@@ -153,7 +157,7 @@ import NewCampaignDialog from '../components/NewCampaignDialog.vue';
 interface Row {
   version: number | null; investment: number | null; turnover: number | null; roi: number | null;
   id: string; number: number; title: string; stage: string; period_from: string; period_to: string; control_date: string; overdue: boolean; not_started: boolean; updated_at: string;
-  network_name: string; network_regions: string[]; type_name: string; owner_name: string;
+  network_name: string; network_regions: string[]; type_name: string; owner_id: string | null; owner_name: string;
 }
 interface Facets { type: Record<string, number>; network: Record<string, number>; brand: Record<string, number>; owner: Record<string, number> }
 interface Kpi { investment: number; turnover: number; roi: number | null; with_versions: number; active: number; overdue: number; awaiting_decision: number; approved: number; by_stage: Record<string, number>; not_started: number }
@@ -224,7 +228,7 @@ const scopeText = computed(() => {
   const s = company.value?.scopes ?? [];
   if (s.includes('ALL') || s.includes('BRANDS')) return 'Все кампании компании.';
   if (s.includes('SUBORDINATES')) return 'Ваши кампании и кампании сотрудников вашей группы.';
-  return 'Кампании сетей, за которыми вы закреплены.';
+  return company.value?.covering?.length ? 'Кампании сетей, за которыми вы закреплены, и сотрудников, которых вы замещаете.' : 'Кампании сетей, за которыми вы закреплены.';
 });
 
 function setStage(s: string) { filters.stage = s; filters.overdue = false; }

@@ -27,6 +27,7 @@ export const KINDS = {
   MENTION: { label: 'Упоминание в переписке', email: true },
   CONFIRMED: { label: 'Сеть подтвердила условия', email: false },
   CANCELLED: { label: 'Кампания отменена (моя, подчинённого или на моём согласовании)', email: true },
+  SUBSTITUTION: { label: 'Замещение: меня назначили заместителем, замещение завершено', email: true },
 } as const;
 export type Kind = keyof typeof KINDS;
 
@@ -57,8 +58,18 @@ async function brandOfClient(q: Q, clientId: string): Promise<BrandCode> {
 }
 
 /** Создаёт уведомления (кроме автора действия) и письма по настройкам получателей. Вызывается в транзакции команды. */
+/** События по кампании, которые получает ответственный КАМ, — их получает и его заместитель на сегодня (ТЗ §9.5). */
+const OWNER_KINDS = new Set<Kind>(['DECISION', 'APPROVED', 'RETURNED', 'CONTROL_OVERDUE', 'CONFIRMED', 'CANCELLED']);
+
 export async function notify(q: Q, clientId: string, n: NotifyInput): Promise<number> {
-  const users = [...new Set(n.users.filter((u): u is string => Boolean(u) && u !== n.actorId))];
+  let all = n.users.filter((u): u is string => Boolean(u));
+  if (n.campaignId && OWNER_KINDS.has(n.kind)) {
+    const { rows } = await q.query<{ deputy_id: string }>(
+      `select sb.deputy_id from kam.campaign_with_owner c join kam.substitution sb on sb.client_id = c.client_id and sb.user_id = c.owner_id and sb.valid @> current_date
+        where c.client_id=$1 and c.id=$2 and c.owner_id = any($3::uuid[])`, [clientId, n.campaignId, all]);
+    all = [...all, ...rows.map((r) => r.deputy_id)];
+  }
+  const users = [...new Set(all.filter((u) => u !== n.actorId))];
   if (!users.length) return 0;
   const { rows: people } = await q.query<{ id: string; email: string; pref: boolean | null }>(
     `select u.id, u.email, p.email pref from kam.app_user u

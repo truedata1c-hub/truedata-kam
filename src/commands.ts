@@ -153,10 +153,16 @@ export async function audit(tx: Tx, ctx: Ctx, e: AuditInput): Promise<void> {
 
 export async function campaignEvent(tx: Tx, ctx: Ctx, campaignId: string, kind: string,
   o: { from?: string | null; to?: string | null; comment?: string | null; payload?: unknown } = {}): Promise<void> {
+  // Заместитель действует за ответственного КАМа: в истории «Б за А» (ТЗ §9.5).
+  let onBehalf: string | null = null;
+  if (ctx.access.covering.length) {
+    const owner = (await tx.query<{ owner_id: string | null }>('select owner_id from kam.campaign_with_owner where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]?.owner_id;
+    if (owner && owner !== ctx.principal.userId && ctx.access.covering.includes(owner)) onBehalf = owner;
+  }
   await tx.query(
     // clock_timestamp, а не now(): события одной транзакции (например, два перехода этапа подряд) упорядочены по времени.
-    `insert into kam.campaign_event(client_id, id, campaign_id, kind, from_stage, to_stage, comment, payload, actor, at, impersonator)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9, clock_timestamp(), $10)`,
+    `insert into kam.campaign_event(client_id, id, campaign_id, kind, from_stage, to_stage, comment, payload, actor, at, impersonator, on_behalf_of)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9, clock_timestamp(), $10, $11)`,
     [ctx.clientId, randomUUID(), campaignId, kind, o.from ?? null, o.to ?? null, o.comment ?? null,
-      o.payload === undefined ? null : JSON.stringify(o.payload), ctx.principal.userId, ctx.principal.impersonator?.userId ?? null]);
+      o.payload === undefined ? null : JSON.stringify(o.payload), ctx.principal.userId, ctx.principal.impersonator?.userId ?? null, onBehalf]);
 }

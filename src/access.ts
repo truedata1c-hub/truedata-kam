@@ -16,6 +16,8 @@ export interface Access {
   roleNames: string[];
   /** Пользователь и все подчинённые на сегодня (для области «подчинённые» и ведения кампаний подчинённых). */
   team: string[];
+  /** Сотрудники, которых пользователь сегодня замещает (ТЗ §9.5): он ведёт их кампании и видит их сети. */
+  covering: string[];
 }
 
 export interface Ctx {
@@ -51,7 +53,9 @@ export async function loadAccess(q: Q, principal: Principal, clientId: string): 
   const team = scopes.has('SUBORDINATES') || permissions.has('CAMPAIGN_EDIT_SUBORDINATES')
     ? await subordinates(q, clientId, principal.userId)
     : [principal.userId];
-  return { permissions, scopes, roleNames: rows.map((r) => r.name), team };
+  const covering = (await q.query<{ user_id: string }>(
+    'select user_id from kam.substitution where client_id=$1 and deputy_id=$2 and valid @> current_date', [clientId, principal.userId])).rows.map((r) => r.user_id);
+  return { permissions, scopes, roleNames: rows.map((r) => r.name), team, covering };
 }
 
 export function requirePermission(ctx: Ctx, ...any: Permission[]): void {
@@ -67,7 +71,7 @@ export const seesAll = (a: Access) => a.scopes.has('ALL') || a.scopes.has('BRAND
 export function campaignVisibility(ctx: Ctx, start: number): { sql: string; params: unknown[] } {
   const a = ctx.access;
   if (seesAll(a)) return { sql: 'true', params: [] };
-  const users = a.scopes.has('SUBORDINATES') ? a.team : [ctx.principal.userId];
+  const users = [...(a.scopes.has('SUBORDINATES') ? a.team : [ctx.principal.userId]), ...a.covering];
   // Пока сеть свободна, её кампании видят руководители последнего КАМа сети (сам прежний КАМ — уже нет).
   const supervised = a.scopes.has('SUBORDINATES') ? a.team.filter((u) => u !== ctx.principal.userId) : [];
   // Согласующий видит кампанию, по которой он исполнитель шага (или замещает исполнителя), даже вне своей области.
@@ -85,7 +89,7 @@ export function campaignVisibility(ctx: Ctx, start: number): { sql: string; para
 /** Сети, с которыми пользователь может работать: закреплённые за ним (и подчинёнными) либо все. */
 export async function visibleNetworkIds(ctx: Ctx, q: Q = ctx.db): Promise<string[] | null> {
   if (seesAll(ctx.access)) return null;
-  const users = ctx.access.scopes.has('SUBORDINATES') ? ctx.access.team : [ctx.principal.userId];
+  const users = [...(ctx.access.scopes.has('SUBORDINATES') ? ctx.access.team : [ctx.principal.userId]), ...ctx.access.covering];
   const { rows } = await q.query<{ network_id: string }>(
     'select distinct network_id from kam.kam_assignment where client_id=$1 and user_id = any($2::uuid[]) and valid @> current_date',
     [ctx.clientId, users]);
@@ -103,5 +107,16 @@ export function canEditFor(ctx: Ctx, ownerId: string | null, lastOwnerId: string
       && p.has('CAMPAIGN_EDIT_SUBORDINATES') && ctx.access.team.includes(lastOwnerId!);
   }
   if (ownerId === ctx.principal.userId && p.has('CAMPAIGN_EDIT')) return true;
+  // Заместитель отсутствующего КАМа ведёт его кампании, если сам ведёт кампании (роль КАМа или руководителя).
+  if (ctx.access.covering.includes(ownerId) && (p.has('CAMPAIGN_EDIT') || p.has('CAMPAIGN_EDIT_SUBORDINATES'))) return true;
   return p.has('CAMPAIGN_EDIT_SUBORDINATES') && ctx.access.team.includes(ownerId);
+}
+
+/**
+ * Отправляет кампанию на согласование и отменяет её на согласовании тот, кто действует за ответственного КАМа:
+ * сам КАМ, его заместитель на сегодня, а пока сеть без КАМа — тот, кто ведёт кампанию.
+ */
+export function actsAsOwner(ctx: Ctx, ownerId: string | null, lastOwnerId: string | null = null): boolean {
+  if (!canEditFor(ctx, ownerId, lastOwnerId)) return false;
+  return !ownerId || ownerId === ctx.principal.userId || ctx.access.covering.includes(ownerId);
 }

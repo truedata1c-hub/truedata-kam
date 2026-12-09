@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required, tooLong } from './errors.js';
-import { type Ctx, campaignVisibility, canEditFor, requirePermission } from './access.js';
+import { type Ctx, campaignVisibility, canEditFor, actsAsOwner, requirePermission } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { canSee, computeRoute, directory } from './routes.js';
 import { CURRENCY_SIGN, currencyOf, fmtMoney } from './money.js';
@@ -314,7 +314,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
   const canWithdraw = Boolean(current && edit && !current.steps.some((s: { status: string }) => s.status === 'APPROVED'));
   // Отправляет ответственный КАМ: предпросмотр и кнопка отправки — ему (а пока сеть без КАМа — тому, кто ведёт кампанию),
   // и маршрут считается от него, а не от того, кто смотрит (иначе руководитель видел «сам отправил…»). 09.12.2026.
-  const iAmSender = ctx.principal.userId === c.owner_id || (!c.owner_id && edit);
+  const iAmSender = actsAsOwner(ctx, c.owner_id, c.last_owner_id);
   // Итог последнего раунда, если он закончился возвратом: кто отклонил, когда и с каким комментарием.
   const lastRound = byRound[0] ?? null;
   let returned = null;
@@ -328,7 +328,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
   if (edit && iAmSender && c.stage === 'NEGOTIATION') {
     const v = await latestVersion(ctx.db, ctx.clientId, campaignId);
     try {
-      const r = await computeRoute(ctx.db, ctx.clientId, campaignId, v?.id ?? null, c.owner_id ?? ctx.principal.userId);
+      const r = await computeRoute(ctx.db, ctx.clientId, campaignId, v?.id ?? null, ctx.principal.userId);
       preview = {
         template: r.template, steps: r.steps,
         version: v?.number ?? null,
@@ -472,24 +472,36 @@ export async function pendingCount(ctx: Ctx): Promise<number> {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Назначать и завершать замещение может сам отсутствующий, его руководитель (подчинённые по оргструктуре) и администратор. */
+function managesSubstitution(ctx: Ctx, userId: string): boolean {
+  return userId === ctx.principal.userId || ctx.access.permissions.has('ADMIN') || ctx.access.team.includes(userId);
+}
+
+const fmtDay = (d: string) => d.split('-').reverse().join('.');
+
 export async function listSubstitutions(ctx: Ctx) {
   const all = ctx.access.permissions.has('ADMIN');
-  const { rows } = await ctx.db.query(
+  const { rows } = await ctx.db.query<Record<string, unknown> & { user_id: string }>(
     `select s.id, s.user_id, u.display_name user_name, s.deputy_id, d.display_name deputy_name, lower(s.valid)::text "from", (upper(s.valid) - 1)::text "to",
             s.comment, (s.valid @> current_date) active, (upper(s.valid) <= current_date) past
        from kam.substitution s join kam.employee_profile u on u.client_id = s.client_id and u.id = s.user_id join kam.employee_profile d on d.client_id = s.client_id and d.id = s.deputy_id
-      where s.client_id=$1 and ($2 or s.user_id = $3 or s.deputy_id = $3) and upper(s.valid) > current_date - 30
-      order by lower(s.valid) desc`, [ctx.clientId, all, ctx.principal.userId]);
-  const { rows: people } = await ctx.db.query(
+      where s.client_id=$1 and ($2 or s.user_id = any($3::uuid[]) or s.deputy_id = $4) and upper(s.valid) > current_date - 30
+      order by lower(s.valid) desc`, [ctx.clientId, all, ctx.access.team, ctx.principal.userId]);
+  const { rows: people } = await ctx.db.query<{ id: string; name: string }>(
     `select u.id, u.display_name name from kam.employee_profile u
       where u.client_id=$1 and u.active and not u.disabled order by u.display_name`, [ctx.clientId]);
-  return { items: rows, people, can_manage_all: all };
+  // Кого пользователь может отметить отсутствующим: себя, подчинённых, а администратор — любого.
+  const absentees = all ? people : people.filter((p) => ctx.access.team.includes(p.id) || p.id === ctx.principal.userId);
+  return {
+    items: rows.map((r) => ({ ...r, can_manage: managesSubstitution(ctx, r.user_id) })),
+    people, absentees, can_manage_all: all,
+  };
 }
 
 export async function createSubstitution(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   const userId = (b.user_id ?? ctx.principal.userId) as string;
   if (!isUuid(userId)) throw invalid('user_id', 'Выберите сотрудника.');
-  if (userId !== ctx.principal.userId) requirePermission(ctx, 'ADMIN');
+  if (!managesSubstitution(ctx, userId)) throw forbidden('Назначить замещение может сам сотрудник, его руководитель или администратор.');
   if (!isUuid(b.deputy_id)) throw required('deputy_id', 'Выберите заместителя.');
   if (b.deputy_id === userId) throw invalid('deputy_id', 'Нельзя назначить заместителем самого себя.');
   const active = (await tx.query("select 1 from kam.membership m join kam.app_user u on u.id = m.user_id and not u.disabled where m.client_id=$1 and m.user_id=$2 and m.active", [ctx.clientId, b.deputy_id])).rowCount;
@@ -512,6 +524,16 @@ export async function createSubstitution(tx: Tx, ctx: Ctx, b: Record<string, unk
     throw e;
   }
   await audit(tx, ctx, { entityType: 'substitution', entityId: id, action: 'CREATE', after: { user_id: userId, deputy_id: b.deputy_id, from, to, comment } });
+  const names = await displayNames(tx, ctx.clientId, [userId, b.deputy_id as string]);
+  const dates = `с ${fmtDay(from)} по ${fmtDay(to)}`;
+  await notify(tx, ctx.clientId, { kind: 'SUBSTITUTION', users: [b.deputy_id as string], actorId: ctx.principal.userId,
+    title: `Вы замещаете: ${names.get(userId)} ${dates}`,
+    body: `На эти даты вы ведёте кампании этого сотрудника и решаете его шаги согласования.${comment ? ` Комментарий: ${comment}` : ''}` });
+  if (userId !== ctx.principal.userId) {
+    await notify(tx, ctx.clientId, { kind: 'SUBSTITUTION', users: [userId], actorId: ctx.principal.userId,
+      title: `Назначен заместитель: ${names.get(b.deputy_id as string)} ${dates}`,
+      body: `Замещение на время вашего отсутствия назначено: ${ctx.principal.displayName}.` });
+  }
   return { status: 201, body: { id } };
 }
 
@@ -521,7 +543,7 @@ export async function deleteSubstitution(tx: Tx, ctx: Ctx, id: string): Promise<
     `select user_id, deputy_id, lower(valid)::text "from", (upper(valid) - 1)::text "to", lower(valid) < current_date started
        from kam.substitution where client_id=$1 and id=$2 for update`, [ctx.clientId, id])).rows[0];
   if (!s) throw notFound();
-  if (s.user_id !== ctx.principal.userId) requirePermission(ctx, 'ADMIN');
+  if (!managesSubstitution(ctx, s.user_id)) throw forbidden('Завершить замещение может сам сотрудник, его руководитель или администратор.');
   // Начавшееся замещение не удаляется, а завершается вчерашним днём: решения заместителя остаются объяснимыми.
   if (s.started) {
     await tx.query(`update kam.substitution set valid = daterange(lower(valid), current_date, '[)') where client_id=$1 and id=$2`, [ctx.clientId, id]);
@@ -529,5 +551,14 @@ export async function deleteSubstitution(tx: Tx, ctx: Ctx, id: string): Promise<
     await tx.query('delete from kam.substitution where client_id=$1 and id=$2', [ctx.clientId, id]);
   }
   await audit(tx, ctx, { entityType: 'substitution', entityId: id, action: 'END', before: s });
+  const names = await displayNames(tx, ctx.clientId, [s.user_id]);
+  await notify(tx, ctx.clientId, { kind: 'SUBSTITUTION', users: [s.deputy_id, s.user_id], actorId: ctx.principal.userId,
+    title: s.from <= await today(tx) ? `Замещение завершено досрочно: ${names.get(s.user_id)}` : `Замещение отменено: ${names.get(s.user_id)}`,
+    body: `Было назначено с ${fmtDay(s.from)} по ${fmtDay(s.to)}. Кампании и шаги согласования снова ведёт ${names.get(s.user_id)}. Завершение: ${ctx.principal.displayName}.` });
   return { status: 200, body: { id } };
+}
+
+async function displayNames(q: Q, clientId: string, ids: string[]): Promise<Map<string, string>> {
+  const { rows } = await q.query<{ id: string; n: string }>('select id, display_name n from kam.employee_profile where client_id=$1 and id = any($2::uuid[])', [clientId, ids]);
+  return new Map(rows.map((r) => [r.id, r.n]));
 }

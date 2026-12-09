@@ -5,7 +5,7 @@ import { contractState } from './integration.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, malformed, notFound, required, requiredLabel, tooLong } from './errors.js';
-import { type Ctx, campaignVisibility, canEditFor } from './access.js';
+import { type Ctx, campaignVisibility, canEditFor, actsAsOwner } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { closeApproval } from './approval.js';
 import { notify } from './notify.js';
@@ -196,7 +196,7 @@ function actionsFor(ctx: Ctx, c: { stage: Stage; owner_id: string | null; last_o
   if (edit && EDITABLE_STAGES.includes(c.stage)) a.push('EDIT');
   // Пока кампания на согласовании, отменяет её только ответственный КАМ (или ведущий её, пока сеть без КАМа):
   // у согласующего свои решения — согласовать или отклонить (решение Сергея 09.12.2026).
-  const sender = ctx.principal.userId === c.owner_id || (!c.owner_id && edit);
+  const sender = actsAsOwner(ctx, c.owner_id, c.last_owner_id);
   if (edit && CANCELLABLE.includes(c.stage) && (c.stage !== 'APPROVAL' || sender)) a.push('CANCEL');
   if (edit && c.stage === 'FINAL') a.push('CLOSE');
   if (edit && (EDITABLE_STAGES.includes(c.stage) || c.stage === 'APPROVED')) a.push('NEW_VERSION');
@@ -225,9 +225,10 @@ export async function getCampaign(ctx: Ctx, id: string) {
       order by le.name`, [ctx.clientId, c.network_id, c.id]);
   const { rows: events } = await ctx.db.query(
     `select e.id, e.kind, e.from_stage, e.to_stage, e.comment, e.payload, e.at,
-            u.display_name || coalesce(' (вошёл ' || i.display_name || ')', '') actor_name
+            u.display_name || coalesce(' за ' || ob.display_name, '') || coalesce(' (вошёл ' || i.display_name || ')', '') actor_name
        from kam.campaign_event e left join kam.employee_profile u on u.client_id = e.client_id and u.id = e.actor
        left join kam.employee_profile i on i.client_id = e.client_id and i.id = e.impersonator
+       left join kam.employee_profile ob on ob.client_id = e.client_id and ob.id = e.on_behalf_of
       where e.client_id = $1 and e.campaign_id = $2 order by e.at desc, e.id`, [ctx.clientId, c.id]);
   const overdue = Boolean(c.is_overdue);
   return {

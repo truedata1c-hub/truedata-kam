@@ -208,7 +208,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const list = [];
     for (const c of clients) {
       const a = await loadAccess(opts.db, p, c.id);
-      list.push({ ...c, tax_id_label: companies.TAX_ID[c.country].label, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort() });
+      // Кого пользователь замещает сегодня: пометка в портфеле и карточке кампании (ТЗ §9.5).
+      const covering = (await opts.db.query<{ user_id: string; name: string; to: string }>(
+        `select s.user_id, u.display_name name, (upper(s.valid) - 1)::text "to" from kam.substitution s
+           join kam.employee_profile u on u.client_id = s.client_id and u.id = s.user_id
+          where s.client_id=$1 and s.deputy_id=$2 and s.valid @> current_date order by u.display_name`, [c.id, p.userId])).rows;
+      list.push({ ...c, tax_id_label: companies.TAX_ID[c.country].label, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort(), covering });
     }
     return { user_id: p.userId, email: p.email, display_name: p.displayName, must_change_password: p.mustChangePassword, via: p.via,
       platform_admin: p.platformAdmin, brand: brandOf(req), companies: list,

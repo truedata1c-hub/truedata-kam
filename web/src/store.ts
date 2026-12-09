@@ -5,6 +5,8 @@ import { api } from './api';
 
 export interface Company {
   id: string; code: string; name: string; display_name: string; roles: string[]; permissions: string[]; scopes: string[];
+  /** Кого пользователь замещает сегодня (ТЗ §9.5). */
+  covering?: { user_id: string; name: string; to: string }[];
   country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 }
 export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string; embed_origins?: string[] }
@@ -44,6 +46,8 @@ export const state = reactive({
 export const company = computed(() => state.me?.companies.find((c) => c.id === state.companyId) ?? null);
 export const can = (p: string) => Boolean(company.value?.permissions.includes(p));
 export const isAdmin = computed(() => can('ADMIN'));
+/** Замещение сотрудника на сегодня: пользователь ведёт его кампании. */
+export const coveringOf = (userId: string | null | undefined) => (userId ? company.value?.covering?.find((x) => x.user_id === userId) ?? null : null);
 export const base = () => `/clients/${state.companyId}`;
 const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' } as const;
 /** Валюта и код юрлиц текущей компании (§13.3), название продукта — по бренду адреса. */
@@ -71,6 +75,10 @@ export async function loadMe(preferredCompany?: string | null) {
   state.me = await api.get<Me>('/me');
   const wanted = preferredCompany ?? params.get('client') ?? readStored();
   state.companyId = state.me.companies.find((c) => c.id === wanted)?.id ?? state.me.companies[0]?.id ?? null;
+}
+/** Обновить сведения о пользователе без смены компании (например, после назначения замещения). */
+export async function refreshMe() {
+  try { state.me = await api.get<Me>('/me'); } catch { /* останутся прежние */ }
 }
 export async function loadRef() {
   if (state.companyId) state.ref = await api.get<Reference>(`${base()}/reference`);

@@ -347,3 +347,47 @@ test('отмена кампании: КАМ и согласующий узнаю
   const kam = await env.db.query(`select 1 from kam.notification n join kam.app_user u on u.id = n.user_id where n.client_id=$1 and n.kind='CANCELLED' and n.campaign_id=$2 and u.email like 'anna.smirnova@%'`, [env.demo, cid2]);
   assert.equal(kam.rowCount, 1);
 });
+
+test('замещение КАМа: заместитель ведёт кампании отсутствующего, в истории «за»; руководитель завершает досрочно', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Разовая акция', 500_000);
+  const anna = await userId('anna.smirnova'), dmitry = await userId('dmitry.petrov');
+  assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'dmitry.petrov' })).status, 404, 'без замещения чужая кампания не видна');
+  const { d: today, e: till } = await one<{ d: string; e: string }>("select current_date::text d, (current_date + 5)::text e");
+  // Назначить может сам КАМ, его руководитель или администратор, но не коллега.
+  const foreign = await call(`${C(env)}/substitutions`, { as: 'maria.kuznetsova', body: { user_id: anna, deputy_id: dmitry, from: today, to: till } });
+  assert.equal(foreign.status, 403);
+  const sub = await call(`${C(env)}/substitutions`, { as: 'elena.sokolova', body: { user_id: anna, deputy_id: dmitry, from: today, to: till, comment: 'Отпуск' } });
+  assert.equal(sub.status, 201, sub.body);
+  const notes = await env.db.query(`select u.email, n.title from kam.notification n join kam.app_user u on u.id=n.user_id where n.client_id=$1 and n.kind='SUBSTITUTION' order by n.created_at`, [env.demo]);
+  assert.ok(notes.rows.some((x: any) => x.email.startsWith('dmitry.petrov') && /Вы замещаете: Анна Смирнова/.test(x.title)), 'заместитель узнаёт о назначении');
+  assert.ok(notes.rows.some((x: any) => x.email.startsWith('anna.smirnova')), 'отсутствующий узнаёт, что заместителя назначил руководитель');
+  const me = (await call('/api/kam/v1/me', { as: 'dmitry.petrov' })).json.companies.find((c: any) => c.id === env.demo);
+  assert.ok(me.covering.some((x: any) => x.user_id === anna && x.to === till));
+  // Заместитель видит кампанию в портфеле, создаёт версию и отправляет; маршрут — от руководителя КАМа.
+  assert.ok((await call(`${C(env)}/campaigns`, { as: 'dmitry.petrov' })).json.items.some((x: any) => x.id === cid));
+  await addVersion('dmitry.petrov', cid, 450_000, 'Скорректировано заместителем');
+  const view = await approvalOf('dmitry.petrov', cid);
+  assert.equal(view.i_am_sender, true);
+  assert.equal(view.preview.steps[0].candidates[0].name, 'Елена Соколова');
+  assert.equal((await submit('dmitry.petrov', cid)).status, 201);
+  const events = (await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json.events;
+  assert.equal(events.find((e: any) => e.kind === 'APPROVAL_SUBMITTED').actor_name, 'Дмитрий Петров за Анна Смирнова');
+  assert.equal(events.find((e: any) => e.kind === 'VERSION_CREATED').actor_name, 'Дмитрий Петров за Анна Смирнова');
+  // Возврат приходит и КАМу, и заместителю.
+  assert.equal((await decide('elena.sokolova', cid, 'REJECT', 'Снизьте ставку')).status, 200);
+  const ret = await env.db.query(`select u.email from kam.notification n join kam.app_user u on u.id=n.user_id where n.client_id=$1 and n.kind='RETURNED' and n.campaign_id=$2`, [env.demo, cid]);
+  const to = ret.rows.map((x: any) => x.email.split('@')[0]);
+  assert.ok(to.includes('anna.smirnova') && to.includes('dmitry.petrov'), to.join());
+  // Коллега завершить не может; руководитель завершает, заместитель узнаёт и теряет доступ.
+  assert.equal((await call(`${C(env)}/substitutions/${sub.json.id}/end`, { as: 'maria.kuznetsova', body: {} })).status, 403);
+  assert.equal((await call(`${C(env)}/substitutions/${sub.json.id}/end`, { as: 'elena.sokolova', body: {} })).status, 200);
+  const ended = await env.db.query(`select n.title from kam.notification n join kam.app_user u on u.id=n.user_id where n.client_id=$1 and n.kind='SUBSTITUTION' and u.email like 'dmitry.petrov@%' order by n.created_at desc limit 1`, [env.demo]);
+  assert.match(ended.rows[0].title, /Замещение (завершено досрочно|отменено): Анна Смирнова/);
+  // Ведение закрыто (видеть кампанию Дмитрий может только как заместитель согласующего Елены из прошлого теста).
+  const card = await call(`${C(env)}/campaigns/${cid}`, { as: 'dmitry.petrov' });
+  if (card.status === 200) assert.ok(!card.json.actions.includes('CANCEL'));
+  assert.equal((await submit('dmitry.petrov', cid)).status === 201, false);
+  assert.equal((await approvalOf('anna.smirnova', cid)).i_am_sender, true);
+  // История остаётся объяснимой.
+  assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json.events.find((e: any) => e.kind === 'APPROVAL_SUBMITTED').actor_name, 'Дмитрий Петров за Анна Смирнова');
+});
