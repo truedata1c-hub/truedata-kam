@@ -410,3 +410,17 @@ test('уведомления о шаге: после отзыва и повто�
      where n.client_id=$1 and n.campaign_id=$2 and n.kind='STEP_ASSIGNED' and u.email like 'elena.sokolova@%'`, [env.demo, cid])).rows[0].n;
   assert.equal(all, 2, 'сами уведомления остаются в списке');
 });
+
+test('таблица версий: «что изменилось» считается к предыдущей версии', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Разовая акция', 400_000);
+  await addVersion('anna.smirnova', cid, 200_000, 'Снизили ставку', 15);
+  const list = (await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova' })).json.items;
+  const [v2, v1] = list;
+  assert.equal(v1.first, true);
+  assert.equal(v1.changes, null);
+  assert.equal(v2.first, false);
+  assert.equal(v2.changes.investment_pct, -50);
+  assert.equal(v2.changes.roi_to > v2.changes.roi_from, true);
+  assert.deepEqual(v2.changes.added, []);
+  assert.deepEqual(v2.changes.removed, []);
+});

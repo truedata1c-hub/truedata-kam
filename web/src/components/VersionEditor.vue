@@ -98,8 +98,9 @@
             <div v-else class="fieldHint">Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.</div>
           </div>
           <div>
-            <label class="fieldLabel" for="ve-comment">Что изменилось в версии</label>
-            <q-input for="ve-comment" v-model="comment" outlined dense maxlength="2000" aria-label="Комментарий к версии" hide-bottom-space placeholder="Например, учли встречное предложение сети" />
+            <label class="fieldLabel" for="ve-comment">Комментарий к изменениям <span class="muted">(необязательно)</span></label>
+            <q-input for="ve-comment" v-model="comment" outlined dense maxlength="2000" aria-label="Комментарий к изменениям" hide-bottom-space placeholder="Например, учли встречное предложение сети" />
+            <div class="fieldHint">Почему версия изменилась. Сами изменения сумм, ROI и брендов система посчитает и покажет в таблице версий.</div>
           </div>
           <div>
             <label class="fieldLabel">Документы версии</label>

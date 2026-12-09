@@ -202,14 +202,37 @@ async function brandLimit(q: Q, ctx: Ctx, ownerId: string | null): Promise<Set<s
 }
 
 export async function listVersions(ctx: Ctx, campaignId: string) {
-  await campaignFor(ctx.db, ctx, campaignId);
-  const { rows } = await ctx.db.query(
+  const c = await campaignFor(ctx.db, ctx, campaignId);
+  const { rows } = await ctx.db.query<{ number: number; investment: number; turnover: number; brand_ids: string[] } & Record<string, unknown>>(
     `select v.number, v.created_at, u.display_name author, v.total_investment::float8 investment, v.total_turnover::float8 turnover, v.comment,
             (select count(*)::int from kam.offer_version_document d where d.client_id = v.client_id and d.version_id = v.id) documents,
-            (select count(distinct brand_id)::int from kam.offer_version_cell x where x.client_id = v.client_id and x.version_id = v.id) brands
+            array(select distinct x.brand_id from kam.offer_version_cell x where x.client_id = v.client_id and x.version_id = v.id) brand_ids
        from kam.offer_version v join kam.employee_profile u on u.client_id = v.client_id and u.id = v.created_by
       where v.client_id=$1 and v.campaign_id=$2 order by v.number desc`, [ctx.clientId, campaignId]);
-  return rows.map((r) => ({ ...r, roi: roi(r.investment, r.turnover) }));
+  const ids = [...new Set(rows.flatMap((r) => r.brand_ids))];
+  const names = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and id = any($2::uuid[])', [ctx.clientId, ids])).rows.map((b) => [b.id, b.name]));
+  const limit = await brandLimit(ctx.db, ctx, c.owner_id);
+  const pct = (a: number, b: number) => (b > 0 ? Math.round(((a - b) / b) * 1000) / 10 : null);
+  // «Что изменилось» считается относительно предыдущей версии: суммы, ROI, добавленные и убранные бренды
+  // (чужие для бренд-менеджера — числом, без названий). Комментарий КАМа — отдельно (решение Сергея 09.12.2026).
+  return rows.map((r, i) => {
+    const prev = rows[i + 1];
+    let changes = null;
+    if (prev) {
+      const was = new Set(prev.brand_ids), now = new Set(r.brand_ids);
+      const added = r.brand_ids.filter((b) => !was.has(b)), removed = prev.brand_ids.filter((b) => !now.has(b));
+      const named = (list: string[]) => list.filter((b) => !limit || limit.has(b)).map((b) => names.get(b) ?? '—').sort((a, b) => a.localeCompare(b, 'ru'));
+      changes = {
+        investment_pct: pct(r.investment, prev.investment), turnover_pct: pct(r.turnover, prev.turnover),
+        // Без оборота ROI не считается (как в карточке).
+        roi_from: prev.turnover > 0 ? roi(prev.investment, prev.turnover) : null, roi_to: r.turnover > 0 ? roi(r.investment, r.turnover) : null,
+        added: named(added), removed: named(removed),
+        hidden_added: added.length - named(added).length, hidden_removed: removed.length - named(removed).length,
+      };
+    }
+    const { brand_ids, ...rest } = r;
+    return { ...rest, brands: brand_ids.length, roi: roi(r.investment, r.turnover), first: !prev, changes };
+  });
 }
 
 export async function getVersion(ctx: Ctx, campaignId: string, numberParam: string) {

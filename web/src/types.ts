@@ -47,7 +47,15 @@ export interface Version {
   /** Бренды с фактом прошлого года, которых нет в версии: строка «Нет в предложении», чтобы итог факта сходился. */
   prior_missing: { count: number; names: string[]; prior: PriorView | null; period_prior: Record<string, PriorView | null> | null } | null;
 }
-export interface VersionSummary { number: number; created_at: string; author: string; investment: number; turnover: number; roi: number | null; comment: string; documents: number; brands: number }
+export interface VersionChanges {
+  investment_pct: number | null; turnover_pct: number | null; roi_from: number | null; roi_to: number | null;
+  added: string[]; removed: string[]; hidden_added: number; hidden_removed: number;
+}
+export interface VersionSummary { number: number; created_at: string; author: string; investment: number; turnover: number; roi: number | null; comment: string; documents: number; brands: number;
+  /** Первая версия кампании — сравнивать не с чем. */
+  first: boolean;
+  /** Отличия от предыдущей версии, посчитанные сервером. */
+  changes: VersionChanges | null }
 export interface Doc {
   id: string; kind: string; file_name: string; mime: string; size: number; stage: string; comment: string; uploaded_at: string; uploaded_by_name: string;
   archived_at: string | null; archive_reason: string | null; archived_by_name: string | null; versions: number[]; previewable: boolean;

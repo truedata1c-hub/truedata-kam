@@ -180,6 +180,11 @@ button.kpi:focus-visible { background: var(--hover); }
 .miniTable tr.verRow:not(.current):hover td { background: #f9fafb; }
 .miniTable tr.verRow.current { cursor: default; }
 .miniTable tr.verRow:focus-visible td { background: #f9fafb; }
+.miniTable td.changeCell { white-space: normal; overflow-wrap: anywhere; min-width: 150px; line-height: 18px; }
+.miniTable td.changeCell .cellSub { margin-top: 2px; }
+.justBlock { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.justTitle { font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.justText { white-space: pre-wrap; color: var(--text); line-height: 20px; }
 .verCurrent { color: var(--purple, #6941c6); font-weight: 600; }
 .kpiValue .muted { font-size: 12px; }
 a.tdBtn { text-decoration: none; }

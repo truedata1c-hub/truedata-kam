@@ -82,24 +82,21 @@
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
             <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
           </div>
+          <!-- Обоснование — рядом с цифрами своей версии: при открытии старой версии видно и её обоснование (решение Сергея 09.12.2026). -->
+          <div class="justBlock">
+            <div class="justTitle">Обоснование КАМа</div>
+            <div v-if="version.justification" class="justText">{{ version.justification }}</div>
+            <div v-else class="muted">Обоснование не заполнено — версию не отправить на согласование, нужна новая версия с обоснованием.</div>
+            <div v-if="version.documents.length" class="chips" style="margin-top: 8px">
+              <span v-for="d in version.documents" :key="d.id" class="pill gray"><Icon id="file-05" :size="12" />{{ d.file_name }}</span>
+            </div>
+          </div>
         </template>
       </div>
     </div>
 
     <div class="twoCol">
       <div class="stack">
-        <div v-if="version" class="panel">
-          <div class="panelHead"><div class="panelTitle">Обоснование версии {{ version.number }}</div></div>
-          <div class="panelBody">
-            <div v-if="version.justification" style="white-space: pre-wrap">{{ version.justification }}</div>
-            <div v-else class="muted">Обоснование не заполнено — оно понадобится при отправке на согласование.</div>
-            <div v-if="version.comment" class="cellSub" style="margin-top: 8px">Что изменилось: {{ version.comment }}</div>
-            <div v-if="version.documents.length" class="chips" style="margin-top: 8px">
-              <span v-for="d in version.documents" :key="d.id" class="pill gray"><Icon id="file-05" :size="12" />{{ d.file_name }}</span>
-            </div>
-          </div>
-        </div>
-
         <div v-if="versions.length" class="panel">
           <div class="panelHead"><div class="panelTitle">Версии предложения</div></div>
           <div class="panelBody">
@@ -117,7 +114,10 @@
                     <td class="num nowrap">{{ fmtShort(v.investment) }}</td>
                     <td class="num nowrap">{{ v.turnover ? fmtShort(v.turnover) : '—' }}</td>
                     <td class="num nowrap">{{ fmtRoi(roiOfMoney(v.investment, v.turnover)) }}</td>
-                    <td><span class="cellSub">{{ v.comment || '—' }}</span></td>
+                    <td class="changeCell">
+                      <div v-for="(l, i) in changeLines(v)" :key="i">{{ l }}</div>
+                      <div v-if="v.comment" class="cellSub">{{ v.comment }}</div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
@@ -271,6 +271,28 @@ async function afterVersion(n: number, info?: { stage: string; tolerance: { with
 const has = (a: string) => c.value?.actions.includes(a) ?? false;
 // Ответственный КАМ (или ведущий кампанию, пока сеть без КАМа) — для него «Отменить кампанию» на виду.
 const covering = computed(() => coveringOf(c.value?.owner.id));
+
+/** «Что изменилось» к предыдущей версии: суммы, ROI и бренды — считает сервер, здесь только текст. */
+const signedPct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %`;
+function changeLines(v: VersionSummary): string[] {
+  if (v.first || !v.changes) return ['первая версия'];
+  const ch = v.changes, sums: string[] = [], out: string[] = [];
+  if (ch.investment_pct) sums.push(`инвестиции ${signedPct(ch.investment_pct)}`);
+  if (ch.turnover_pct === -100) sums.push('оборот не указан');
+  else if (ch.turnover_pct) sums.push(`оборот ${signedPct(ch.turnover_pct)}`);
+  if (sums.length) out.push(sums.join(' · '));
+  if (ch.roi_from !== null && ch.roi_to !== null && fmtRoi(ch.roi_from) !== fmtRoi(ch.roi_to)) out.push(`ROI ${fmtRoi(ch.roi_from)} → ${fmtRoi(ch.roi_to)}`);
+  // Длинный список брендов сокращается: три названия и «ещё N».
+  const brands = (label: string, names: string[], hidden: number) => {
+    const total = names.length + hidden;
+    if (!total) return;
+    const shown = names.slice(0, 3), rest = total - shown.length;
+    out.push(`${label}: ${[...shown, ...(rest ? [`${shown.length ? 'ещё ' : ''}${rest} ${plural(rest, 'бренд', 'бренда', 'брендов')}`] : [])].join(', ')}`);
+  };
+  brands('добавлены', ch.added, ch.hidden_added);
+  brands('убраны', ch.removed, ch.hidden_removed);
+  return out.length ? out : ['суммы и бренды без изменений'];
+}
 // Кнопка отмены в шапке — тому, кто действует за КАМа: самому КАМу, его заместителю, а пока сеть без КАМа — ведущему.
 const isOwner = computed(() => !!c.value && (c.value.owner.id === state.me?.user_id || !c.value.owner.id || Boolean(covering.value)));
 const selectedEntities = computed(() => c.value?.legal_entities.filter((e) => e.selected) ?? []);
