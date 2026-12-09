@@ -96,7 +96,7 @@ test('аналитика: переходящая кампания учитыва
   const card = await call(`${C(env)}/campaigns/${r.json.id}`, { as: 'anna.smirnova' });
   const moved = card;
   const brand = (await one("select id from kam.brand where name='Кардиовел'")).id;
-  const v = await call(`${C(env)}/campaigns/${r.json.id}/versions`, { as: 'anna.smirnova', ifMatch: moved.etag, body: { cells: [
+  const v = await call(`${C(env)}/campaigns/${r.json.id}/versions`, { as: 'anna.smirnova', ifMatch: moved.etag, body: { justification: 'Переходящая', cells: [
     { brand_id: brand, period_key: '2027-M12', investment: 100000, turnover: 500000 },
     { brand_id: brand, period_key: '2028-M01', investment: 300000, turnover: 900000 },
   ] } });

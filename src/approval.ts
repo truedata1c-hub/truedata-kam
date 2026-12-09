@@ -106,7 +106,7 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   if (comment.length > 2000) throw tooLong('comment', 'Комментарий для согласующих', 2000);
   const v = await latestVersion(tx, ctx.clientId, campaignId);
   if (!v) throw new ApiError(422, 'VERSION_REQUIRED', 'Сначала добавьте версию предложения с разбивкой по брендам.');
-  if (!v.justification.trim()) throw new ApiError(422, 'JUSTIFICATION_REQUIRED', `Заполните обоснование в версии ${v.number}: создайте новую версию с обоснованием.`);
+  if (!v.justification.trim()) throw new ApiError(422, 'JUSTIFICATION_REQUIRED', `В версии ${v.number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.`);
   if (!(v.investment > 0 || v.turnover > 0)) throw new ApiError(422, 'EMPTY_BREAKDOWN', `В версии ${v.number} нет сумм по брендам. Создайте новую версию с разбивкой.`);
   if (await versionRejected(tx, ctx.clientId, v.id)) throw new ApiError(422, 'VERSION_REJECTED', `Версию ${v.number} уже отклонили. Повторная отправка — только с новой версией.`);
   const route = await computeRoute(tx, ctx.clientId, campaignId, v.id, ctx.principal.userId);
@@ -321,7 +321,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
         version: v?.number ?? null,
         problems: [
           ...(!v ? ['Нет версии предложения.'] : []),
-          ...(v && !v.justification.trim() ? [`В версии ${v.number} не заполнено обоснование.`] : []),
+          ...(v && !v.justification.trim() ? [`В версии ${v.number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.`] : []),
           ...(v && await versionRejected(ctx.db, ctx.clientId, v.id) ? [`Версию ${v.number} отклонили — нужна новая версия.`] : []),
           ...r.steps.filter((s) => s.included && s.error).map((s) => `Шаг «${s.title}»: ${s.error}`),
         ],

@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
-import { ApiError, forbidden, invalid, malformed, notFound, tooLong } from './errors.js';
+import { ApiError, forbidden, invalid, malformed, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { type Period, type Split, periodsFor, quartersOf, yearBack } from './periods.js';
@@ -83,6 +83,9 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   const cells = await normalizeCells(tx, ctx.clientId, periods, b.cells);
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
+  // Обоснование обязательно в каждой версии: цифры версии менять нельзя, поэтому «почему такие цифры» пишется вместе с ними
+  // (решение Сергея 09.12.2026). В редакторе новой версии оно подставляется из предыдущей.
+  if (!justification) throw required('justification', 'Заполните обоснование: почему такие инвестиции и оборот. Без него версию не отправить на согласование.');
   if (justification.length > 5000) throw tooLong('justification', 'Обоснование', 5000);
   if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
   const notes: [string, string][] = [];

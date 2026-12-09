@@ -80,7 +80,7 @@ test('архив с причиной; архивный документ нель
   const brand = (await env.db.query<{ id: string }>("select id from kam.brand where name='Кардиовел'")).rows[0]!.id;
   const draft = (await call(`${C(env)}/campaigns/${id}/versions/draft`, { as: 'dmitry.petrov' })).json;
   const v = await call(`${C(env)}/campaigns/${id}/versions`, { as: 'dmitry.petrov', ifMatch: card.etag,
-    body: { cells: [{ brand_id: brand, period_key: draft.periods[0].key, investment: 1, turnover: 2 }], document_ids: [up.json.id] } });
+    body: { justification: 'Проверка', cells: [{ brand_id: brand, period_key: draft.periods[0].key, investment: 1, turnover: 2 }], document_ids: [up.json.id] } });
   assert.equal(v.json.error.field, 'document_ids');
   assert.equal((await env.app.inject({ method: 'GET', url: `${url}/file`, headers: { authorization: `Bearer ${await env.login('ilya.ivanov')}` } })).statusCode, 404);
   assert.equal((await upload('ilya.ivanov', id, { name: 'x.pdf', content: PDF })).status, 404);

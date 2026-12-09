@@ -89,7 +89,7 @@ test('сценарий 5: разбивка 3 бренда × 4 квартала 
 test('проверки разбивки: пусто, чужой период, отрицательная сумма; бренд без сумм отбрасывается', async () => {
   const c = await freshCampaign('dmitry.petrov', 'Неофарм');
   const b = await brandId('Нейроспан');
-  const post = (cells: unknown) => call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'dmitry.petrov', ifMatch: c.etag, body: { cells } });
+  const post = (cells: unknown) => call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'dmitry.petrov', ifMatch: c.etag, body: { cells, justification: 'Проверка' } });
   assert.equal((await post([])).json.error.code, 'EMPTY_BREAKDOWN');
   assert.equal((await post([{ brand_id: b, period_key: '2026-Q1', investment: 1, turnover: 1 }])).json.error.code, 'UNKNOWN_PERIOD');
   assert.equal((await post([{ brand_id: b, period_key: '2027-Q1', investment: -5, turnover: 1 }])).json.error.code, 'INVALID_AMOUNT');
@@ -103,7 +103,7 @@ test('проверки разбивки: пусто, чужой период, о
 test('версии неизменяемы, номера растут, устаревшая ревизия — 412, на согласовании — 409', async () => {
   const c = await freshCampaign('maria.kuznetsova', 'Горздрав');
   const b = await brandId('Гастрофикс');
-  const body = (inv: number) => ({ cells: [{ brand_id: b, period_key: '2027-Q1', investment: inv, turnover: inv * 10 }] });
+  const body = (inv: number) => ({ justification: 'Проверка', cells: [{ brand_id: b, period_key: '2027-Q1', investment: inv, turnover: inv * 10 }] });
   const v1 = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'maria.kuznetsova', ifMatch: c.etag, body: body(100) });
   const stale = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'maria.kuznetsova', ifMatch: c.etag, body: body(200) });
   assert.equal(stale.status, 412);
@@ -137,7 +137,7 @@ test('сценарий 14: сравнение с прошлым периодом
     ...['2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4'].map((q) => ({ brand_id: p.brand_id, period_key: q, investment: Math.round((fi * 1.4) / 4), turnover: Math.round(ft / 4) })),
     { brand_id: otherBrand, period_key: '2027-Q1', investment: 1000, turnover: 9000 },
   ];
-  const v = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'anna.smirnova', ifMatch: c.etag, body: { cells } });
+  const v = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'anna.smirnova', ifMatch: c.etag, body: { cells, justification: 'Проверка' } });
   assert.equal(v.status, 201, v.body);
   const view = (await call(`${C(env)}/campaigns/${c.id}/versions/current`, { as: 'anna.smirnova' })).json;
   const main = view.brands.find((b: any) => b.brand_id === p.brand_id);
@@ -277,7 +277,7 @@ test('итог факта сходится со строками: бренды �
     const c = await freshCampaign('anna.smirnova', 'Ригла', 'Ассортиментное соглашение', '2033-10-01', '2033-12-31');
     const draft = (await call(`${C(env)}/campaigns/${c.id}/versions/draft`, { as: 'anna.smirnova' })).json;
     // В версии только первый бренд, оборот не введён.
-    const v = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'anna.smirnova', ifMatch: c.etag, body: { cells: [{ brand_id: brands[0]!.id, period_key: draft.periods[0].key, investment: 500, turnover: 0 }] } });
+    const v = await call(`${C(env)}/campaigns/${c.id}/versions`, { as: 'anna.smirnova', ifMatch: c.etag, body: { justification: 'Проверка', cells: [{ brand_id: brands[0]!.id, period_key: draft.periods[0].key, investment: 500, turnover: 0 }] } });
     assert.equal(v.status, 201, v.body);
     const view = (await call(`${C(env)}/campaigns/${c.id}/versions/current`, { as: 'anna.smirnova' })).json;
     assert.equal(view.totals.prior.fact_investment, 7000, 'итог факта — по всем брендам сети');

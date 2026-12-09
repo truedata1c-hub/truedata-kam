@@ -108,7 +108,14 @@ test('сценарий 6: отправка без версии или без о�
   const r = await call(`${C(env)}/campaigns`, { as: 'dmitry.petrov', body: { network_id: await id('network', 'Неофарм'), type_id: await id('campaign_type', 'Ассортиментное соглашение'), title: 'Без версии', period_from: '2027-01-01', period_to: '2027-06-30' } });
   const cid = r.json.id;
   assert.equal((await submit('dmitry.petrov', cid)).json.error.code, 'VERSION_REQUIRED');
-  await addVersion('dmitry.petrov', cid, 500_000, '');
+  // Новую версию без обоснования не сохранить; версия без него бывает только из прежних выпусков — её отправка тоже отклоняется.
+  const noJust = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'dmitry.petrov', ifMatch: await etag(cid, 'dmitry.petrov'),
+    body: { cells: [{ brand_id: await id('brand', 'Кардиовел'), period_key: '2027-Q1', investment: 500_000, turnover: 0 }], justification: '  ' } });
+  assert.equal(noJust.status, 422);
+  assert.equal(noJust.json.error.field, 'justification');
+  // Версия из прежнего выпуска — вставляется напрямую (версии неизменяемы, а без обоснования их больше не создать).
+  await env.db.query(`insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by)
+    select c.client_id, gen_random_uuid(), c.id, 1, '[{"key":"2027-Q1","label":"I кв. 2027"}]'::jsonb, 500000, 0, '', '', c.owner_id from kam.campaign c where c.id = $1`, [cid]);
   assert.equal((await submit('dmitry.petrov', cid)).json.error.code, 'JUSTIFICATION_REQUIRED');
 });
 

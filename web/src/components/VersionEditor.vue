@@ -90,10 +90,12 @@
 
         <div class="formGrid" style="margin-top: 16px">
           <div class="full">
-            <label class="fieldLabel" for="ve-just">Обоснование</label>
-            <q-input for="ve-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" aria-label="Обоснование" hide-bottom-space
-                     placeholder="Почему такие условия и как они соотносятся с результатами прошлого периода" />
-            <div class="fieldHint">Обязательно при отправке на согласование. Согласующий увидит его рядом со сравнением с прошлым периодом.</div>
+            <label class="fieldLabel" for="ve-just">Обоснование<span class="req" aria-hidden="true">*</span></label>
+            <q-input for="ve-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" aria-label="Обоснование" aria-required="true" hide-bottom-space
+                     :error="err.field === 'justification'" placeholder="Почему такие условия и как они соотносятся с результатами прошлого периода" />
+            <!-- Обоснование обязательно в каждой версии (решение Сергея 09.12.2026); из прошлой версии подставляется — напоминаем сверить с новыми цифрами. -->
+            <div v-if="draft?.base_number && justification.trim() && justification === draft.justification" class="fieldHint">Скопировано из версии {{ draft.base_number }} — проверьте, подходит ли оно к новым цифрам.</div>
+            <div v-else class="fieldHint">Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.</div>
           </div>
           <div>
             <label class="fieldLabel" for="ve-comment">Что изменилось в версии</label>
@@ -114,7 +116,7 @@
         <span class="note">Итог: {{ fmtRub(totals.investment) }} инвестиций · {{ fmtRub(totals.turnover) }} оборота</span>
         <div class="spacer" />
         <button v-close-popup class="tdBtn">Отмена</button>
-        <button class="tdBtn primary" :disabled="busy || !filledBrands" @click="save"><q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
+        <button class="tdBtn primary" :disabled="busy || !filledBrands || !justification.trim()" :title="!justification.trim() ? 'Заполните обоснование' : undefined" @click="save"><q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
       </div>
     </div>
 
