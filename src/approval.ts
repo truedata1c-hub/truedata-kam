@@ -28,8 +28,10 @@ const today = async (q: Q) => (await q.query<{ d: string }>('select current_date
 async function visibleCampaign(q: Q, ctx: Ctx, id: string) {
   if (!isUuid(id)) throw notFound();
   const vis = campaignVisibility(ctx, 3);
-  const c = (await q.query<{ id: string; stage: string; owner_id: string | null; last_owner_id: string | null; revision: number }>(
-    `select c.id, c.stage, c.owner_id, c.last_owner_id, c.revision from kam.campaign_with_owner c where c.client_id=$1 and c.id=$2 and ${vis.sql}`,
+  const c = (await q.query<{ id: string; stage: string; owner_id: string | null; last_owner_id: string | null; revision: number; owner_name: string | null }>(
+    `select c.id, c.stage, c.owner_id, c.last_owner_id, c.revision,
+            (select u.display_name from kam.employee_profile u where u.client_id = c.client_id and u.id = c.owner_id) owner_name
+       from kam.campaign_with_owner c where c.client_id=$1 and c.id=$2 and ${vis.sql}`,
     [ctx.clientId, id, ...vis.params])).rows[0];
   if (!c) throw notFound();
   return c;
@@ -310,19 +312,30 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
   }
   const edit = canEditFor(ctx, c.owner_id, c.last_owner_id);
   const canWithdraw = Boolean(current && edit && !current.steps.some((s: { status: string }) => s.status === 'APPROVED'));
-  // Предпросмотр маршрута до отправки: КАМ видит, к кому уйдёт кампания.
+  // Отправляет ответственный КАМ: предпросмотр и кнопка отправки — ему (а пока сеть без КАМа — тому, кто ведёт кампанию),
+  // и маршрут считается от него, а не от того, кто смотрит (иначе руководитель видел «сам отправил…»). 09.12.2026.
+  const iAmSender = ctx.principal.userId === c.owner_id || (!c.owner_id && edit);
+  // Итог последнего раунда, если он закончился возвратом: кто отклонил, когда и с каким комментарием.
+  const lastRound = byRound[0] ?? null;
+  let returned = null;
+  if (!current && lastRound && lastRound.status === 'REJECTED' && c.stage === 'NEGOTIATION') {
+    const s = [...lastRound.steps].filter((x) => x.status === 'REJECTED').pop();
+    returned = { version: lastRound.version, by: s?.decided_by_name ?? null, for: s?.decided_for_name ?? null, at: s?.decided_at ?? lastRound.finished_at, comment: s?.decision_comment ?? null,
+      by_me: Boolean(s && (await ctx.db.query('select 1 from kam.approval_step where client_id=$1 and id=$2 and decided_by=$3', [ctx.clientId, s.id, ctx.principal.userId])).rowCount),
+      owner: c.owner_name ?? null };
+  }
   let preview = null;
-  if (edit && c.stage === 'NEGOTIATION') {
+  if (edit && iAmSender && c.stage === 'NEGOTIATION') {
     const v = await latestVersion(ctx.db, ctx.clientId, campaignId);
     try {
-      const r = await computeRoute(ctx.db, ctx.clientId, campaignId, v?.id ?? null, ctx.principal.userId);
+      const r = await computeRoute(ctx.db, ctx.clientId, campaignId, v?.id ?? null, c.owner_id ?? ctx.principal.userId);
       preview = {
         template: r.template, steps: r.steps,
         version: v?.number ?? null,
         problems: [
           ...(!v ? ['Нет версии предложения.'] : []),
           ...(v && !v.justification.trim() ? [`В версии ${v.number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.`] : []),
-          ...(v && await versionRejected(ctx.db, ctx.clientId, v.id) ? [`Версию ${v.number} отклонили — нужна новая версия.`] : []),
+          ...(v && await versionRejected(ctx.db, ctx.clientId, v.id) ? [`Отправить можно только новую версию — версия ${v.number} отклонена.`] : []),
           ...r.steps.filter((s) => s.included && s.error).map((s) => `Шаг «${s.title}»: ${s.error}`),
         ],
       };
@@ -331,7 +344,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
       preview = { template: null, steps: [], version: v?.number ?? null, problems: [e.message] };
     }
   }
-  return { rounds: byRound, current, my_decision: my, can_withdraw: canWithdraw, preview };
+  return { rounds: byRound, current, my_decision: my, can_withdraw: canWithdraw, preview, returned, i_am_sender: iAmSender };
 }
 
 /**

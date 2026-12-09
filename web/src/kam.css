@@ -236,3 +236,7 @@ a.tdBtn { text-decoration: none; }
 .portfolioEmpty { display: flex; align-items: center; gap: 10px; width: 100%; color: var(--text-2); }
 .portfolioEmpty .tdIcon { color: var(--muted); flex: none; }
 .portfolioEmpty .tdBtn { margin-left: auto; }
+
+/* Меню «⋯» в шапке кампании: опасное действие — красным. */
+.dangerItem { color: var(--red); }
+.headActions .moreBtn { width: 36px; height: 36px; }

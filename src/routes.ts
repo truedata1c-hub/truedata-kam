@@ -244,7 +244,8 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
         else {
           const up = escalate(chain.slice(a.level));
           const who = d.users.get(target)?.name ?? 'Руководитель';
-          const why = excluded.has(target) ? 'сам отправил кампанию' : 'не может согласовывать';
+          // Без «сам отправил»: род неизвестен, а смысл — согласовывать собственную отправку нельзя (09.12.2026).
+          const why = excluded.has(target) ? 'ведёт или отправляет кампанию сам, а согласовывать собственную отправку нельзя' : 'без права согласования';
           if (up) { candidates = [up]; note = `${who} ${why} — шаг передан руководителю следующего уровня.`; }
           else error = `${who} ${why}, а выше по оргструктуре нет руководителя с правом согласования.`;
         }

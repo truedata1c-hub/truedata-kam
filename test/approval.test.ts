@@ -94,7 +94,14 @@ test('сценарии 11 и 8: автор не решает, отклонени
   assert.equal(again.status, 422);
   assert.equal(again.json.error.code, 'VERSION_REJECTED');
   const pre = await approvalOf('anna.smirnova', cid);
-  assert.ok(pre.preview.problems.some((p: string) => p.includes('отклонили')));
+  assert.ok(pre.preview.problems.some((p: string) => p.includes('отклонена')));
+  // КАМу — кто отклонил и с каким комментарием; отклонившему — без предпросмотра и кнопки отправки.
+  assert.equal(pre.i_am_sender, true);
+  assert.equal(pre.returned.comment, 'Снизьте ставку');
+  assert.equal(pre.returned.by_me, false);
+  const mgrView = await approvalOf('elena.sokolova', cid);
+  assert.equal(mgrView.preview, null, 'руководитель не отправляет за КАМа — предпросмотр считался бы от него');
+  assert.equal(mgrView.returned.by_me, true);
   await addVersion('anna.smirnova', cid, 900_000);
   const ok = await submit('anna.smirnova', cid);
   assert.equal(ok.status, 201);
@@ -314,4 +321,29 @@ test('«Согласование»: вкладки по фактам; «Отпр
   assert.equal(back.last_decision.comment, 'Снизьте ставку');
   // Чужие отправки не видны.
   assert.ok(!(await call(`${C(env)}/my-submissions`, { as: 'anna.smirnova', query: { status: 'all' } })).json.items.some((x: any) => x.campaign_id === cid));
+});
+
+test('отмена кампании: КАМ и согласующий узнают; на согласовании отменяет только КАМ', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Разовая акция', 400_000);
+  assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  const card = async (as: string) => (await call(`${C(env)}/campaigns/${cid}`, { as })).json;
+  assert.ok(!(await card('elena.sokolova')).actions.includes('CANCEL'), 'у руководителя-согласующего на согласовании — согласовать или отклонить, не отменить');
+  assert.equal((await call(`${C(env)}/campaigns/${cid}/transitions`, { as: 'elena.sokolova', ifMatch: await etag(cid, 'elena.sokolova'), body: { action: 'CANCEL', comment: 'x' } })).status, 409);
+  assert.ok((await card('anna.smirnova')).actions.includes('CANCEL'));
+  const before = await env.db.query("select count(*)::int n from kam.notification where client_id=$1 and kind='CANCELLED' and campaign_id=$2", [env.demo, cid]);
+  const r = await call(`${C(env)}/campaigns/${cid}/transitions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: { action: 'CANCEL', comment: 'Сеть отказалась от акции' } });
+  assert.equal(r.status, 200, r.body);
+  const { rows } = await env.db.query(`select u.email, n.body from kam.notification n join kam.app_user u on u.id = n.user_id
+     where n.client_id=$1 and n.kind='CANCELLED' and n.campaign_id=$2`, [env.demo, cid]);
+  assert.equal(before.rows[0].n, 0);
+  const to = rows.map((x: any) => x.email.split('@')[0]);
+  assert.ok(to.includes('elena.sokolova'), 'руководитель и согласующий шага узнают об отмене');
+  assert.ok(!to.includes('anna.smirnova'), 'отменивший себе не пишет');
+  assert.match(rows[0].body, /Сеть отказалась от акции/);
+  // После отмены руководителем (не на согласовании) уведомление получает КАМ.
+  const cid2 = await campaignWithVersion('anna.smirnova', 'Ригла', 'Разовая акция', 300_000);
+  assert.ok((await call(`${C(env)}/campaigns/${cid2}`, { as: 'elena.sokolova' })).json.actions.includes('CANCEL'));
+  assert.equal((await call(`${C(env)}/campaigns/${cid2}/transitions`, { as: 'elena.sokolova', ifMatch: await etag(cid2, 'elena.sokolova'), body: { action: 'CANCEL', comment: 'Бюджет снят' } })).status, 200);
+  const kam = await env.db.query(`select 1 from kam.notification n join kam.app_user u on u.id = n.user_id where n.client_id=$1 and n.kind='CANCELLED' and n.campaign_id=$2 and u.email like 'anna.smirnova@%'`, [env.demo, cid2]);
+  assert.equal(kam.rowCount, 1);
 });

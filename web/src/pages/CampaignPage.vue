@@ -7,8 +7,14 @@
       <div class="headTop">
         <div class="headTitle">{{ c.network.name }} — {{ c.title }}</div>
         <div class="headActions">
-          <button v-if="has('CANCEL')" class="tdBtn danger" @click="cancelDlg = true">Отменить кампанию</button>
+          <!-- КАМу «Отменить кампанию» — на виду; руководителю — в меню «⋯»: он открывает кампанию чаще, чтобы посмотреть или решить (09.12.2026). -->
+          <button v-if="has('CANCEL') && isOwner" class="tdBtn danger" @click="cancelDlg = true">Отменить кампанию</button>
           <button v-if="has('EDIT')" class="tdBtn" @click="editDlg = true"><Icon id="edit-05" :size="15" /><span>Изменить</span></button>
+          <button v-if="has('CANCEL') && !isOwner" class="iconBtn moreBtn" aria-label="Ещё действия"><Icon id="dots-vertical" :size="18" />
+            <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 200px">
+              <q-item v-close-popup clickable class="dangerItem" @click="cancelDlg = true"><q-item-section>Отменить кампанию…</q-item-section></q-item>
+            </q-list></q-menu>
+          </button>
           <button v-if="has('CONFIRM')" class="tdBtn primary" @click="stageDoc = 'CONFIRM'"><Icon id="check-done-01" :size="15" /><span>Подтверждено сетью</span></button>
           <button v-if="has('FINALIZE')" class="tdBtn primary" @click="stageDoc = 'FINALIZE'"><Icon id="file-05" :size="15" /><span>Финальные условия</span></button>
           <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Завершить кампанию</button>
@@ -147,7 +153,7 @@
       </div>
 
       <div class="stack">
-      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" @changed="onApprovalChanged" />
+      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" @changed="onApprovalChanged" @new-version="editorOpen = true" />
       <CommentsPanel data-focus="comments" :campaign-id="c.id" />
       <div class="panel">
         <div class="panelHead"><div class="panelTitle">История</div></div>
@@ -262,6 +268,8 @@ async function afterVersion(n: number, info?: { stage: string; tolerance: { with
 }
 
 const has = (a: string) => c.value?.actions.includes(a) ?? false;
+// Ответственный КАМ (или ведущий кампанию, пока сеть без КАМа) — для него «Отменить кампанию» на виду.
+const isOwner = computed(() => !!c.value && (c.value.owner.id === state.me?.user_id || !c.value.owner.id));
 const selectedEntities = computed(() => c.value?.legal_entities.filter((e) => e.selected) ?? []);
 const currentIndex = computed(() => {
   const s = c.value?.stage ?? '';

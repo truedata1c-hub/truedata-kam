@@ -82,6 +82,10 @@ export interface ApprovalRound {
 export interface ApprovalView {
   rounds: ApprovalRound[]; current: ApprovalRound | null; my_decision: { step_id: string; for_user: string | null } | null; can_withdraw: boolean;
   preview: { template: { id: string; name: string; rule: string | null; tolerance_investment_pct: number; tolerance_turnover_pct: number } | null; steps: RouteStepView[]; version: number | null; problems: string[] } | null;
+  /** Последний раунд закончился возвратом: кто отклонил, когда, комментарий; by_me — отклонил смотрящий. */
+  returned: { version: number; by: string | null; for: string | null; at: string; comment: string | null; by_me: boolean; owner: string | null } | null;
+  /** Смотрящий — тот, кто отправляет (ответственный КАМ): ему предпросмотр и кнопка отправки. */
+  i_am_sender: boolean;
 }
 export type Assignee = { kind: 'MANAGER'; level: number } | { kind: 'ROLE'; role_id: string; scoped: boolean } | { kind: 'USER'; user_id: string };
 export type Condition = { kind: 'INVESTMENT_GTE'; amount: number } | { kind: 'GROWTH_GTE'; pct: number } | { kind: 'ROI_BELOW_PRIOR' } | { kind: 'TYPE_IN' | 'NETWORK_IN' | 'GROUP_IN' | 'BRAND_IN'; ids: string[] };

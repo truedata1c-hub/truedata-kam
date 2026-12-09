@@ -1,7 +1,7 @@
 <template>
   <div v-if="view && (view.current || view.preview || view.rounds.length)" class="panel approvalPanel">
     <div class="panelHead">
-      <div class="panelTitle">{{ view.current ? 'Согласование' : view.preview ? 'Маршрут согласования' : 'Согласование' }}</div>
+      <div class="panelTitle">{{ view.current ? 'Согласование' : view.preview && !awaitingNewVersion ? 'Маршрут согласования' : 'Согласование' }}</div>
       <div class="spacer" />
       <span v-if="view.current" class="pill amber">раунд {{ view.current.round }}</span>
       <span v-else-if="mainRound" class="pill" :class="ROUND[mainRound.status].tone">{{ ROUND[mainRound.status].label }}</span>
@@ -17,6 +17,19 @@
         </div>
       </div>
 
+      <!-- Возврат на доработку: КАМу — что произошло и что делать, вернувшему — что дальше (09.12.2026). -->
+      <div v-if="view.returned" class="banner" :class="view.i_am_sender ? 'warn' : 'info'" style="margin-bottom: 10px">
+        <Icon :id="view.i_am_sender ? 'alert-triangle' : 'info-circle'" :size="15" />
+        <div>
+          <div v-if="view.returned.by_me">Вы отклонили версию {{ view.returned.version }} {{ fmtTime(view.returned.at) }}.</div>
+          <div v-else>Версия {{ view.returned.version }} отклонена · {{ view.returned.by }}<template v-if="view.returned.for"> за {{ view.returned.for }}</template>, {{ fmtTime(view.returned.at) }}.</div>
+          <div v-if="view.returned.comment" class="comment" style="margin: 4px 0">«{{ view.returned.comment }}»</div>
+          <div v-if="view.i_am_sender">Учтите замечания в новой версии и отправьте её снова.</div>
+          <button v-if="awaitingNewVersion" class="tdBtn primary compact" style="margin-top: 8px" @click="emit('new-version')"><Icon id="plus" :size="14" /><span>Новая версия</span></button>
+          <div v-else>Ответственный КАМ<template v-if="view.returned.owner"> — {{ view.returned.owner }} —</template> получает уведомление и готовит новую версию.</div>
+        </div>
+      </div>
+
       <!-- Идущий или последний раунд -->
       <template v-if="mainRound">
         <div class="note" style="margin-bottom: 8px">Маршрут «{{ mainRound.template_name }}» · версия {{ mainRound.version }} · отправил {{ mainRound.submitted_by_name }} {{ fmtTime(mainRound.submitted_at) }}</div>
@@ -26,11 +39,9 @@
       </template>
 
       <!-- Предпросмотр до отправки -->
-      <template v-if="view.preview">
+      <template v-if="view.preview && !awaitingNewVersion">
         <div v-if="mainRound" class="sectionLabel">Следующая отправка</div>
-        <div v-if="view.preview.template" class="note" style="margin-bottom: 8px">
-          Шаблон «{{ view.preview.template.name }}» ({{ view.preview.template.rule }}). Согласующие определены по оргструктуре на сегодня{{ view.preview.version ? ` и версии ${view.preview.version}` : '' }}.
-        </div>
+        <div v-if="view.preview.template" class="note" style="margin-bottom: 8px">Маршрут «{{ view.preview.template.name }}»{{ view.preview.version ? ` для версии ${view.preview.version}` : '' }}.</div>
         <ol class="routeSteps">
           <li v-for="s in view.preview.steps" :key="s.position" :class="{ skipped: !s.included, broken: s.error }">
             <span class="dot">{{ s.position }}</span>
@@ -119,7 +130,9 @@ import Icon from './Icon.vue';
 import type { ApprovalStep, ApprovalView } from '../types';
 
 const props = defineProps<{ campaignId: string; etag: string; view: ApprovalView | null }>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; 'new-version': [] }>();
+// Отклонённая версия ещё текущая: маршрут и бледная кнопка отправки не нужны — только что произошло и «Новая версия».
+const awaitingNewVersion = computed(() => Boolean(props.view?.returned && props.view.i_am_sender && props.view.preview?.version === props.view.returned.version));
 const $q = useQuasar();
 const { err, busy, run, reset: resetErr } = useCommand();
 const submitDlg = ref(false);

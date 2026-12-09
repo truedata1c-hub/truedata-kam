@@ -194,7 +194,10 @@ function actionsFor(ctx: Ctx, c: { stage: Stage; owner_id: string | null; last_o
   const edit = canEditFor(ctx, c.owner_id, c.last_owner_id);
   const a: string[] = [];
   if (edit && EDITABLE_STAGES.includes(c.stage)) a.push('EDIT');
-  if (edit && CANCELLABLE.includes(c.stage)) a.push('CANCEL');
+  // Пока кампания на согласовании, отменяет её только ответственный КАМ (или ведущий её, пока сеть без КАМа):
+  // у согласующего свои решения — согласовать или отклонить (решение Сергея 09.12.2026).
+  const sender = ctx.principal.userId === c.owner_id || (!c.owner_id && edit);
+  if (edit && CANCELLABLE.includes(c.stage) && (c.stage !== 'APPROVAL' || sender)) a.push('CANCEL');
   if (edit && c.stage === 'FINAL') a.push('CLOSE');
   if (edit && (EDITABLE_STAGES.includes(c.stage) || c.stage === 'APPROVED')) a.push('NEW_VERSION');
   if (edit && c.stage === 'NEGOTIATION') a.push('SUBMIT');
@@ -426,6 +429,10 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
     if (!comment) throw required('comment', 'Укажите причину отмены.');
     to = 'CANCELLED';
   }
+  // Исполнители шага, который сейчас ждёт решения: при отмене они узнают, что решать больше нечего.
+  const activeApprovers = to === 'CANCELLED' ? (await tx.query<{ u: string }>(
+    `select distinct unnest(s.candidates) u from kam.approval a join kam.approval_step s on s.client_id = a.client_id and s.approval_id = a.id
+      where a.client_id=$1 and a.campaign_id=$2 and a.status='IN_PROGRESS' and s.status='ACTIVE'`, [ctx.clientId, id])).rows.map((r) => r.u) : [];
   if (to === 'CANCELLED') await closeApproval(tx, ctx.clientId, id, 'CANCELLED');
   await tx.query(
     'update kam.campaign set stage=$3, stage_changed_at=now(), cancel_reason=$4 where client_id=$1 and id=$2',
@@ -452,6 +459,15 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
     const names = (await tx.query<{ title: string; network: string }>('select c.title, n.name network from kam.campaign c join kam.network n on n.client_id=c.client_id and n.id=c.network_id where c.client_id=$1 and c.id=$2', [ctx.clientId, id])).rows[0]!;
     await notify(tx, ctx.clientId, { kind: 'CONFIRMED', users: [...rows.map((r) => r.u), mgr], campaignId: id, actorId: ctx.principal.userId,
       title: `Сеть подтвердила условия: ${names.network} — ${names.title}`, body: `Подтверждение: ${doc!.file_name}` });
+  }
+  if (to === 'CANCELLED') {
+    // Отмена — не молча: узнают ответственный КАМ, его руководитель и согласующие идущего раунда (кроме отменившего).
+    const mgr = locked.owner_id ? (await tx.query<{ m: string }>('select manager_id m from kam.user_manager where client_id=$1 and user_id=$2 and valid @> current_date', [ctx.clientId, locked.owner_id])).rows[0]?.m : null;
+    const names = (await tx.query<{ title: string; network: string; actor: string | null }>(
+      `select c.title, n.name network, (select display_name from kam.employee_profile u where u.client_id = c.client_id and u.id = $3) actor
+         from kam.campaign c join kam.network n on n.client_id=c.client_id and n.id=c.network_id where c.client_id=$1 and c.id=$2`, [ctx.clientId, id, ctx.principal.userId])).rows[0]!;
+    await notify(tx, ctx.clientId, { kind: 'CANCELLED', users: [locked.owner_id, mgr, ...activeApprovers], campaignId: id, actorId: ctx.principal.userId,
+      title: `Кампания отменена: ${names.network} — ${names.title}`, body: `${names.actor ?? 'Сотрудник'}: ${comment}` });
   }
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action, before: { stage: locked.stage }, after: { stage: to }, reason: comment || null });
   return { status: 200, body: { id, stage: to, revision: rev }, etag: campaignEtag(id, rev, locked.owner_id) };

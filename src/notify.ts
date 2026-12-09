@@ -26,6 +26,7 @@ export const KINDS = {
   CONTROL_OVERDUE: { label: 'Просрочена контрольная дата кампании', email: true },
   MENTION: { label: 'Упоминание в переписке', email: true },
   CONFIRMED: { label: 'Сеть подтвердила условия', email: false },
+  CANCELLED: { label: 'Кампания отменена (моя, подчинённого или на моём согласовании)', email: true },
 } as const;
 export type Kind = keyof typeof KINDS;
 

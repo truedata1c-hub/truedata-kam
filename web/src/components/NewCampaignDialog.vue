@@ -53,7 +53,7 @@
         </div>
         <div v-if="err.message" class="formError" role="alert">{{ err.message }}
           <!-- Тип «одна кампания на сеть и период»: сразу к имеющейся кампании. -->
-          <div v-if="err.code === 'DUPLICATE_CAMPAIGN' && dupId" style="margin-top: 8px"><button type="button" class="tdBtn compact" @click="openExisting">Открыть {{ dupNo }}</button></div></div>
+          <div v-if="err.code === 'DUPLICATE_CAMPAIGN' && dupId" style="margin-top: 8px"><button type="button" class="tdBtn compact" @click="openExisting">Перейти к {{ dupNo }}</button></div></div>
         <button type="submit" hidden />
       </form>
       <div class="dlgFoot">
