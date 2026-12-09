@@ -46,28 +46,32 @@
       </template>
       <template v-else>
         <div v-if="!contacts.length" class="muted">Контактов сети пока нет.</div>
-        <div v-else class="miniWrap">
-          <table class="miniTable">
-            <thead><tr><th>Контакт</th><th>Должность</th><th>Телефон</th><th>Почта</th><th style="width: 44px"></th></tr></thead>
-            <tbody>
-              <tr v-for="c in contacts" :key="c.id" :class="{ inactive: c.archived_at, clickRow: canEditContacts && !c.archived_at }" @click="canEditContacts && !c.archived_at && openContact(c)">
-                <td style="font-weight: 500">{{ c.name }}<span v-if="c.is_key" class="pill purple" style="margin-left: 6px">ключевой</span><span v-if="c.archived_at" class="pill gray" style="margin-left: 6px">архив</span>
-                  <div v-if="c.note" class="cellSub">{{ c.note }}</div></td>
-                <td>{{ c.position || '—' }}</td>
-                <td class="mono">{{ c.phone || '—' }}</td>
-                <td>{{ c.email || '—' }}</td>
-                <td class="actionCell" @click.stop>
-                  <button v-if="canEditContacts && !c.archived_at" class="iconBtn" :aria-label="`Действия: ${c.name}`"><Icon id="dots-vertical" :size="16" />
-                    <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
-                      <q-item v-close-popup clickable @click="openContact(c)"><q-item-section>Изменить</q-item-section></q-item>
-                      <q-item v-close-popup clickable @click="archiveContact(c)"><q-item-section>Убрать в архив</q-item-section></q-item>
-                    </q-list></q-menu>
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <!-- Список, а не таблица: на половине экрана колонкам не хватает места (решение Сергея 09.12.2026, как связанные
+             списки Salesforce и карточки HubSpot). Ключевые сверху, остальные по алфавиту, архивные — под ссылкой. -->
+        <template v-else>
+          <article v-for="c in contactList" :key="c.id" class="ctItem" :class="{ inactive: c.archived_at, clickRow: canEditContacts && !c.archived_at }"
+                   @click="canEditContacts && !c.archived_at && openContact(c)">
+            <div class="actHead">
+              <div class="actTitle">{{ c.name }}<span v-if="c.is_key" class="pill purple" style="margin-left: 8px">ключевой</span><span v-if="c.archived_at" class="pill gray" style="margin-left: 8px">архив</span></div>
+              <button v-if="canEditContacts && !c.archived_at" class="iconBtn" :aria-label="`Действия: ${c.name}`" @click.stop><Icon id="dots-vertical" :size="16" />
+                <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
+                  <q-item v-close-popup clickable @click="openContact(c)"><q-item-section>Изменить</q-item-section></q-item>
+                  <q-item v-close-popup clickable @click="archiveContact(c)"><q-item-section>Убрать в архив</q-item-section></q-item>
+                </q-list></q-menu>
+              </button>
+            </div>
+            <div v-if="c.position" class="ctPosition">{{ c.position }}</div>
+            <div class="ctReach">
+              <a v-if="c.phone" class="ctLink phone" :href="`tel:${c.phone.replace(/[^\d+]/g, '')}`" @click.stop><Icon id="phone" :size="14" />{{ c.phone }}</a>
+              <span v-else class="ctNone">телефон не указан</span>
+              <a v-if="c.email" class="ctLink mail" :href="`mailto:${c.email}`" :title="c.email" @click.stop><Icon id="mail-01" :size="14" /><span class="ctMail">{{ c.email }}</span></a>
+              <span v-else class="ctNone">почта не указана</span>
+            </div>
+            <div v-if="c.note" class="ctNote">{{ c.note }}</div>
+          </article>
+          <button v-if="archivedContacts.length" class="actMore" style="margin-top: 8px" @click="showArchived = !showArchived">
+            {{ showArchived ? 'Скрыть архивные' : `Показать архивные · ${archivedContacts.length}` }}</button>
+        </template>
       </template>
     </div>
 
@@ -153,6 +157,10 @@ const contacts = ref<Contact[]>([]);
 const canEditActivities = ref(false);
 const canEditContacts = ref(false);
 const activeContacts = computed(() => contacts.value.filter((c) => !c.archived_at));
+const archivedContacts = computed(() => contacts.value.filter((c) => c.archived_at));
+const showArchived = ref(false);
+const byKeyThenName = (x: Contact, y: Contact) => Number(y.is_key) - Number(x.is_key) || x.name.localeCompare(y.name, 'ru');
+const contactList = computed(() => [...[...activeContacts.value].sort(byKeyThenName), ...(showArchived.value ? [...archivedContacts.value].sort(byKeyThenName) : [])]);
 const contactOptions = computed(() => activeContacts.value.map((c) => ({ label: c.position ? `${c.name} · ${c.position}` : c.name, value: c.id })));
 
 async function load() {
@@ -226,5 +234,19 @@ onMounted(load);
 .actOutcome.open { display: block; -webkit-line-clamp: unset; }
 .actMore { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--purple); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
 .actMore:hover { text-decoration: underline; }
+.ctItem { padding: 12px 8px; border-bottom: 1px solid var(--line); border-radius: 6px; }
+.ctItem:last-of-type { border-bottom: 0; }
+.ctItem.clickRow { cursor: pointer; }
+.ctItem.clickRow:hover { background: #f9fafb; }
+.ctItem.inactive { opacity: 0.6; }
+.ctPosition { color: var(--text); line-height: 20px; margin-top: 2px; }
+.ctReach { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 4px; margin-top: 6px; font-size: 13px; line-height: 20px; min-width: 0; }
+.ctLink { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-decoration: none; min-width: 0; max-width: 100%; }
+.ctLink :deep(svg) { color: var(--muted); flex: none; }
+.ctLink:hover { color: var(--purple); }
+.ctLink.phone { white-space: nowrap; }
+.ctMail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctNone { color: var(--muted); }
+.ctNote { margin-top: 6px; color: var(--muted); font-size: 12.5px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .outcome { white-space: normal; max-width: none; }
 </style>
