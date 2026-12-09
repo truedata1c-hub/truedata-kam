@@ -20,7 +20,8 @@
             <div class="actGroupTitle">{{ g.title }} · {{ g.items.length }}</div>
             <article v-for="a in g.items" :key="a.id" class="actItem" :class="{ inactive: a.status === 'CANCELLED', clickRow: canEditActivities }"
                      @click="canEditActivities && openActivity(a)">
-              <span class="actIcon" :class="a.kind"><Icon :id="KIND_ICON[a.kind] ?? 'calendar'" :size="16" /></span>
+              <!-- Тип активности — значком; слово в подсказке и для экранного диктора, в тексте не повторяется (решение Сергея 09.12.2026). -->
+              <span class="actIcon" :class="a.kind" role="img" :aria-label="KIND[a.kind]" :title="KIND[a.kind]"><Icon :id="KIND_ICON[a.kind] ?? 'calendar'" :size="16" /></span>
               <div class="actMain">
                 <div class="actHead">
                   <div class="actTitle">{{ a.purpose || KIND[a.kind] }}</div>
@@ -32,7 +33,7 @@
                     </q-list></q-menu>
                   </button>
                 </div>
-                <div class="actMeta">{{ KIND[a.kind] }} · {{ fmtTime(a.at) }}<template v-if="a.contact_name"> · {{ a.contact_name }}<template v-if="a.contact_position">, {{ a.contact_position.toLowerCase() }}</template></template></div>
+                <div class="actMeta">{{ fmtTime(a.at) }}<template v-if="a.contact_name"> · {{ a.contact_name }}<template v-if="a.contact_position">, {{ a.contact_position.toLowerCase() }}</template></template></div>
                 <template v-if="a.outcome">
                   <div :ref="(el) => watchClamp(a.id, el as HTMLElement | null)" class="actOutcome" :class="{ open: expanded.has(a.id) }"><b>Итог:</b> {{ a.outcome }}</div>
                   <button v-if="clamped.has(a.id) || expanded.has(a.id)" class="actMore" @click.stop="toggleOutcome(a.id)">{{ expanded.has(a.id) ? 'Свернуть' : 'Показать полностью' }}</button>
