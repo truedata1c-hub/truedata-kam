@@ -123,6 +123,8 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const locked = await lockCampaign(tx, ctx, campaignId, ifMatch);
   await visibleCampaign(tx, ctx, campaignId);
   if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
+  // Отправляет ответственный КАМ или его заместитель; руководитель — только пока сеть без КАМа (решение Сергея 10.12.2026).
+  if (!actsAsOwner(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden('Отправляет на согласование ответственный КАМ кампании или его заместитель.');
   if (locked.stage !== 'NEGOTIATION') throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Отправить на согласование можно с этапа «Переговоры с сетью».', { stage: locked.stage });
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   if (comment.length > 2000) throw tooLong('comment', 'Комментарий для согласующих', 2000);
@@ -214,7 +216,15 @@ const hasApprove = (user: string, client: string) =>
  * на свои даты, заместителем может быть любой сотрудник). Снятая у исполнителя роль снимает право и с его заместителя.
  * Действующий КАМ сети (`owner`) не решает шаги своей кампании, даже если стал им после отправки, и не передаёт это право заместителю.
  */
-async function decisionRight(q: Q, ctx: Ctx, candidates: string[], owner: string | null): Promise<{ ok: boolean; forUser: string | null; noRight?: boolean }> {
+async function decisionRight(q: Q, ctx: Ctx, candidates: string[], owner: string | null, approvalId?: string): Promise<{ ok: boolean; forUser: string | null; noRight?: boolean; decidedStep?: number }> {
+  // Один человек — один шаг маршрута (решение Сергея 10.12.2026): кто уже решал шаг этого раунда, сам или за другого,
+  // другой шаг не решает — даже если стал согласующим по замещению.
+  if (approvalId) {
+    const done = (await q.query<{ position: number }>(
+      "select position from kam.approval_step where client_id=$1 and approval_id=$2 and decided_by=$3 and status='APPROVED' order by position limit 1",
+      [ctx.clientId, approvalId, ctx.principal.userId])).rows[0];
+    if (done) return { ok: false, forUser: null, decidedStep: done.position };
+  }
   const eligible = candidates.filter((id) => id !== owner);
   const self = eligible.includes(ctx.principal.userId);
   if (self && ctx.access.permissions.has('APPROVE')) return { ok: true, forUser: null };
@@ -240,7 +250,8 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
     "select id, position, title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='ACTIVE' for update", [ctx.clientId, a.id])).rows[0];
   if (!step || (b.step_id !== undefined && b.step_id !== step.id)) throw new ApiError(409, 'STEP_NOT_ACTIVE', 'Этот шаг уже решён. Обновите карточку.');
   if (ctx.principal.userId === a.submitted_by || ctx.principal.userId === locked.owner_id) throw new ApiError(403, 'SELF_APPROVAL', 'Нельзя согласовывать собственную кампанию.');
-  const right = await decisionRight(tx, ctx, step.candidates, locked.owner_id);
+  const right = await decisionRight(tx, ctx, step.candidates, locked.owner_id, a.id);
+  if (right.decidedStep) throw new ApiError(403, 'ALREADY_DECIDED_IN_ROUND', `Вы уже согласовали эту кампанию на шаге ${right.decidedStep}. Решение по этому шагу принимает другой согласующий.`);
   if (!right.ok && right.noRight) throw forbidden('В вашей роли нет права «Согласовывать».');
   if (!right.ok) throw forbidden('Вы не согласующий на этом шаге и не замещаете согласующего.');
   await tx.query(
@@ -348,8 +359,24 @@ export interface ToleranceResult {
   reason: string;
 }
 
+/**
+ * Шаги, которые маршрут новой версии включает, а в согласованном раунде их не было (пропущены по условиям или
+ * отсутствовали): порог инвестиций, рост к прошлому году, ROI, бренд и т. п. Пороги маршрута важнее допусков —
+ * такая версия требует повторного согласования (решение Сергея 10.12.2026). Сравнение по названию шага: шаблон
+ * могли поменять после согласования, позиции тогда не совпадают.
+ */
+export async function newRequiredSteps(q: Q, clientId: string, campaignId: string, versionId: string, senderId: string): Promise<string[]> {
+  const a = (await q.query<{ id: string }>(
+    "select id from kam.approval where client_id=$1 and campaign_id=$2 and status='APPROVED' order by round desc limit 1", [clientId, campaignId])).rows[0];
+  if (!a) return [];
+  const had = new Set((await q.query<{ title: string }>(
+    "select title from kam.approval_step where client_id=$1 and approval_id=$2 and status <> 'SKIPPED'", [clientId, a.id])).rows.map((r) => r.title));
+  const route = await computeRoute(q, clientId, campaignId, versionId, senderId);
+  return route.steps.filter((s) => s.included && !had.has(s.title)).map((s) => s.title);
+}
+
 export async function checkTolerance(q: Q, clientId: string, campaignId: string, inv: number, turn: number,
-  cells?: { brand_id: string; investment: number }[]): Promise<ToleranceResult> {
+  cells?: { brand_id: string; investment: number }[], newSteps: string[] = []): Promise<ToleranceResult> {
   const a = (await q.query<{ inv: number; turn: number; ti: number; tt: number; version_id: string; number: number }>(
     `select a.total_investment::float8 inv, a.total_turnover::float8 turn, a.tolerance_investment_pct::float8 ti, a.tolerance_turnover_pct::float8 tt, a.version_id, v.number
        from kam.approval a join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id
@@ -360,9 +387,10 @@ export async function checkTolerance(q: Q, clientId: string, campaignId: string,
   const issues: string[] = [];
   if (inv > a.inv * (1 + a.ti / 100) + 0.005) issues.push(`инвестиции ${fm(inv)} при согласованных ${fm(a.inv)}${a.ti ? ` (допуск +${a.ti} %)` : ''}`);
   if (turn < a.turn * (1 - a.tt / 100) - 0.005) issues.push(`оборот ${fm(turn)} при согласованном ${fm(a.turn)}${a.tt ? ` (допуск −${a.tt} %)` : ''}`);
+  for (const t of newSteps) issues.push(`маршрут теперь включает шаг «${t}», которого не было при согласовании`);
   const changes = await describeChanges(q, clientId, a.version_id, { inv: a.inv, turn: a.turn }, { inv, turn }, cells, fm);
   const reason = issues.length
-    ? `Изменения больше допусков согласования версии ${a.number}: ${issues.join('; ')}. Согласование сброшено — кампанию нужно отправить на согласование заново.`
+    ? `Изменения требуют повторного согласования версии ${a.number}: ${issues.join('; ')}. Согласование сброшено — кампанию нужно отправить на согласование заново.`
     : `Изменения в пределах допусков согласования версии ${a.number} — кампания осталась согласованной.`;
   return { within: !issues.length, issues, changes, approved_number: a.number, reason };
 }
@@ -427,7 +455,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
   if (current && ctx.principal.userId !== current.submitted_by && ctx.principal.userId !== c.owner_id) {
     const active = steps.find((s) => s.approval_id === current.id && s.status === 'ACTIVE');
     if (active) {
-      const right = await decisionRight(ctx.db, ctx, active.candidates, c.owner_id);
+      const right = await decisionRight(ctx.db, ctx, active.candidates, c.owner_id, current.id);
       if (right.ok) {
         const name = right.forUser ? (await ctx.db.query<{ n: string }>('select display_name n from kam.employee_profile where client_id=$1 and id=$2', [ctx.clientId, right.forUser])).rows[0]?.n ?? null : null;
         my = { step_id: active.id, for_user: name };
@@ -479,7 +507,9 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
  * Шаг s ждёт решения пользователя $2: сам (если $3 — у него есть право «Согласовывать») или как заместитель исполнителя с этим правом.
  * Автор отправки и действующий КАМ сети не решают шаги своей кампании (см. decisionRight).
  */
+// Кто уже согласовал шаг этого раунда, другой шаг не решает (один человек — один шаг, 10.12.2026) — и не видит его в очереди.
 const pendingForUser = `s.status = 'ACTIVE' and a.submitted_by <> $2 and c.owner_id is distinct from $2
+  and not exists (select 1 from kam.approval_step d where d.client_id = s.client_id and d.approval_id = s.approval_id and d.decided_by = $2 and d.status = 'APPROVED')
   and (($3::boolean and s.candidates @> array[$2::uuid]) or exists (select 1 from kam.substitution sb
        where sb.client_id = s.client_id and sb.deputy_id = $2 and sb.valid @> current_date
          and sb.user_id is distinct from c.owner_id and sb.user_id = any(s.candidates) and ${hasApprove('sb.user_id', 'sb.client_id')}))`;

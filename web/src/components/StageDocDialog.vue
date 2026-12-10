@@ -6,6 +6,15 @@
         <div class="spacer" /><button class="iconBtn" aria-label="Закрыть" @click="emit('close')"><Icon id="x-close" :size="18" /></button>
       </div>
       <div class="dlgBody">
+        <!-- Какая версия фиксируется — последняя; без этого после просмотра старой версии неясно, что подтверждено (10.12.2026). -->
+        <div v-if="version" class="banner info fixedVersion" style="margin-bottom: 12px">
+          <Icon id="info-circle" :size="15" />
+          <div>
+            <div><b>Фиксируется версия {{ version.number }}</b></div>
+            <div>Инвестиции — {{ fmtRub(version.investment) }} · ожидаемый оборот — {{ fmtRub(version.turnover) }}</div>
+            <div v-if="approvedNumber && approvedNumber !== version.number" class="cellSub">Изменения в пределах допусков относительно согласованной версии {{ approvedNumber }}.</div>
+          </div>
+        </div>
         <div class="fieldLabel">Документ<span class="req">*</span></div>
         <div v-if="eligible.length" class="docChoices">
           <label v-for="d in eligible" :key="d.id" class="choice" :class="{ on: docId === d.id }">
@@ -36,12 +45,12 @@ import { computed, ref } from 'vue';
 import { api, ApiError } from '../api';
 import { base } from '../store';
 import { useCommand } from '../command';
-import { DOC_KIND, fmtTime } from '../format';
+import { DOC_KIND, fmtRub, fmtTime } from '../format';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
-import type { Doc } from '../types';
+import type { Doc, VersionSummary } from '../types';
 
-const props = defineProps<{ action: 'CONFIRM' | 'FINALIZE'; campaignId: string; etag: string; documents: Doc[] }>();
+const props = defineProps<{ action: 'CONFIRM' | 'FINALIZE'; campaignId: string; etag: string; documents: Doc[]; version?: VersionSummary | null; approvedNumber?: number | null }>();
 const emit = defineEmits<{ close: []; done: [stage: string]; uploaded: [] }>();
 const { err, busy, run, reset: resetErr } = useCommand();
 const CFG = {

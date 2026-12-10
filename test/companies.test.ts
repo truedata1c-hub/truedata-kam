@@ -352,11 +352,19 @@ test('переход с v0.7.0: раунд, ждущий национально�
   const query = /```sql\n\s*(select c\.code, k\.number[\s\S]*?)```/.exec(ops)![1]!;
   const found = (await env.db.query<{ code: string; step: string }>(query)).rows;
   assert.deepEqual(found.map((x) => [x.code, x.step]), [['FRESH-2026', 'Национальный руководитель']]);
-  // Порядок из инструкции: заместитель национального руководителя — руководитель КАМ, затем финансовый директор.
+  // Порядок из инструкции: заместитель национального руководителя — тот, кто в раунде ещё не решал, затем финансовый директор.
+  // Руководитель КАМ уже согласовал свой шаг: второй шаг по замещению ему не дают (один человек — один шаг, 10.12.2026).
   const today = (await env.db.query<{ d: string }>('select current_date::text d')).rows[0]!.d;
-  const sub = await call(`${C(env, id)}/substitutions`, { as: k.admin, body: { user_id: national, deputy_id: headId, from: today, to: today, comment: 'Завершение раунда перед обновлением' } });
+  const headSub = await call(`${C(env, id)}/substitutions`, { as: k.admin, body: { user_id: national, deputy_id: headId, from: today, to: today, comment: 'Проверка запрета' } });
+  assert.equal(headSub.status, 201, headSub.body);
+  const twice = await decide(k.head);
+  assert.equal(twice.status, 403);
+  assert.equal(twice.json.error.code, 'ALREADY_DECIDED_IN_ROUND');
+  await call(`${C(env, id)}/substitutions/${headSub.json.id}/end`, { as: k.admin, body: {} });
+  const adminId = (await env.db.query<{ id: string }>('select id from kam.app_user where email=$1', [k.admin])).rows[0]!.id;
+  const sub = await call(`${C(env, id)}/substitutions`, { as: k.admin, body: { user_id: national, deputy_id: adminId, from: today, to: today, comment: 'Завершение раунда перед обновлением' } });
   assert.equal(sub.status, 201, sub.body);
-  assert.equal((await decide(k.head)).status, 200);
+  assert.equal((await decide(k.admin)).status, 200);
   assert.equal((await decide(k.cfo)).json.stage, 'APPROVED');
   // Обновление: миграции 014 и 015 не меняют завершённый раунд и его историю.
   await env.db.query(await fs.readFile('migrations/014_demo_show_routes.sql', 'utf8'));
@@ -366,7 +374,7 @@ test('переход с v0.7.0: раунд, ждущий национально�
   const history = (await env.db.query<{ title: string; status: string; decided_by: string; decided_for: string | null }>(
     'select title, status, decided_by, decided_for from kam.approval_step where client_id=$1 and campaign_id=$2 order by position', [id, cid])).rows;
   assert.deepEqual(history.map((x) => [x.title, x.status]), [['Руководитель КАМ', 'APPROVED'], ['Национальный руководитель', 'APPROVED'], ['Финансовый директор', 'APPROVED']]);
-  assert.equal(history[1]!.decided_by, headId);
+  assert.equal(history[1]!.decided_by, adminId);
   assert.equal(history[1]!.decided_for, national, 'в истории видно решение по замещению');
   assert.equal((await call(`${C(env, id)}/campaigns/${cid}`, { as: k.kam })).json.stage, 'APPROVED');
   assert.deepEqual((await env.db.query(query)).rows, [], 'незавершённых раундов не осталось');

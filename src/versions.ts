@@ -7,7 +7,7 @@ import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { type Period, type Split, periodsFor, quartersOf, yearBack } from './periods.js';
 import { thresholds, type Thresholds } from './settings.js';
-import { checkTolerance, notifyVersionChanged, type ToleranceResult } from './approval.js';
+import { checkTolerance, newRequiredSteps, notifyVersionChanged, type ToleranceResult } from './approval.js';
 
 const VERSION_STAGES = ['NEGOTIATION', 'APPROVED'];
 const MAX_AMOUNT = 1e12;
@@ -109,14 +109,6 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   }
   const totalInv = money(cells.reduce((a, x) => a + x.investment, 0));
   const totalTurn = money(cells.reduce((a, x) => a + x.turnover, 0));
-  // Версия больше допусков сбросит согласование: сначала предупреждаем КАМа и сохраняем только после подтверждения
-  // (решение Сергея 09.12.2026).
-  if (c.stage === 'APPROVED' && b.confirm_reset !== true) {
-    const t = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn, cells);
-    if (!t.within) throw new ApiError(409, 'APPROVAL_RESET_CONFIRM',
-      `Изменения больше допусков согласования версии ${t.approved_number}: ${t.issues.join('; ')}. Если сохранить версию, согласование сбросится и кампанию нужно будет отправить на согласование заново.`,
-      { issues: t.issues, changes: t.changes, approved_number: t.approved_number });
-  }
   const number = ((await tx.query<{ n: number }>('select coalesce(max(number),0)::int n from kam.offer_version where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n) + 1;
   const id = randomUUID();
   await tx.query(
@@ -131,12 +123,21 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     [ctx.clientId, id, JSON.stringify(cells)]);
   for (const [brand, note] of notes) await tx.query('insert into kam.offer_version_brand_note(client_id, version_id, brand_id, note) values ($1,$2,$3,$4)', [ctx.clientId, id, brand, note]);
   for (const d of docs) await tx.query('insert into kam.offer_version_document(client_id, version_id, document_id) values ($1,$2,$3)', [ctx.clientId, id, d]);
-  await campaignEvent(tx, ctx, campaignId, 'VERSION_CREATED', { comment: comment || null, payload: { number, total_investment: totalInv, total_turnover: totalTurn } });
-  // После «Согласовано внутри»: в допусках этап сохраняется, иначе кампания возвращается в переговоры (ТЗ §4).
+  // После «Согласовано внутри»: в допусках и без новых шагов маршрута этап сохраняется, иначе кампания возвращается
+  // в переговоры (ТЗ §4). Пороги маршрута важнее допусков (решение Сергея 10.12.2026): маршрут считается по уже
+  // записанной версии, поэтому проверка — после вставки; отказ ниже откатывает транзакцию вместе с версией.
   let stage = c.stage;
   let tolerance: ToleranceResult | null = null;
   if (c.stage === 'APPROVED') {
-    tolerance = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn, cells);
+    const newSteps = await newRequiredSteps(tx, ctx.clientId, campaignId, id, c.owner_id ?? ctx.principal.userId);
+    tolerance = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn, cells, newSteps);
+    // Сброс согласования — только после подтверждения КАМа (решение Сергея 09.12.2026).
+    if (!tolerance.within && b.confirm_reset !== true) throw new ApiError(409, 'APPROVAL_RESET_CONFIRM',
+      `Изменения требуют повторного согласования версии ${tolerance.approved_number}: ${tolerance.issues.join('; ')}. Если сохранить версию, согласование сбросится и кампанию нужно будет отправить на согласование заново.`,
+      { issues: tolerance.issues, changes: tolerance.changes, approved_number: tolerance.approved_number, new_steps: newSteps });
+  }
+  await campaignEvent(tx, ctx, campaignId, 'VERSION_CREATED', { comment: comment || null, payload: { number, total_investment: totalInv, total_turnover: totalTurn } });
+  if (c.stage === 'APPROVED' && tolerance) {
     if (tolerance.within) await campaignEvent(tx, ctx, campaignId, 'VERSION_WITHIN_TOLERANCE', { comment: tolerance.reason, payload: { number, changes: tolerance.changes } });
     else {
       await tx.query("update kam.approval set status='SUPERSEDED' where client_id=$1 and campaign_id=$2 and status='APPROVED'", [ctx.clientId, campaignId]);

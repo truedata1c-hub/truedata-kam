@@ -128,11 +128,11 @@
     <q-dialog v-if="resetAsk" :model-value="true" @hide="resetAsk = null">
       <div class="q-card tdDialog narrow">
         <div class="dlgHead"><div><div class="dlgTitle">Сбросить согласование?</div>
-          <div class="dlgSub">Изменения больше допусков согласования версии {{ resetAsk.approved_number }}</div></div>
+          <div class="dlgSub">Изменения требуют повторного согласования версии {{ resetAsk.approved_number }}</div></div>
           <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
           <p><b>Что изменится:</b> {{ resetAsk.changes }}.</p>
-          <p><b>Больше допусков:</b> {{ resetAsk.issues.join('; ') }}.</p>
+          <p><b>Почему:</b> {{ resetAsk.issues.join('; ') }}.</p>
           <p>Если сохранить версию, кампания вернётся на этап «Переговоры с сетью», а согласующие получат уведомление. Новую версию нужно будет отправить на согласование заново.</p>
         </div>
         <div class="dlgFoot"><button v-close-popup class="tdBtn">Вернуться к правке</button><button class="tdBtn primary" :disabled="busy" @click="save(true)">Сохранить и сбросить согласование</button></div>

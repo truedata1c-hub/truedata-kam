@@ -162,7 +162,7 @@ test('полный маршрут, «Согласование», отзыв по
   assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'ilya.ivanov' })).json.stage, 'APPROVED', 'без подтверждения ничего не изменилось');
   const grown = await addVersion('ilya.ivanov', cid, 5_000_000, 'Рост', 10, { confirm_reset: true });
   assert.equal(grown.stage, 'NEGOTIATION');
-  assert.match(grown.tolerance.reason, /больше допусков/);
+  assert.match(grown.tolerance.reason, /требуют повторного согласования/);
   const resetNote = await env.db.query(`select n.title from kam.notification n where n.client_id=$1 and n.campaign_id=$2 and n.kind='VERSION_CHANGED' order by n.created_at desc limit 1`, [env.demo, cid]);
   assert.match(resetNote.rows[0].title, /^Согласование сброшено/);
   const card = await call(`${C(env)}/campaigns/${cid}`, { as: 'ilya.ivanov' });
@@ -477,4 +477,67 @@ test('согласующий отменяет своё согласование,
   assert.equal((await decide('sergey.volkov', cid, 'APPROVE', 'Уточнил, ок')).status, 200);
   assert.equal((await decide('olga.morozova', cid, 'APPROVE')).status, 200);
   assert.equal((await approvalOf('sergey.volkov', cid)).can_revoke, null);
+});
+
+// Решения Сергея 10.12.2026 по проверке codex: отправитель, один человек — один шаг, пороги маршрута важнее допусков.
+
+test('10.12: руководитель при закреплённой сети не отправляет кампанию КАМа — ни кнопки, ни API', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Годовые условия', 6_000_000, { from: '2031-01-01', to: '2031-12-31' });
+  const card = (await call(`${C(env)}/campaigns/${cid}`, { as: 'elena.sokolova' })).json;
+  assert.ok(!card.actions.includes('SUBMIT'), 'у руководителя нет действия «Отправить»');
+  const r = await submit('elena.sokolova', cid);
+  assert.equal(r.status, 403, r.body);
+  assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json.stage, 'NEGOTIATION');
+  assert.ok((await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json.actions.includes('SUBMIT'));
+});
+
+test('10.12: один человек — один шаг; заместитель-руководитель отправляет, его шаг не достаётся национальному руководителю дважды', async () => {
+  const today = (await one<{ d: string }>('select current_date::text d')).d;
+  const sub = await call(`${C(env)}/substitutions`, { as: 'anna.smirnova', body: { deputy_id: await userId('elena.sokolova'), from: today, to: today, comment: 'Отпуск' } });
+  assert.equal(sub.status, 201, sub.body);
+  try {
+    const cid = await campaignWithVersion('elena.sokolova', 'Ригла', 'Годовые условия', 6_000_000, { from: '2032-01-01', to: '2032-12-31' });
+    const pre = (await approvalOf('elena.sokolova', cid)).preview;
+    const people = pre.steps.filter((s: any) => s.included && !s.error).flatMap((s: any) => s.candidates.map((c: any) => c.name));
+    assert.equal(new Set(people).size, people.length, `в маршруте нет повторов: ${people.join(', ')}`);
+    const r = await submit('elena.sokolova', cid);
+    if (pre.problems.length) {
+      assert.equal(r.status, 422, 'выше никого нет — отправка отклонена с объяснением');
+      assert.match(r.json.error.message, /уже согласует на шаге 1/);
+    } else {
+      assert.equal(r.status, 201, r.body);
+      const steps = (await approvalOf('elena.sokolova', cid)).current.steps.filter((s: any) => s.status !== 'SKIPPED');
+      const names = steps.flatMap((s: any) => s.candidate_users.map((u: any) => u.name));
+      assert.equal(new Set(names).size, names.length);
+    }
+  } finally {
+    await call(`${C(env)}/substitutions/${sub.json.id}/end`, { as: 'anna.smirnova', body: {} });
+  }
+});
+
+test('10.12: пороги маршрута важнее допусков — переход 9,9 → 10,05 млн ₽ требует финансового директора', async () => {
+  const tpl = await one<{ tol: number }>("select tolerance_investment_pct::float8 tol from kam.route_template t where t.name='Годовые условия' and t.client_id=$1", [env.demo]);
+  await env.db.query("update kam.route_template set tolerance_investment_pct=2 where client_id=$1 and name='Годовые условия'", [env.demo]);
+  try {
+    const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Годовые условия', 9_900_000, { from: '2033-01-01', to: '2033-12-31' });
+    assert.equal((await submit('anna.smirnova', cid)).status, 201);
+    assert.equal((await decide('elena.sokolova', cid, 'APPROVE')).status, 200);
+    assert.equal((await decide('olga.morozova', cid, 'APPROVE')).json.stage, 'APPROVED');
+    const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'anna.smirnova' })).json;
+    const brand = await id('brand', 'Кардиовел');
+    const per = 10_050_000 / draft.periods.length;
+    const body = { cells: draft.periods.map((p: { key: string }) => ({ brand_id: brand, period_key: p.key, investment: per, turnover: per * 10 })), justification: 'Сеть просит больше' };
+    const ask = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body });
+    assert.equal(ask.status, 409, ask.body);
+    assert.equal(ask.json.error.code, 'APPROVAL_RESET_CONFIRM');
+    assert.match(ask.json.error.message, /шаг «Финансовый директор»/);
+    assert.equal((await one<{ n: number }>('select count(*)::int n from kam.offer_version where client_id=$1 and campaign_id=$2', [env.demo, cid])).n, 1, 'версия без подтверждения не сохранена');
+    const ok = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: { ...body, confirm_reset: true } });
+    assert.equal(ok.status, 201, ok.body);
+    assert.equal(ok.json.stage, 'NEGOTIATION');
+    const pre = (await approvalOf('anna.smirnova', cid)).preview;
+    assert.ok(pre.steps.find((s: any) => s.title === 'Финансовый директор').included, 'при повторной отправке в маршруте есть финансовый директор');
+  } finally {
+    await env.db.query("update kam.route_template set tolerance_investment_pct=$2 where client_id=$1 and name='Годовые условия'", [env.demo, tpl.tol]);
+  }
 });

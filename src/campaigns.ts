@@ -200,7 +200,7 @@ function actionsFor(ctx: Ctx, c: { stage: Stage; owner_id: string | null; last_o
   if (edit && CANCELLABLE.includes(c.stage) && (c.stage !== 'APPROVAL' || sender)) a.push('CANCEL');
   if (edit && c.stage === 'FINAL') a.push('CLOSE');
   if (edit && (EDITABLE_STAGES.includes(c.stage) || c.stage === 'APPROVED')) a.push('NEW_VERSION');
-  if (edit && c.stage === 'NEGOTIATION') a.push('SUBMIT');
+  if (sender && c.stage === 'NEGOTIATION') a.push('SUBMIT');
   if (edit && c.stage === 'APPROVED') a.push('CONFIRM');
   if (edit && c.stage === 'CONFIRMED') a.push('FINALIZE');
   if (edit && c.stage !== 'CANCELLED' && c.stage !== 'CLOSED') a.push('UPLOAD');
@@ -439,7 +439,8 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
     'update kam.campaign set stage=$3, stage_changed_at=now(), cancel_reason=$4 where client_id=$1 and id=$2',
     [ctx.clientId, id, to, to === 'CANCELLED' ? comment : null]);
   // Версия фиксируется вместе с документом этапа: подтверждённые сетью и финальные условия — это конкретная версия разбивки.
-  // После «Согласовано внутри» новые версии не создаются, поэтому последняя версия и есть согласованная.
+  // Фиксируется последняя версия: после «Согласовано внутри» новая версия в пределах допусков и без новых шагов маршрута
+  // сохраняет согласование (решения Сергея 09.12 и 10.12.2026), и сеть подтверждает именно её. Окно подтверждения показывает её номер.
   let version: { id: string; number: number } | undefined;
   if (action === 'CONFIRM' || action === 'FINALIZE') {
     version = (await tx.query<{ id: string; number: number }>(

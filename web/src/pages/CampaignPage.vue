@@ -173,7 +173,7 @@
     </div>
 
     <VersionEditor v-if="editorOpen" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" @close="editorOpen = false" @saved="afterVersion" />
-    <StageDocDialog v-if="stageDoc" :action="stageDoc" :campaign-id="c.id" :etag="etag" :documents="documents" @close="stageDoc = null" @uploaded="loadDocs" @done="afterStageDoc" />
+    <StageDocDialog v-if="stageDoc" :action="stageDoc" :campaign-id="c.id" :etag="etag" :documents="documents" :version="versions[0] ?? null" :approved-number="approval?.rounds.find((r) => r.status === 'APPROVED')?.version ?? null" @close="stageDoc = null" @uploaded="loadDocs" @done="afterStageDoc" />
     <EditCampaignDialog v-if="editDlg" :campaign="c" :etag="etag" @close="editDlg = false" @saved="afterSave" />
     <q-dialog v-if="cancelDlg" :model-value="true" persistent @hide="cancelDlg = false">
       <div class="q-card tdDialog narrow">
