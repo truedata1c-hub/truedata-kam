@@ -225,6 +225,11 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
   const taken = (id: string) => excluded.has(id) || used.has(id);
   /** Первый руководитель выше по цепочке с правом согласования, кроме автора, ответственного и уже стоящих в маршруте. */
   const escalate = (chain: string[]) => chain.map(eligible).find((u) => u && u.approve && !taken(u.id));
+  // Короткие тексты для людей (решение Сергея 10.12.2026): передача выше — спокойная строка «Передан выше: …»,
+  // проблема — «Некому согласовать: …». Без «сам/сама»: род неизвестен.
+  const reason = (id: string) => id === submitterId ? 'отправитель' : id === camp.owner_id ? 'ответственный КАМ'
+    : used.has(id) ? `уже на шаге ${used.get(id)}` : 'без права согласования';
+  const NOBODY_ABOVE = 'выше по оргструктуре никого';
   return steps.map((s, i) => {
     const base = {
       position: i + 1, title: s.title, assignee_rule: assigneeText(s.assignee, d),
@@ -241,18 +246,15 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
       const chainStart = camp.owner_id ?? camp.last_owner_id ?? null;
       const chain = chainStart ? chainOf(chainStart) : [];
       const target = chain[a.level - 1];
-      if (!target) error = a.level === 1 ? 'У ответственного не указан руководитель.' : `У ответственного нет руководителя уровня ${a.level}.`;
+      if (!target) error = a.level === 1 ? 'Некому согласовать: у ответственного КАМа не указан руководитель.' : `Некому согласовать: у ответственного КАМа нет руководителя ${a.level}-го уровня.`;
       else {
         const t = eligible(target);
         if (t && t.approve && !taken(t.id)) candidates = [t];
         else {
           const up = escalate(chain.slice(a.level));
-          const who = d.users.get(target)?.name ?? 'Руководитель';
-          // Без «сам отправил»: род неизвестен, а смысл — согласовывать собственную отправку нельзя (09.12.2026).
-          const why = excluded.has(target) ? 'ведёт или отправляет кампанию сам, а согласовывать собственную отправку нельзя'
-            : used.has(target) ? `уже согласует на шаге ${used.get(target)}, а один человек согласует только один шаг` : 'без права согласования';
-          if (up) { candidates = [up]; note = `${who} ${why} — шаг передан руководителю следующего уровня.`; }
-          else error = `${who} ${why}, а выше по оргструктуре нет руководителя с правом согласования.`;
+          const who = `${d.users.get(target)?.name ?? 'Руководитель'} — ${reason(target)}`;
+          if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
+          else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
         }
       }
     } else if (a.kind === 'ROLE') {
@@ -263,19 +265,19 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
         const role = d.roles.get(a.role_id)?.name ?? '—';
         if (visible.length) {
           const up = escalate(chainOf(submitterId));
-          const who = visible.every((u) => excluded.has(u.id)) ? 'автор' : 'уже согласует на другом шаге маршрута';
-          if (up) { candidates = [up]; note = `Единственный согласующий с ролью «${role}» — ${who}; шаг передан руководителю автора.`; }
-          else error = `Единственный согласующий с ролью «${role}» — ${who}, а руководителя с правом согласования, которого нет в маршруте, нет.`;
-        } else error = `Нет активных пользователей с ролью «${role}»${a.scoped ? ' и доступом к этой сети' : ''}.`;
+          const who = visible.length === 1 ? `${visible[0]!.name} — ${reason(visible[0]!.id)}` : `все с ролью «${role}» уже в маршруте или отправляют кампанию`;
+          if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
+          else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
+        } else error = `Некому согласовать: нет сотрудников с ролью «${role}»${a.scoped ? ' и доступом к этой сети' : ''}.`;
       }
     } else {
       const u = eligible(a.user_id);
-      if (!u || !u.approve) error = 'Указанный в шаге пользователь отключён или не может согласовывать.';
+      if (!u || !u.approve) error = 'Некому согласовать: сотрудник из шага отключён или без права согласования.';
       else if (taken(u.id)) {
         const up = escalate(chainOf(submitterId));
-        const who = excluded.has(u.id) ? 'автор' : `уже согласует на шаге ${used.get(u.id)}`;
-        if (up) { candidates = [up]; note = `${u.name} — ${who}; шаг передан руководителю автора.`; }
-        else error = `${u.name} — ${who}, а руководителя с правом согласования, которого нет в маршруте, нет.`;
+        const who = `${u.name} — ${reason(u.id)}`;
+        if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
+        else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
       } else candidates = [u];
     }
     candidates.sort((x, y) => x.name.localeCompare(y.name, 'ru'));

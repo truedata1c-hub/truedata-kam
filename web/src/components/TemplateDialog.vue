@@ -88,7 +88,7 @@
                 <div>
                   <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">не требуется</span></div>
                   <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }}</div>
-                  <div v-if="s.assign_note" class="cellSub warnText">{{ s.assign_note }}</div>
+                  <div v-if="s.assign_note" class="cellSub">{{ s.assign_note }}</div>
                   <div v-if="s.skip_reason" class="cellSub">{{ s.skip_reason }}</div>
                   <div v-if="s.error" class="cellSub badText">{{ s.error }}</div>
                 </div>

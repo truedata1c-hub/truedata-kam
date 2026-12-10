@@ -503,7 +503,7 @@ test('10.12: один человек — один шаг; заместитель
     const r = await submit('elena.sokolova', cid);
     if (pre.problems.length) {
       assert.equal(r.status, 422, 'выше никого нет — отправка отклонена с объяснением');
-      assert.match(r.json.error.message, /уже согласует на шаге 1/);
+      assert.match(r.json.error.message, /Некому согласовать: Ольга Морозова — уже на шаге 1/);
     } else {
       assert.equal(r.status, 201, r.body);
       const steps = (await approvalOf('elena.sokolova', cid)).current.steps.filter((s: any) => s.status !== 'SKIPPED');

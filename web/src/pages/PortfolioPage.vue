@@ -117,7 +117,9 @@
         <q-td :props="p"><div>{{ fmtDate(p.row.period_from) }} –</div><div>{{ fmtDate(p.row.period_to) }}</div></q-td>
       </template>
       <template #body-cell-stage="p">
-        <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span><div v-if="p.row.not_started" class="cellSub">не начата</div></q-td>
+        <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span><div v-if="p.row.not_started" class="cellSub">не начата</div>
+          <!-- Сколько кампания на этапе — видно, какие переговоры застряли (решение Сергея 10.12.2026; вместо «обновлено» под ответственным). -->
+          <div v-else-if="daysOnStage(p.row) !== null" class="cellSub" :title="`На этапе с ${fmtDate(p.row.stage_changed_at)}`">{{ daysOnStage(p.row) === 0 ? 'на этапе с сегодня' : `на этапе ${daysOnStage(p.row)} дн.` }}</div></q-td>
       </template>
       <template #body-cell-money="p">
         <q-td :props="p" class="text-right">
@@ -139,7 +141,6 @@
           <div>{{ p.row.owner_name }}</div>
           <!-- «Замещаю» — не статус кампании, а отношение к ней: не пилюля, как у этапа, а строка со значком, как «замещаю до …» в карточке (решение Сергея 10.12.2026). -->
           <div v-if="coveringOf(p.row.owner_id)" class="coverLine"><Icon id="users-01" :size="12" />замещаю до {{ fmtDate(coveringOf(p.row.owner_id)!.to) }}</div>
-          <div class="cellSub">обновлено {{ fmtDate(p.row.updated_at) }}</div>
         </q-td>
       </template>
     </q-table>
@@ -161,7 +162,7 @@ import NewCampaignDialog from '../components/NewCampaignDialog.vue';
 
 interface Row {
   version: number | null; investment: number | null; turnover: number | null; roi: number | null;
-  id: string; number: number; title: string; stage: string; period_from: string; period_to: string; control_date: string; overdue: boolean; not_started: boolean; updated_at: string;
+  id: string; number: number; title: string; stage: string; period_from: string; period_to: string; control_date: string; overdue: boolean; not_started: boolean; updated_at: string; stage_changed_at: string;
   network_name: string; network_regions: string[]; type_name: string; owner_id: string | null; owner_name: string;
 }
 interface Facets { type: Record<string, number>; network: Record<string, number>; brand: Record<string, number>; owner: Record<string, number> }
@@ -179,6 +180,13 @@ const loading = ref(false);
 let latestRequest = 0;
 const createDlg = ref(false);
 const pagination = ref({ rowsPerPage: 50, page: 1 });
+
+/** Дней на текущем этапе (календарных). У завершённых и отменённых не показываем. */
+const DAY = 86_400_000;
+function daysOnStage(r: Row): number | null {
+  if (!r.stage_changed_at || r.stage === 'CLOSED' || r.stage === 'CANCELLED') return null;
+  return Math.max(0, Math.floor((Date.now() - new Date(r.stage_changed_at).getTime()) / DAY));
+}
 
 const columns = [
   // Ширины: название кампании не ломается по слову, регионы сети обрезаются с подсказкой, даты, суммы и этап — без переноса (10.12.2026).

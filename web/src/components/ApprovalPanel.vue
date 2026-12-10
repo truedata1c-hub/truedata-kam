@@ -50,7 +50,7 @@
               <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">не требуется</span></div>
               <div class="cellSub">{{ s.assignee_rule }}<template v-if="s.condition_text"> · если {{ s.condition_text }}</template></div>
               <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }} · {{ s.deadline_days }} {{ plural(s.deadline_days, 'раб. день', 'раб. дня', 'раб. дней') }}</div>
-              <div v-if="s.assign_note" class="cellSub warnText">{{ s.assign_note }}</div>
+              <div v-if="s.assign_note" class="cellSub">{{ s.assign_note }}</div>
               <div v-if="s.skip_reason" class="cellSub">{{ s.skip_reason }}</div>
               <div v-if="s.error" class="cellSub badText">{{ s.error }}</div>
             </div>
@@ -196,7 +196,7 @@ const StepList = defineComponent({
           who ? h('div', { class: 'who' }, who) : null,
           s.status === 'ACTIVE' && s.due_date ? h('div', { class: ['cellSub', { badText: s.overdue }] }, `Срок — ${fmtDate(s.due_date!)}${s.overdue ? ' · просрочено' : ''}`) : null,
           s.status === 'ACTIVE' && s.deputies.length ? h('div', { class: 'cellSub warnText' }, s.deputies.map((d) => `${d.user} отсутствует до ${fmtDate(d.to)}, решает ${d.deputy}`).join('; ')) : null,
-          s.assign_note && !p.compact ? h('div', { class: 'cellSub warnText' }, s.assign_note) : null,
+          s.assign_note && !p.compact ? h('div', { class: 'cellSub' }, s.assign_note) : null,
           s.skip_reason && !p.compact ? h('div', { class: 'cellSub' }, s.skip_reason) : null,
           s.decision_comment ? h('div', { class: 'comment' }, s.decision_comment) : null,
         ]),

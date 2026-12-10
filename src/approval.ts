@@ -119,6 +119,13 @@ export async function notifyVersionChanged(q: Q, ctx: Ctx, campaignId: string, n
 
 // Отправка --------------------------------------------------------------------
 
+/** Одна строка о шагах без согласующего: что случилось и кто исправляет. Причина — у самого шага. */
+function brokenSummary(steps: { position: number; included: boolean; error: string | null }[]): string[] {
+  const nums = steps.filter((s) => s.included && s.error).map((s) => s.position);
+  if (!nums.length) return [];
+  return [`Отправить нельзя: ${nums.length === 1 ? `на шаге ${nums[0]}` : `на шагах ${nums.join(', ')}`} некому согласовать. Исправить может администратор — в оргструктуре или маршруте.`];
+}
+
 export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: string | undefined, b: Record<string, unknown>): Promise<CommandResult> {
   const locked = await lockCampaign(tx, ctx, campaignId, ifMatch);
   await visibleCampaign(tx, ctx, campaignId);
@@ -136,7 +143,7 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const route = await computeRoute(tx, ctx.clientId, campaignId, v.id, ctx.principal.userId);
   const broken = route.steps.filter((s) => s.included && s.error);
   if (broken.length) {
-    throw new ApiError(422, 'NO_ASSIGNEE', `Маршрут согласования не собрать — не найден согласующий. ${broken.map((s) => `шаг ${s.position} «${s.title}» — ${s.error}`).join(' ')}`, { steps: broken });
+    throw new ApiError(422, 'NO_ASSIGNEE', `${brokenSummary(route.steps)[0]} ${broken.map((s) => `Шаг ${s.position}: ${s.error}`).join(' ')}`, { steps: broken });
   }
   const round = (await tx.query<{ n: number }>('select coalesce(max(round),0)::int + 1 n from kam.approval where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n;
   const approvalId = randomUUID();
@@ -490,7 +497,8 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
           ...(!v ? ['Нет версии предложения.'] : []),
           ...(v && !v.justification.trim() ? [`В версии ${v.number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.`] : []),
           ...(v && await versionRejected(ctx.db, ctx.clientId, v.id) ? [`Отправить можно только новую версию — версия ${v.number} отклонена.`] : []),
-          ...r.steps.filter((s) => s.included && s.error).map((s) => `Шаг «${s.title}»: ${s.error}`),
+          // Причина уже написана у шага — здесь не повторяем, а говорим, что делать (решение Сергея 10.12.2026).
+          ...brokenSummary(r.steps),
         ],
       };
     } catch (e) {
