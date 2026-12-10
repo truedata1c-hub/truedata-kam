@@ -122,6 +122,11 @@ button.kpi:focus-visible { background: var(--hover); }
 .timeline time { display: block; font-size: 11px; line-height: 15px; color: var(--muted); }
 .timeline strong { display: block; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--ink); }
 .timeline span { display: block; font-size: 11px; line-height: 16px; color: var(--text-2); }
+.timeline li.clickRow { cursor: pointer; border-radius: 6px; }
+.timeline li.clickRow:hover strong, .timeline li.clickRow:focus-visible strong { color: var(--purple); }
+.timeline li.clickRow:focus-visible { outline: none; background: var(--hover); }
+.historyMore { margin-top: 2px; }
+.historyMore.open .tdIcon { transform: rotate(180deg); }
 .timeline .comment { margin-top: 3px; padding: 6px 8px; border-radius: 6px; background: var(--subtle); color: var(--text); }
 
 .actionCell { text-align: right; white-space: nowrap; }

@@ -128,7 +128,7 @@
         <!-- Документы — сразу за версиями: это бумажная сторона тех же цифр; встречи и контакты — ниже (решение 08.12.2026). -->
         <DocumentsPanel :campaign-id="c.id" :documents="documents" :can-upload="has('UPLOAD')" @changed="onDocsChanged" />
 
-        <NetworkWorkPanel :campaign-id="c.id" :network-id="c.network.id" :network-name="c.network.name" @changed="load" />
+        <NetworkWorkPanel data-focus="network" :campaign-id="c.id" :network-id="c.network.id" :network-name="c.network.name" @changed="load" />
 
         <div class="panel">
           <div class="panelHead">
@@ -159,14 +159,28 @@
       <div class="panel">
         <div class="panelHead"><div class="panelTitle">История</div></div>
         <div class="panelBody">
+          <!-- Последние события, остальное — по кнопке, без прокрутки внутри блока (решение Сергея 10.12.2026). -->
           <ul class="timeline">
-            <li v-for="(e, i) in c.events" :key="e.id" :class="{ first: i === 0 }">
-              <time>{{ fmtTime(e.at) }}</time>
-              <strong>{{ eventTitle(e) }}</strong>
-              <span>{{ e.actor_name ?? 'Система' }}</span>
-              <span v-if="e.comment" class="comment">{{ e.comment }}</span>
-            </li>
+            <template v-for="(e, i) in shownEvents" :key="e.id">
+              <!-- Встреча, звонок, письмо: итог уже есть в «Работе с сетью» — здесь строка без повтора текста, клик ведёт к ней. -->
+              <li v-if="e.kind === 'ACTIVITY_DONE'" class="clickRow" :class="{ first: i === 0 }" role="button" tabindex="0"
+                  :title="'Итог — в «Работе с сетью»'" @click="toNetwork" @keydown.enter.prevent="toNetwork" @keydown.space.prevent="toNetwork">
+                <time>{{ fmtTime(e.at) }}</time>
+                <strong>{{ eventTitle(e) }}</strong>
+                <span>{{ e.actor_name ?? 'Система' }} · итог в «Работе с сетью»</span>
+              </li>
+              <li v-else :class="{ first: i === 0 }">
+                <time>{{ fmtTime(e.at) }}</time>
+                <strong>{{ eventTitle(e) }}</strong>
+                <span>{{ e.actor_name ?? 'Система' }}</span>
+                <span v-if="e.comment" class="comment">{{ e.comment }}</span>
+              </li>
+            </template>
           </ul>
+          <button v-if="c.events.length > HISTORY_SHOWN" class="tdBtn compact historyMore" :class="{ open: historyOpen }" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
+            <Icon id="chevron-down" :size="15" />
+            <span>{{ historyOpen ? 'Свернуть историю' : `Вся история · ${c.events.length}` }}</span>
+          </button>
         </div>
       </div>
       </div>
@@ -314,6 +328,15 @@ const CHANGE_TEXT = (p: any) => (p?.changes?.length ? `Изменены: ${p.cha
 function transfer() {
   const url = c.value?.transfer_url;
   if (url) openInPlatform(url, { campaign_id: c.value!.id });
+}
+
+/** История: последние события сразу, остальные — по кнопке «Вся история» (решение Сергея 10.12.2026). */
+const HISTORY_SHOWN = 6;
+const historyOpen = ref(false);
+const shownEvents = computed(() => (historyOpen.value ? c.value?.events ?? [] : (c.value?.events ?? []).slice(0, HISTORY_SHOWN)));
+watch(() => props.id, () => { historyOpen.value = false; });
+function toNetwork() {
+  if (c.value) state.focus = { campaignId: c.value.id, target: 'network', seq: Date.now() };
 }
 
 function eventTitle(e: Campaign['events'][number]) {
