@@ -133,7 +133,9 @@
       </template>
       <template #body-cell-owner="p">
         <q-td :props="p">
-          <div class="ownerCell">{{ p.row.owner_name }}<span v-if="coveringOf(p.row.owner_id)" class="pill purple" :title="`Вы замещаете до ${fmtDate(coveringOf(p.row.owner_id)!.to)}`">замещаю</span></div>
+          <div>{{ p.row.owner_name }}</div>
+          <!-- «Замещаю» — не статус кампании, а отношение к ней: не пилюля, как у этапа, а строка со значком, как «замещаю до …» в карточке (решение Сергея 10.12.2026). -->
+          <div v-if="coveringOf(p.row.owner_id)" class="coverLine"><Icon id="users-01" :size="12" />замещаю до {{ fmtDate(coveringOf(p.row.owner_id)!.to) }}</div>
           <div class="cellSub">обновлено {{ fmtDate(p.row.updated_at) }}</div>
         </q-td>
       </template>
