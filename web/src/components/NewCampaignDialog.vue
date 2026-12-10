@@ -44,7 +44,7 @@
               <label v-for="e in entities" :key="e.id">
                 <input v-model="selected" type="checkbox" :value="e.id" />
                 <span style="flex: 1">{{ e.name }}</span>
-                <span class="mono sub">{{ cur.tax }} {{ e.inn }}</span>
+                <span class="ident sub">{{ cur.tax }} {{ e.inn }}</span>
               </label>
             </div>
             <div v-else class="banner error">У сети нет действующих юрлиц. Администратор добавляет {{ cur.tax }} в разделе «Сети и юрлица».</div>

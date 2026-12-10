@@ -221,32 +221,32 @@ onMounted(load);
 .actItem { display: grid; grid-template-columns: 32px minmax(0, 1fr); column-gap: 12px; padding: 12px 8px; border-bottom: 1px solid var(--line); border-radius: 6px; }
 .actItem:last-child { border-bottom: 0; }
 .actItem.clickRow { cursor: pointer; }
-.actItem.clickRow:hover { background: #f9fafb; }
+.actItem.clickRow:hover { background: var(--hover); }
 .actItem.inactive { opacity: 0.6; }
 .actIcon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--purple-soft); color: var(--purple); }
-.actIcon.CALL { background: #ecfdf3; color: #067647; }
-.actIcon.EMAIL { background: #eff8ff; color: #175cd3; }
+.actIcon.CALL { background: var(--green-soft); color: var(--green); }
+.actIcon.EMAIL { background: var(--blue-soft); color: var(--blue); }
 .actHead { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .actTitle { font-weight: 600; color: var(--ink); flex: 1; min-width: 0; line-height: 20px; }
-.actMeta { color: var(--muted); font-size: 12.5px; line-height: 18px; margin-top: 2px; }
+.actMeta { color: var(--muted); font-size: 12px; line-height: 18px; margin-top: 2px; }
 .actOutcome { margin-top: 6px; color: var(--text); line-height: 20px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
 .actOutcome b { font-weight: 500; color: var(--ink); }
 .actOutcome.open { display: block; -webkit-line-clamp: unset; }
-.actMore { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--purple); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.actMore { margin-top: 4px; padding: 0; border: 0; background: none; color: var(--purple); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
 .actMore:hover { text-decoration: underline; }
 .ctItem { padding: 12px 8px; border-bottom: 1px solid var(--line); border-radius: 6px; }
 .ctItem:last-of-type { border-bottom: 0; }
 .ctItem.clickRow { cursor: pointer; }
-.ctItem.clickRow:hover { background: #f9fafb; }
+.ctItem.clickRow:hover { background: var(--hover); }
 .ctItem.inactive { opacity: 0.6; }
 .ctPosition { color: var(--text); line-height: 20px; margin-top: 2px; }
-.ctReach { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 4px; margin-top: 6px; font-size: 13px; line-height: 20px; min-width: 0; }
+.ctReach { display: flex; flex-wrap: wrap; column-gap: 18px; row-gap: 4px; margin-top: 6px; font-size: 12px; line-height: 20px; min-width: 0; }
 .ctLink { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-decoration: none; min-width: 0; max-width: 100%; }
 .ctLink :deep(svg) { color: var(--muted); flex: none; }
 .ctLink:hover { color: var(--purple); }
 .ctLink.phone { white-space: nowrap; }
 .ctMail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctNone { color: var(--muted); }
-.ctNote { margin-top: 6px; color: var(--muted); font-size: 12.5px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ctNote { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .outcome { white-space: normal; max-width: none; }
 </style>

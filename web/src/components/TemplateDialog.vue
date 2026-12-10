@@ -240,7 +240,7 @@ onMounted(async () => {
 
 <style scoped>
 .tplGrid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-.previewCol { position: sticky; top: 0; border: 1px solid var(--line); border-radius: 9px; padding: 12px; background: #fcfcfd; }
+.previewCol { position: sticky; top: 0; border: 1px solid var(--line); border-radius: 9px; padding: 12px; background: var(--surface); }
 .stepsHead { display: flex; align-items: center; margin: 16px 0 8px; }
 .stepCard { border: 1px solid var(--line); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; background: #fff; }
 .stepTop { display: flex; gap: 6px; align-items: center; }
@@ -250,7 +250,7 @@ onMounted(async () => {
 .inlineCheck { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--text-2); }
 .inlineCheck input { accent-color: var(--purple); }
 .conds { margin-top: 8px; display: grid; gap: 6px; }
-.condRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 7px; background: #f9fafb; }
+.condRow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 6px 8px; border-radius: 7px; background: var(--subtle); }
 .condLabel { font-size: 12px; color: var(--text); }
 .addCond { justify-self: start; }
 .routeLine { font-size: 12px; line-height: 18px; color: var(--ink); padding: 6px 0 2px; }
@@ -268,7 +268,7 @@ onMounted(async () => {
 .routeSteps li.skipped { opacity: 0.7; }
 .stepTitle { font-weight: 600; color: var(--ink); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .who { font-size: 12px; color: var(--text); }
-.warnText { color: #b54708; }
+.warnText { color: var(--amber-text); }
 .badText { color: var(--red); }
 @media (max-width: 900px) { .tplGrid { grid-template-columns: 1fr; } .stepRow { grid-template-columns: minmax(0, 1fr) 96px; } }
 </style>

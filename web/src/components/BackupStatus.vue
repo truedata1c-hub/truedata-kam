@@ -33,6 +33,6 @@ onMounted(load);
 </script>
 
 <style scoped>
-.lastLine { padding: 8px 10px; border-radius: 8px; background: #f6fef9; color: var(--text); }
-.lastLine.bad { background: #fef3f2; color: var(--red); margin-top: 6px; }
+.lastLine { padding: 8px 10px; border-radius: 8px; background: var(--green-soft); color: var(--text); }
+.lastLine.bad { background: var(--red-soft); color: var(--red); margin-top: 6px; }
 </style>

@@ -130,20 +130,20 @@ function periodTotal(key: string): Money {
 .breakdown { overflow-x: auto; }
 .edgeShadow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 24px; pointer-events: none; border-radius: 0 8px 8px 0;
   background: linear-gradient(to right, rgba(16, 24, 40, 0), rgba(16, 24, 40, 0.08)); }
-.breakdown tr.missing td { color: var(--muted); background: #fcfcfd; }
-.breakdown tr.missing .sticky { background: #fcfcfd; }
+.breakdown tr.missing td { color: var(--muted); background: var(--surface); }
+.breakdown tr.missing .sticky { background: var(--surface); }
 .breakdown th, .breakdown td { white-space: nowrap; }
 .breakdown .num { text-align: right; font-variant-numeric: tabular-nums; }
-.breakdown .total { background: #f9fafb; }
+.breakdown .total { background: var(--subtle); }
 .breakdown .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 150px; max-width: 220px; white-space: normal; }
-.breakdown thead .sticky { background: var(--head, #f9fafb); }
-.breakdown tfoot td { border-top: 1px solid var(--line); background: #fcfcfd; }
-.breakdown tfoot .sticky { background: #fcfcfd; }
+.breakdown thead .sticky { background: var(--head); }
+.breakdown tfoot td { border-top: 1px solid var(--line); background: var(--surface); }
+.breakdown tfoot .sticky { background: var(--surface); }
 .breakdown tr.other td { color: var(--muted); }
 .brandName { font-weight: 600; color: var(--ink); }
 .cellSub { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
 td .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 170px; white-space: normal; }
-.warn { color: #b54708; font-weight: 600; }
-.bad { color: var(--red); font-weight: 600; }
-.good { color: #067647; font-weight: 600; }
+.warn { color: var(--amber-text); font-weight: 500; }
+.bad { color: var(--red); font-weight: 500; }
+.good { color: var(--green); font-weight: 500; }
 </style>

@@ -261,34 +261,34 @@ onMounted(() => { announceTitle('Аналитика'); void load(); });
 .filters { flex-wrap: wrap; margin-bottom: 12px; }
 .kpiRow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
 .kpiTile { border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 12px 14px; }
-.kpiTile.alert { border-color: #fda29b; }
+.kpiTile.alert { border-color: var(--red-line); }
 .kLabel { color: var(--text-2); font-size: 12px; }
-.kValue { color: var(--ink); font-size: 22px; font-weight: 600; margin-top: 4px; }
-.kSmall { font-size: 14px; font-weight: 500; color: var(--text-2); }
+.kValue { color: var(--ink); font-size: 18px; font-weight: 700; margin-top: 4px; }
+.kSmall { font-size: 13px; font-weight: 500; color: var(--text-2); }
 .kSub { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .grid2 > * { min-width: 0; }
 .barRow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px; gap: 10px; align-items: center; padding: 5px 0; }
-.barLabel { color: var(--text); font-size: 12.5px; }
+.barLabel { color: var(--text); font-size: 12px; }
 .barVal { display: grid; text-align: right; font-variant-numeric: tabular-nums; }
-.analytics :deep(.barTrack) { position: relative; height: 14px; border-radius: 4px; background: #f2f4f7; }
+.analytics :deep(.barTrack) { position: relative; height: 14px; border-radius: 4px; background: var(--head); }
 .analytics :deep(.bar) { height: 100%; border-radius: 0 4px 4px 0; background: var(--purple); min-width: 2px; }
-.analytics :deep(.bar.muted) { background: #98a2b3; }
-.analytics :deep(.priorTick) { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: #344054; }
+.analytics :deep(.bar.muted) { background: var(--neutral); }
+.analytics :deep(.priorTick) { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--text); }
 .legend { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); margin-left: 12px; }
 .legend .swatch { width: 12px; height: 8px; border-radius: 2px; background: var(--purple); }
-.legend .tick { width: 2px; height: 12px; border-radius: 1px; background: #344054; }
+.legend .tick { width: 2px; height: 12px; border-radius: 1px; background: var(--text); }
 .analytics :deep(.miniTable td.num) { white-space: nowrap; }
 .otherRow td { color: var(--text-2); font-style: italic; }
 .clickRow { cursor: pointer; }
 .clickRow:hover td { background: var(--hover); }
 .redText { color: var(--red); }
-.warnText { color: #b54708; }
+.warnText { color: var(--amber-text); }
 .pulseItem { padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .pulseItem:last-child { border-bottom: 0; }
 .pulseItem:hover { background: var(--hover); }
-.pulseHead { display: flex; gap: 6px; align-items: baseline; font-size: 12.5px; color: var(--ink); }
+.pulseHead { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--ink); }
 .pulseHead time { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.pulseText { color: var(--text); margin-top: 2px; font-size: 12.5px; }
+.pulseText { color: var(--text); margin-top: 2px; font-size: 12px; }
 @media (max-width: 1200px) { .kpiRow { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } }
 </style>

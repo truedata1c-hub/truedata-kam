@@ -14,7 +14,7 @@
         <span style="font-weight: 500">{{ p.row.name }}</span>
         <span v-if="p.row.demo" class="pill purple nw" style="margin-left: 6px">демо</span>
         <span v-if="p.row.disabled" class="pill red" style="margin-left: 6px">отключена</span>
-        <div class="muted mono">{{ p.row.code }}</div>
+        <div class="muted ident">{{ p.row.code }}</div>
       </q-td></template>
       <template #body-cell-brand="p"><q-td :props="p"><span class="nw">{{ BRAND_LABEL[(p.row as CompanyRow).brand] }}</span><div class="muted">{{ p.row.seller_entity || 'юрлицо не указано' }}</div></q-td></template>
       <template #body-cell-country="p"><q-td :props="p">{{ COUNTRY_LABEL[(p.row as CompanyRow).country] }} · {{ p.row.currency }}<div class="muted nw">{{ LOGIN_LABEL[(p.row as CompanyRow).login_mode] }}</div></q-td></template>
@@ -61,7 +61,7 @@
     <!-- Карточка компании -->
     <q-dialog v-if="card" :model-value="true" persistent @hide="card = null">
       <div class="q-card tdDialog wide tabbed">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ card.name }} <span class="muted mono">{{ card.code }}</span></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ card.name }} <span class="muted ident">{{ card.code }}</span></div>
           <div class="dlgSub">{{ card.members }} {{ plural(card.members, 'сотрудник', 'сотрудника', 'сотрудников') }} · {{ card.campaigns }} {{ plural(card.campaigns, 'кампания', 'кампании', 'кампаний') }}{{ card.me_member ? ' · у вас есть роль в компании' : '' }}</div></div>
           <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
         <!-- Вкладки над прокручиваемой областью, у области постоянная высота: окно не меняет размер при переключении. -->
@@ -86,7 +86,7 @@
             <table class="miniTable" style="width: 100%; margin-bottom: 14px">
               <thead><tr><th>Администратор</th><th>Почта</th></tr></thead>
               <tbody>
-                <tr v-for="a in card.admins" :key="a.id"><td>{{ a.display_name }}</td><td class="mono">{{ a.email }}</td></tr>
+                <tr v-for="a in card.admins" :key="a.id"><td>{{ a.display_name }}</td><td class="ident">{{ a.email }}</td></tr>
                 <tr v-if="!card.admins.length"><td colspan="2" class="muted">Администраторов нет.</td></tr>
               </tbody>
             </table>
@@ -149,7 +149,7 @@
     <q-dialog v-if="shownPassword" :model-value="true" @hide="shownPassword = null">
       <div class="q-card tdDialog narrow">
         <div class="dlgHead"><div><div class="dlgTitle">Временный пароль</div><div class="dlgSub">{{ shownPassword.email }} — пароль показывается один раз, при первом входе его нужно сменить.</div></div></div>
-        <div class="dlgBody"><div class="mono" style="font-size: 16px; user-select: all">{{ shownPassword.password }}</div></div>
+        <div class="dlgBody"><div class="mono" style="font-size: 15px; user-select: all">{{ shownPassword.password }}</div></div>
         <div class="dlgFoot"><button v-close-popup class="tdBtn primary">Готово</button></div>
       </div>
     </q-dialog>

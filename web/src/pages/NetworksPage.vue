@@ -23,7 +23,7 @@
       </template>
       <template #body-cell-entities="p">
         <q-td :props="p">
-          <div v-for="e in p.row.legal_entities.slice(0, 3)" :key="e.id" :class="{ muted: !e.active }"><span class="mono">{{ e.inn }}</span> · {{ e.name }}</div>
+          <div v-for="e in p.row.legal_entities.slice(0, 3)" :key="e.id" :class="{ muted: !e.active }"><span class="ident">{{ e.inn }}</span> · {{ e.name }}</div>
           <div v-if="p.row.legal_entities.length > 3" class="cellSub">и ещё {{ p.row.legal_entities.length - 3 }}</div>
           <span v-if="!p.row.legal_entities.length" class="pill amber">нет {{ cur.tax }}</span>
         </q-td>
@@ -62,7 +62,7 @@
                 <thead><tr><th style="width: 130px">{{ cur.tax }}</th><th>Наименование</th><th style="width: 130px"></th></tr></thead>
                 <tbody>
                   <tr v-for="e in current?.legal_entities ?? []" :key="e.id" :class="{ inactive: !e.active }">
-                    <td class="mono mid">{{ e.inn }}</td><td class="mid">{{ e.name }}</td>
+                    <td class="ident mid">{{ e.inn }}</td><td class="mid">{{ e.name }}</td>
                     <td class="actionCell"><button class="tdBtn compact" :disabled="busy" @click="toggleEntity(e)">{{ e.active ? 'Сделать неактивным' : 'Вернуть' }}</button></td>
                   </tr>
                   <tr v-if="!current?.legal_entities.length"><td colspan="3" class="muted">Юрлиц нет. Добавьте {{ cur.tax }} — без них кампанию по сети создать нельзя.</td></tr>

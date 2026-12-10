@@ -36,13 +36,13 @@ button.kpi:focus-visible { background: var(--hover); }
 .stagePath button { all: unset; box-sizing: border-box; cursor: pointer; flex: 1 1 auto; min-width: min-content; display: flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 8px; color: var(--text-2); }
 .stagePath button:hover { background: var(--hover); }
 .stagePath button:focus-visible { background: var(--hover); }
-.stagePath .n { flex: none; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: #f2f4f7; color: var(--ink); font-variant-numeric: tabular-nums; }
-.stagePath .l { font-size: 11.5px; line-height: 15px; font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.stagePath .n { flex: none; min-width: 22px; height: 22px; padding: 0 6px; box-sizing: border-box; border-radius: 11px; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--head); color: var(--ink); font-variant-numeric: tabular-nums; }
+.stagePath .l { font-size: 11px; line-height: 15px; font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .stagePath button.empty { color: var(--muted); }
 .stagePath button.empty .n { background: #fff; border: 1px solid var(--line); color: var(--muted); }
 .stagePath button.active { background: var(--purple-soft); color: var(--purple); }
 .stagePath button.active .n { background: var(--purple); color: #fff; border-color: var(--purple); }
-.stagePath .sep { flex: none; color: #c4c9d2; }
+.stagePath .sep { flex: none; color: var(--icon-faint); }
 /* Этап переговоров вместе с частью «не начаты»: один блок, разделённый тонкой чертой; часть — тише и мельче этапа. */
 .stagePath .stageGroup { display: flex; align-items: center; flex: 1 1 auto; min-width: min-content; }
 .stagePath .stageGroup > button:first-child { flex: 0 1 auto; }
@@ -58,11 +58,11 @@ button.kpi:focus-visible { background: var(--hover); }
 @container (max-width: 980px) {
   .kpiGrid.compact { gap: 6px; }
   .kpiGrid.compact .kpi { padding: 8px 10px 9px; }
-  .kpiGrid.compact .kpiValue { font-size: 16px; line-height: 22px; }
+  .kpiGrid.compact .kpiValue { font-size: 16px; line-height: 22px; } /* ui-scale-exception: автоподбор ряда KPI, решение Сергея 07.12.2026 */
 }
 @container (max-width: 760px) {
   .kpiGrid.compact .kpiValue { font-size: 15px; line-height: 21px; }
-  .kpiGrid.compact .kpiLabel { font-size: 10px; line-height: 14px; }
+  .kpiGrid.compact .kpiLabel { font-size: 10px; line-height: 14px; } /* ui-scale-exception: автоподбор ряда KPI, решение Сергея 07.12.2026 */
 }
 @container (max-width: 980px) {
   .stagePath .l { font-size: 11px; line-height: 14px; }
@@ -85,7 +85,7 @@ button.kpi:focus-visible { background: var(--hover); }
 .headTop .headTitle { min-width: 0; flex: 1 1 260px; }
 .headTitle { font-size: 15px; line-height: 21px; font-weight: 600; color: var(--ink); }
 .metaTags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.metaTag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; background: #f2f4f7; color: var(--text-2); font-size: 11.5px; white-space: nowrap; }
+.metaTag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--head); color: var(--text-2); font-size: 11px; white-space: nowrap; }
 .metaTag.red { background: var(--red-soft); color: var(--red); }
 .metaTag.purple { background: var(--purple-soft); color: var(--purple); }
 .coverBanner { margin-bottom: 12px; }
@@ -95,8 +95,8 @@ button.kpi:focus-visible { background: var(--hover); }
 .steps { display: grid; grid-template-columns: repeat(5, auto); gap: 6px; margin-top: 14px; }
 .step { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 8px; border-radius: 8px; color: var(--muted); }
 .step .num { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; border: 1px solid var(--control); background: #fff; color: var(--muted); }
-.step .txt { font-size: 11.5px; line-height: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
-.step.done .num { background: #f2f4f7; border-color: #f2f4f7; color: var(--text-2); }
+.step .txt { font-size: 11px; line-height: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.step.done .num { background: var(--head); border-color: var(--head); color: var(--text-2); }
 .step.done { color: var(--text-2); }
 .step.current { background: var(--purple-soft); color: var(--purple); }
 .step.current .num { background: var(--purple); border-color: var(--purple); color: #fff; }
@@ -110,19 +110,19 @@ button.kpi:focus-visible { background: var(--hover); }
 .panelBody { padding: 0 14px 14px; }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 
-.placeholder { border: 1px dashed var(--control); border-radius: 8px; padding: 18px; color: var(--muted); display: flex; gap: 12px; align-items: flex-start; background: #fcfcfd; }
+.placeholder { border: 1px dashed var(--control); border-radius: 8px; padding: 18px; color: var(--muted); display: flex; gap: 12px; align-items: flex-start; background: var(--surface); }
 
 /* История кампании — вертикальная лента с маркерами. */
 .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
 .timeline li { position: relative; padding: 0 0 14px 18px; }
 .timeline li::before { content: ''; position: absolute; left: 4px; top: 6px; bottom: -6px; width: 1px; background: var(--line); }
 .timeline li:last-child::before { display: none; }
-.timeline li::after { content: ''; position: absolute; left: 0; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: #fff; border: 2px solid #98a2b3; }
+.timeline li::after { content: ''; position: absolute; left: 0; top: 4px; width: 9px; height: 9px; border-radius: 50%; background: #fff; border: 2px solid var(--neutral); }
 .timeline li.first::after { border-color: var(--purple); background: var(--purple); }
 .timeline time { display: block; font-size: 11px; line-height: 15px; color: var(--muted); }
 .timeline strong { display: block; font-size: 12px; line-height: 18px; font-weight: 600; color: var(--ink); }
-.timeline span { display: block; font-size: 11.5px; line-height: 16px; color: var(--text-2); }
-.timeline .comment { margin-top: 3px; padding: 6px 8px; border-radius: 6px; background: #f9fafb; color: var(--text); }
+.timeline span { display: block; font-size: 11px; line-height: 16px; color: var(--text-2); }
+.timeline .comment { margin-top: 3px; padding: 6px 8px; border-radius: 6px; background: var(--subtle); color: var(--text); }
 
 .actionCell { text-align: right; white-space: nowrap; }
 .actionCell .iconBtn { display: inline-grid; vertical-align: middle; }
@@ -166,8 +166,8 @@ button.kpi:focus-visible { background: var(--hover); }
 }
 .cellSub.clip { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.tdTabs.small button { height: 26px; padding: 0 9px; font-size: 11.5px; }
-.banner.warn { background: #fffaeb; color: #93370d; border-color: #fedf89; }
+.tdTabs.small button { height: 26px; padding: 0 9px; font-size: 11px; }
+.banner.warn { background: var(--amber-soft); color: var(--amber-text); border-color: var(--amber-line); }
 .miniTable .num, .miniTable th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .miniTable tr.current td { background: var(--purple-soft); }
 /* Карточка кампании: блок «Предложение» на всю ширину; шапка переносит переключатель, а не сжимает заголовок. */
@@ -177,15 +177,15 @@ button.kpi:focus-visible { background: var(--hover); }
 .miniTable td.nowrap { white-space: nowrap; }
 /* Версии предложения: строка открывает версию; «текущая» — подпись под номером, по левому краю. */
 .miniTable tr.verRow { cursor: pointer; }
-.miniTable tr.verRow:not(.current):hover td { background: #f9fafb; }
+.miniTable tr.verRow:not(.current):hover td { background: var(--hover); }
 .miniTable tr.verRow.current { cursor: default; }
-.miniTable tr.verRow:focus-visible td { background: #f9fafb; }
+.miniTable tr.verRow:focus-visible td { background: var(--hover); }
 .miniTable td.changeCell { white-space: normal; overflow-wrap: anywhere; min-width: 150px; line-height: 18px; }
 .miniTable td.changeCell .cellSub { margin-top: 2px; }
 .justBlock { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .justTitle { font-weight: 600; color: var(--ink); margin-bottom: 4px; }
 .justText { white-space: pre-wrap; color: var(--text); line-height: 20px; }
-.verCurrent { color: var(--purple, #6941c6); font-weight: 600; }
+.verCurrent { color: var(--purple); font-weight: 600; }
 .kpiValue .muted { font-size: 12px; }
 a.tdBtn { text-decoration: none; }
 .tdBtn.dangerSolid { background: var(--red); border-color: var(--red); color: #fff; }
@@ -218,15 +218,15 @@ a.tdBtn { text-decoration: none; }
 
 
 /* Ошибка у конкретного поля или строки (а не плашкой внизу окна). */
-.fieldError { margin-top: 6px; font-size: 11.5px; line-height: 16px; color: var(--red); }
+.fieldError { margin-top: 6px; font-size: 11px; line-height: 16px; color: var(--red); }
 
 /* Регион сети вне справочника (старый ручной ввод) — заметен, чтобы заменить на значение из списка. */
 .regionChip { background: var(--hover); color: var(--ink); font-size: 12px; }
-.regionChip.unknown { background: var(--amber-soft, #fffaeb); color: #b54708; }
+.regionChip.unknown { background: var(--amber-soft); color: var(--amber-text); }
 
 /* Режим «от имени»: постоянная полоса над страницей, чтобы нельзя было забыть, под кем работаешь. */
 .impBar { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 8px 12px; border-radius: 10px;
-  background: var(--amber-soft); border: 1px solid #f2d49b; color: #7a4e14; font-size: 13px; }
+  background: var(--amber-soft); border: 1px solid var(--amber-line); color: var(--amber-text); font-size: 12px; }
 .impBar .spacer { flex: 1; }
 .impBar .tdBtn { flex: none; }
 
@@ -256,4 +256,4 @@ a.tdBtn { text-decoration: none; }
 .errorFlash { animation: errorFlash 2s ease-out; }
 .formError, [role="alert"] { scroll-margin: 16px; }
 .miniTable tr.clickRow { cursor: pointer; }
-.miniTable tr.clickRow:hover td { background: #f9fafb; }
+.miniTable tr.clickRow:hover td { background: var(--hover); }

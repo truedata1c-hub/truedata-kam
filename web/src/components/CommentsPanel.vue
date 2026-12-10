@@ -136,7 +136,7 @@ watch(() => composerParts.value.some((x) => x.m), () => nextTick(syncMirror));
 
 <style scoped>
 .feed { display: grid; gap: 8px; max-height: 360px; overflow-y: auto; margin-bottom: 10px; }
-.msg { padding: 8px 10px; border-radius: 8px; background: #f9fafb; }
+.msg { padding: 8px 10px; border-radius: 8px; background: var(--subtle); }
 .msg.mine { background: var(--purple-soft); }
 .msgHead { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
 .msgHead time { color: var(--muted); font-size: 11px; }

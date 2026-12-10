@@ -154,7 +154,7 @@ onMounted(async () => {
 .miniTable :deep(.selectCtl) { width: 100%; }
 
 .actionCell { white-space: nowrap; }
-.tplApplies { font-size: 11.5px; line-height: 16px; color: var(--text-2); margin-bottom: 8px; }
+.tplApplies { font-size: 11px; line-height: 16px; color: var(--text-2); margin-bottom: 8px; }
 .tplTolerance { margin-top: 8px; cursor: help; }
 .pageHead { display: flex; gap: 12px; align-items: flex-start; }
 </style>

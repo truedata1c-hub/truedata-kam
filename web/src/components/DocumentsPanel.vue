@@ -86,7 +86,7 @@
           <div class="spacer" /><a class="tdBtn" :href="fileUrl(preview, false)" download><Icon id="download-01" :size="15" /><span>Скачать</span></a>
           <button v-close-popup class="tdBtn"><Icon id="x-close" :size="15" /><span>Закрыть</span></button></div>
         <SheetView v-if="preview.sheet && !preview.previewable" :path="`${base()}/campaigns/${campaignId}/documents/${preview.id}/sheet`" />
-        <div v-else style="flex: 1; min-height: 0; background: #f2f4f7; display: grid; place-items: center">
+        <div v-else style="flex: 1; min-height: 0; background: var(--head); display: grid; place-items: center">
           <img v-if="preview.mime.startsWith('image/')" :src="fileUrl(preview, true)" :alt="preview.file_name" style="max-width: 100%; max-height: 100%; object-fit: contain" />
           <iframe v-else :src="fileUrl(preview, true)" :title="preview.file_name" style="width: 100%; height: 100%; border: 0" />
         </div>
@@ -183,7 +183,7 @@ async function doArchive() {
 .dropZone:hover { background: var(--hover); }
 .dropZone.has { border-style: solid; color: var(--text); }
 .docRow { cursor: pointer; }
-.docRow:hover td, .docRow:focus-visible td { background: #f9fafb; }
+.docRow:hover td, .docRow:focus-visible td { background: var(--hover); }
 .docRow:focus-visible { outline: none; }
 /* Имя файла — не больше двух строк; длинное слово без пробелов переносится по символам, полное имя — в подсказке. */
 .docName { font-weight: 500; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

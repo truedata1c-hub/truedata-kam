@@ -105,7 +105,7 @@ watch(() => [state.companyId, state.page, state.campaignId], () => { void load()
 
 <style scoped>
 .bell { position: relative; }
-.bellBadge { position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--red); color: #fff; font-size: 10px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
+.bellBadge { position: absolute; top: -3px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--red); color: #fff; font-size: 10.5px; font-weight: 600; display: grid; place-items: center; line-height: 1; }
 .bellMenu { width: 380px; max-width: 92vw; }
 .bellHead { display: flex; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .bellMenu { display: flex; flex-direction: column; max-height: 540px; }
@@ -121,11 +121,11 @@ watch(() => [state.companyId, state.page, state.campaignId], () => { void load()
   color: var(--text-2); background: #fff; border: 1px solid var(--line); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
 .bellItem:hover .bellRead, .bellRead:focus-visible { opacity: 1; }
 .bellRead:hover { color: var(--purple); border-color: var(--purple); }
-.bellRead:focus-visible { outline: 2px solid var(--purple); outline-offset: 1px; }
+.bellRead:focus-visible { background: var(--hover); color: var(--purple); border-color: var(--purple); }
 .bellItem .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; background: transparent; }
 .bellItem.unread .dot { background: var(--purple); }
 .bellItem .txt { display: grid; gap: 2px; min-width: 0; }
-.bellItem .t { color: var(--ink); font-size: 12.5px; line-height: 17px; }
+.bellItem .t { color: var(--ink); font-size: 12px; line-height: 17px; }
 .bellItem.unread .t { font-weight: 600; }
 .bellItem .b { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; }
 .bellItem time { color: var(--muted); font-size: 11px; }

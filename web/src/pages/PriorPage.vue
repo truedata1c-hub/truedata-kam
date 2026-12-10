@@ -229,17 +229,17 @@ onMounted(async () => {
 .changes td.added { color: var(--green); }
 .changes td.removed { color: var(--red); }
 .netRow { cursor: pointer; }
-.netRow:hover td, .netRow:focus-visible td { background: #f9fafb; }
+.netRow:hover td, .netRow:focus-visible td { background: var(--hover); }
 .netRow:focus-visible { outline: none; }
 .netRow td:first-child { font-weight: 500; }
 .netName, .brandName { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .chev { color: var(--muted); flex: none; }
 .brandRow { cursor: pointer; }
-.brandRow td { background: #fcfcfd; color: var(--text-2); }
-.brandRow:hover td, .brandRow:focus-visible td { background: #f5f6f8; }
+.brandRow td { background: var(--surface); color: var(--text-2); }
+.brandRow:hover td, .brandRow:focus-visible td { background: var(--head); }
 .brandRow:focus-visible { outline: none; }
 .brandRow td:first-child { padding-left: 30px; }
-.quarterRow td { background: #fff; color: var(--muted); font-size: 13px; }
+.quarterRow td { background: #fff; color: var(--muted); font-size: 12px; }
 .quarterRow td:first-child { padding-left: 58px; }
 .quarterName { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .quarterRow td.noData { text-align: left; color: var(--amber); }

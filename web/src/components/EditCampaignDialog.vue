@@ -30,7 +30,7 @@
               <label v-for="e in activeEntities" :key="e.id">
                 <input v-model="selected" type="checkbox" :value="e.id" />
                 <span style="flex: 1">{{ e.name }}</span>
-                <span class="mono sub">{{ cur.tax }} {{ e.inn }}</span>
+                <span class="ident sub">{{ cur.tax }} {{ e.inn }}</span>
               </label>
             </div>
           </div>

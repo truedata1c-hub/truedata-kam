@@ -143,7 +143,7 @@
                 <tbody>
                   <tr v-for="e in c.legal_entities" :key="e.id" :class="{ inactive: !e.selected }">
                     <td>{{ e.name }}<span v-if="!e.active" class="pill red" style="margin-left: 6px">неактивно</span></td>
-                    <td class="mono">{{ e.inn }}</td>
+                    <td class="ident">{{ e.inn }}</td>
                     <td><span v-if="e.selected" class="pill green">включено</span><span v-else class="muted">не включено</span></td>
                   </tr>
                 </tbody>

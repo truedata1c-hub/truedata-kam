@@ -432,18 +432,18 @@ onMounted(async () => {
 .grid th, .grid td { white-space: nowrap; }
 .grid .num { text-align: right; font-variant-numeric: tabular-nums; }
 .grid .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 160px; white-space: normal; }
-.grid thead .sticky { background: #f9fafb; }
-.grid tfoot td { background: #fcfcfd; border-top: 1px solid var(--line); }
+.grid thead .sticky { background: var(--subtle); }
+.grid tfoot td { background: var(--surface); border-top: 1px solid var(--line); }
 .cellIn input, .noteIn input { width: 112px; height: 28px; border: 1px solid var(--control); border-radius: 6px; padding: 0 8px; font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 .noteIn input { width: 200px; text-align: left; }
 .cellIn input:focus, .noteIn input:focus { outline: none; border-color: var(--purple); }
-.warnText { color: #b54708; }
+.warnText { color: var(--amber-text); }
 .radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; }
 .radioLine input { margin-top: 1px; }
 .radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
 .hl { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .hl:focus-visible { outline: none; background: var(--amber-soft); border-radius: 3px; }
 .dlgFoot { border-top: 1px solid var(--line); }
-.prevJust { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: #f9fafb; color: var(--muted); font-size: 12.5px; line-height: 18px; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
+.prevJust { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 12px; line-height: 18px; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
 .prevJustLabel { color: var(--text); font-weight: 500; }
 </style>

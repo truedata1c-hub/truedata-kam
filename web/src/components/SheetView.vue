@@ -132,9 +132,9 @@ onMounted(() => load(0));
 .sheetTable th, .sheetTable td { height: 28px; padding: 6px 8px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; font-weight: 400; background: #fff; }
 .sheetTable .num { text-align: right; font-variant-numeric: tabular-nums; }
-.sheetTable thead tr.letters th { position: sticky; top: 0; z-index: 3; height: 24px; padding: 4px 8px; background: #f9fafb; color: var(--muted); text-align: center; font-size: 11px; }
-.sheetTable thead tr.frozen th { position: sticky; z-index: 2; background: #f9fafb; font-weight: 600; }
-.sheetTable .rn { position: sticky; left: 0; z-index: 1; background: #f9fafb; color: var(--muted); text-align: right; font-size: 11px; }
+.sheetTable thead tr.letters th { position: sticky; top: 0; z-index: 3; height: 24px; padding: 4px 8px; background: var(--subtle); color: var(--muted); text-align: center; font-size: 11px; }
+.sheetTable thead tr.frozen th { position: sticky; z-index: 2; background: var(--subtle); font-weight: 600; }
+.sheetTable .rn { position: sticky; left: 0; z-index: 1; background: var(--subtle); color: var(--muted); text-align: right; font-size: 11px; }
 .sheetTable thead tr th.rn { z-index: 5; }
 .sheetTable td.ext, .sheetTable th.ext { background: var(--amber-soft); }
 .sheetTable .err { color: var(--red); }

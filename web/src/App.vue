@@ -278,7 +278,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', onHash));
 <style>
 .navItem.sub { padding-left: 22px; grid-template-columns: 15px 1fr auto; }
 .navItem.sub:disabled { color: var(--faint); cursor: default; background: transparent; }
-.navItem.sub:disabled .tdIcon { color: #c4c9d2; }
+.navItem.sub:disabled .tdIcon { color: var(--icon-faint); }
 .appShell.collapsed .navItem.sub { padding-left: 0; }
 .crumb button.crumbMid { color: var(--muted); }
 </style>
