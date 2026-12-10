@@ -541,3 +541,23 @@ test('10.12: пороги маршрута важнее допусков — п�
     await env.db.query("update kam.route_template set tolerance_investment_pct=$2 where client_id=$1 and name='Годовые условия'", [env.demo, tpl.tol]);
   }
 });
+
+test('10.12: запрос из OPERATIONS.md находит раунд старого образца, где ждущий шаг достаётся уже согласовавшему', async () => {
+  const fs = await import('node:fs/promises');
+  const ops = await fs.readFile('docs/OPERATIONS.md', 'utf8');
+  const query = /### Обновление до v0\.7\.39[\s\S]*?```sql\n([\s\S]*?)```/.exec(ops)![1]!;
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Годовые условия', 6_000_000, { from: '2034-01-01', to: '2034-12-31' });
+  assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  assert.equal((await env.db.query(query)).rowCount, 0, 'маршрут по новым правилам повторов не даёт');
+  assert.equal((await decide('elena.sokolova', cid, 'APPROVE')).status, 200);
+  // Как в раунде до v0.7.39: шаг национального руководителя заморожен на того, кто уже согласовал первый шаг.
+  await env.db.query("update kam.approval_step set candidates = array[$3::uuid] where client_id=$1 and campaign_id=$2 and position = 2", [env.demo, cid, await userId('elena.sokolova')]);
+  const found = (await env.db.query<{ step: string }>(query)).rows;
+  assert.deepEqual(found.map((r) => r.step), ['Национальный руководитель']);
+  const stuck = await decide('elena.sokolova', cid, 'APPROVE');
+  assert.equal(stuck.status, 403);
+  assert.equal(stuck.json.error.code, 'ALREADY_DECIDED_IN_ROUND');
+  assert.equal((await approvalOf('elena.sokolova', cid)).my_decision, null, 'в карточке у неё нет кнопок решения');
+  const queue = (await call(`${C(env)}/my-decisions`, { as: 'elena.sokolova' })).json.items as { campaign_id: string }[];
+  assert.ok(!queue.some((x) => x.campaign_id === cid), 'и в очереди «Ждут решения» шага нет');
+});

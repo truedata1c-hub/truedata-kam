@@ -63,6 +63,30 @@ select c.code, n.name, u.display_name as kam_1, v.display_name as kam_2,
 
 Ручной откат на конкретную версию: перезапустить workflow `deploy` для нужной ветки `release/…`.
 
+### Обновление до v0.7.39 (правила согласования 10.12.2026)
+
+С v0.7.39 один человек решает только один шаг раунда, а маршрут при отправке не ставит одного человека в два шага. Раунды, отправленные раньше, зафиксированы со старыми исполнителями: если в таком раунде единственный исполнитель ждущего шага уже согласовал другой шаг этого раунда (или стоит единственным исполнителем двух нерешённых шагов), после обновления этот шаг решить будет некому. **До выпуска** найдите такие раунды:
+
+```sql
+-- Идущие раунды, где ждущий шаг (ACTIVE/WAITING) достаётся тому, кто уже согласовал шаг этого раунда,
+-- или где один человек — единственный кандидат двух ещё не решённых шагов.
+select c.code, k.number, k.title campaign, a.round, s.position, s.title step, s.status,
+       (select string_agg(u.display_name, ', ') from kam.employee_profile u where u.client_id = s.client_id and u.id = any(s.candidates)) candidates
+  from kam.approval a
+  join kam.approval_step s on s.client_id = a.client_id and s.approval_id = a.id and s.status in ('ACTIVE','WAITING')
+  join kam.campaign k on k.client_id = a.client_id and k.id = a.campaign_id
+  join kam.client c on c.id = a.client_id
+ where a.status = 'IN_PROGRESS'
+   and (exists (select 1 from kam.approval_step d where d.client_id = s.client_id and d.approval_id = s.approval_id
+                 and d.status = 'APPROVED' and d.decided_by = any(s.candidates) and cardinality(s.candidates) = 1)
+     or exists (select 1 from kam.approval_step e where e.client_id = s.client_id and e.approval_id = s.approval_id
+                 and e.position < s.position and e.status in ('ACTIVE','WAITING') and cardinality(e.candidates) = 1
+                 and cardinality(s.candidates) = 1 and e.candidates = s.candidates))
+ order by c.code, k.number, s.position;
+```
+
+Если запрос что-то вернул: администратор компании в «Замещениях» назначает исполнителю такого шага заместителя на сегодня — сотрудника, который в этом раунде ещё не решал; заместитель решает шаг. Либо раунд можно оставить: ответственный КАМ отменит кампанию или, после возврата, отправит новую версию по новому маршруту. На свежих демо-данных запрос пуст (проверено 10.12.2026).
+
 ### Обновление с v0.7.0 до v0.7.1
 
 - **Коды компаний.** Миграция `012` приводит коды к верхнему регистру, `015` создаёт уникальность без учёта регистра. Если на стенде есть коды, различающиеся только регистром, миграция `012` до любых изменений остановит выпуск с их списком, и вернётся прежняя версия. Проверка заранее:

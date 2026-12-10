@@ -11,8 +11,9 @@
           <Icon id="info-circle" :size="15" />
           <div>
             <div><b>Фиксируется версия {{ version.number }}</b></div>
-            <div>Инвестиции — {{ fmtRub(version.investment) }} · ожидаемый оборот — {{ fmtRub(version.turnover) }}</div>
-            <div v-if="approvedNumber && approvedNumber !== version.number" class="cellSub">Изменения в пределах допусков относительно согласованной версии {{ approvedNumber }}.</div>
+            <div>Инвестиции — <span style="white-space: nowrap">{{ fmtRub(version.investment) }}</span></div>
+            <div>Ожидаемый оборот — <span style="white-space: nowrap">{{ fmtRub(version.turnover) }}</span></div>
+            <div v-if="approvedNumber && approvedNumber !== version.number" class="cellSub">В пределах допусков к согласованной версии&nbsp;{{ approvedNumber }}.</div>
           </div>
         </div>
         <div class="fieldLabel">Документ<span class="req">*</span></div>
