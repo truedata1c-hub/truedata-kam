@@ -82,7 +82,9 @@
         <div class="dlgBody">
           <div class="formGrid">
             <div><label class="fieldLabel">Формат</label><TdSelect v-model="act.kind" :options="kindOptions" aria-label="Формат" style="width: 100%" /></div>
-            <div><label class="fieldLabel" for="ac-at">Дата и время</label><q-input for="ac-at" v-model="act.at" type="datetime-local" outlined dense hide-bottom-space aria-label="Дата и время" :error="err.field === 'at'" /></div>
+            <div><label class="fieldLabel" for="ac-at">Дата и время</label>
+              <!-- Дата — TdDate, время — TdTime: без браузерного datetime-local (решение Сергея 11.12.2026). -->
+              <div class="dateTime"><TdDate for="ac-at" v-model="actDate" aria-label="Дата" :error="err.field === 'at'" /><TdTime v-model="actTime" aria-label="Время" :error="err.field === 'at'" /></div></div>
             <div class="full"><label class="fieldLabel">Контакт</label><TdSelect v-model="act.contact_id" :options="contactOptions" clearable placeholder="Без контакта" aria-label="Контакт" style="width: 100%" /></div>
             <div class="full"><label class="fieldLabel" for="ac-p">Цель</label><q-input for="ac-p" v-model="act.purpose" type="textarea" autogrow outlined dense maxlength="1000" hide-bottom-space aria-label="Цель" :error="err.field === 'purpose'" /></div>
             <div class="full"><label class="fieldLabel">Статус</label>
@@ -126,6 +128,8 @@ import { base } from '../store';
 import { useCommand } from '../command';
 import { fmtTime } from '../format';
 import Icon from './Icon.vue';
+import TdTime from './TdTime.vue';
+import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';
 
 const props = defineProps<{ campaignId: string; networkId: string; networkName: string }>();
@@ -175,6 +179,9 @@ async function load() {
 const actDlg = ref(false);
 const actId = ref<string | null>(null);
 const act = reactive({ kind: 'MEETING', at: '', contact_id: null as string | null, purpose: '', outcome: '', status: 'PLANNED' });
+/** act.at — «ГГГГ-ММ-ДДTЧЧ:ММ» по местному времени; в форме дата и время — отдельными полями. */
+const actDate = computed({ get: () => act.at.slice(0, 10), set: (d: string) => { act.at = d ? `${d}T${act.at.slice(11, 16) || '10:00'}` : ''; } });
+const actTime = computed({ get: () => act.at.slice(11, 16), set: (t: string) => { if (act.at.slice(0, 10)) act.at = `${act.at.slice(0, 10)}T${t}`; } });
 const localInput = (iso: string) => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 function openActivity(a: Activity | null) {
   actId.value = a?.id ?? null;

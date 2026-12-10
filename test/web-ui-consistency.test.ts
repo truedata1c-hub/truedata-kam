@@ -54,7 +54,7 @@ test('моноширинный шрифт — только для паролей
   assert.deepEqual(scan([[/class="[^"]*\bmono\b[^"]*"[^>]*>\s*\{\{[^}]*\b(inn|bin|code|email)\b/i, 'идентификатор моноширинным — используйте .ident']]), []);
 });
 
-// Браузерные поля даты (в том числе q-input type="date" и datetime-local) — 12 мест на 10.12.2026; перевод на TdDate — отдельная задача.
-test('даты — только TdDate', { todo: 'перевести 12 полей на TdDate' }, () => {
-  assert.deepEqual(scan([[/type="(date|month|datetime-local|time)"/, 'браузерное поле даты — используйте TdDate']]), []);
+// Даты — только TdDate (время — TdTime): с 11.12.2026 браузерных полей даты в модуле нет.
+test('даты — только TdDate', () => {
+  assert.deepEqual(scan([[/type="(date|month|datetime-local|time)"/, 'браузерное поле даты — используйте TdDate (время — TdTime)']]), []);
 });

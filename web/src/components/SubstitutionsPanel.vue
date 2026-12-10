@@ -38,8 +38,8 @@
               <label class="fieldLabel">Заместитель<span class="req">*</span></label>
               <TdSelect v-model="form.deputy_id" :options="peopleOptions.filter((p) => p.value !== form.user_id)" aria-label="Заместитель" :error="err.field === 'deputy_id'" />
             </div>
-            <div><label class="fieldLabel" for="sb-from">С<span class="req">*</span></label><q-input for="sb-from" v-model="form.from" type="date" outlined dense hide-bottom-space :error="err.field === 'from'" aria-label="С" /></div>
-            <div><label class="fieldLabel" for="sb-to">По<span class="req">*</span></label><q-input for="sb-to" v-model="form.to" type="date" outlined dense hide-bottom-space :error="err.field === 'to'" aria-label="По" /></div>
+            <div><label class="fieldLabel" for="sb-from">С<span class="req">*</span></label><TdDate for="sb-from" v-model="form.from" :error="err.field === 'from'" aria-label="С" /></div>
+            <div><label class="fieldLabel" for="sb-to">По<span class="req">*</span></label><TdDate for="sb-to" v-model="form.to" :error="err.field === 'to'" aria-label="По" /></div>
             <div class="full"><label class="fieldLabel" for="sb-c">Комментарий</label><q-input for="sb-c" v-model="form.comment" outlined dense maxlength="500" hide-bottom-space placeholder="Например, отпуск" aria-label="Комментарий" /></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -75,6 +75,7 @@ import { base, state } from '../store';
 import { useCommand } from '../command';
 import { fmtDate } from '../format';
 import Icon from './Icon.vue';
+import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';
 
 const props = defineProps<{ admin?: boolean }>();
@@ -89,8 +90,9 @@ const pickAbsentee = computed(() => props.admin || absentees.value.length > 1);
 const absenteeOptions = computed(() => absentees.value.map((p) => ({ label: p.id === myId.value ? `${p.name} (я)` : p.name, value: p.id })));
 const dlg = ref(false);
 const myId = computed(() => state.me?.user_id ?? '');
-const today = new Date().toISOString().slice(0, 10);
-const form = reactive({ user_id: '' as string | null, deputy_id: null as string | null, from: today, to: today, comment: '' });
+/** Сегодня по часовому поясу компании (сервер проверяет даты по нему же): в 00:00–03:00 МСК дата в UTC ещё вчерашняя. */
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: state.ref?.time_zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const form = reactive({ user_id: '' as string | null, deputy_id: null as string | null, from: today(), to: today(), comment: '' });
 const { err, busy, run, reset: resetErr } = useCommand();
 const peopleOptions = computed(() => people.value.map((p) => ({ label: p.name, value: p.id })));
 
@@ -101,7 +103,7 @@ async function load() {
   absentees.value = r.absentees;
 }
 function open() {
-  Object.assign(form, { user_id: myId.value, deputy_id: null, from: today, to: today, comment: '' });
+  Object.assign(form, { user_id: myId.value, deputy_id: null, from: today(), to: today(), comment: '' });
   resetErr();
   dlg.value = true;
 }

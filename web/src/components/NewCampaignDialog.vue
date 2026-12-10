@@ -26,15 +26,15 @@
           </div>
           <div>
             <label class="fieldLabel" for="nc-from">Начало периода условий<span class="req">*</span></label>
-            <q-input for="nc-from" v-model="form.period_from" type="date" outlined dense aria-label="Начало периода" hide-bottom-space :error="err.field === 'period_from'" />
+            <TdDate for="nc-from" v-model="form.period_from" aria-label="Начало периода" :error="err.field === 'period_from'" />
           </div>
           <div>
             <label class="fieldLabel" for="nc-to">Окончание<span class="req">*</span></label>
-            <q-input for="nc-to" v-model="form.period_to" type="date" outlined dense aria-label="Окончание периода" hide-bottom-space :error="err.field === 'period_to'" />
+            <TdDate for="nc-to" v-model="form.period_to" aria-label="Окончание периода" :error="err.field === 'period_to'" />
           </div>
           <div>
             <label class="fieldLabel" for="nc-control">Контрольная дата</label>
-            <q-input for="nc-control" v-model="form.control_date" type="date" outlined dense aria-label="Контрольная дата" hide-bottom-space :error="err.field === 'control_date'" />
+            <TdDate for="nc-control" v-model="form.control_date" aria-label="Контрольная дата" :error="err.field === 'control_date'" />
             <div class="fieldHint">К этой дате условия должны быть согласованы. {{ controlHint }}</div>
           </div>
           <div class="full">
@@ -72,6 +72,7 @@ import { base, go, state } from '../store';
 import { useCommand } from '../command';
 import { campaignNo, fmtDate } from '../format';
 import Icon from './Icon.vue';
+import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';
 
 const emit = defineEmits<{ close: []; created: [r: { id: string; warnings: { message: string }[] }] }>();

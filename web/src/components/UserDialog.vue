@@ -55,7 +55,7 @@
             <div><label class="fieldLabel">Новый руководитель</label>
               <TdSelect v-model="managerId" clearable :options="managerOptions" placeholder="Без руководителя" style="width: 100%" aria-label="Руководитель" /></div>
             <div><label class="fieldLabel" for="mg-from">Действует с</label>
-              <q-input for="mg-from" v-model="managerFrom" type="date" outlined dense hide-bottom-space aria-label="Действует с" /></div>
+              <TdDate for="mg-from" v-model="managerFrom" aria-label="Действует с" /></div>
           </div>
         </template>
 
@@ -77,7 +77,7 @@
           <div v-if="ending" class="panel" style="margin-top: 12px">
             <label class="fieldLabel" for="release-from">Открепить сеть «{{ ending.network_name }}» с даты</label>
             <div class="toolbar">
-              <q-input for="release-from" v-model="releaseFrom" :min="today" type="date" outlined dense hide-bottom-space class="dateIn" />
+              <TdDate for="release-from" v-model="releaseFrom" :min="today" class="dateIn" />
               <button class="tdBtn" :disabled="busy" @click="ending = null">Отмена</button>
               <button class="tdBtn primary" :disabled="busy || !releaseFrom" @click="endAssignment">Подтвердить</button>
             </div>
@@ -85,7 +85,7 @@
           </div>
           <div class="addRow">
             <TdSelect v-model="newNetwork" :disable="busy" :options="networkOptions" placeholder="Сеть" aria-label="Сеть" class="grow" />
-            <q-input v-model="newFrom" :disable="busy" type="date" outlined dense hide-bottom-space class="dateIn" aria-label="С даты" />
+            <TdDate v-model="newFrom" :disable="busy" class="dateIn" aria-label="С даты" />
             <button class="tdBtn" :disabled="busy || !newNetwork" @click="addAssignment"><Icon id="plus" :size="15" /><span>Закрепить</span></button>
           </div>
         </template>
@@ -123,6 +123,7 @@ import { useCommand } from '../command';
 import { PERMISSION_LABEL, SCOPE_LABEL, fmtDate } from '../format';
 import type { Role, User } from '../types';
 import Icon from './Icon.vue';
+import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';
 
 const props = defineProps<{ user: User; users: User[]; roles: Role[] }>();
