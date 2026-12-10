@@ -213,7 +213,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
             count(*) filter (where s.status='ACTIVE')::int active,
             count(*) filter (where s.status='ACTIVE' and s.due_date < current_date)::int overdue,
             count(*) filter (where s.decided_at is not null and s.due_date < s.decided_at::date)::int late
-       from kam.approval_step s where s.client_id=$1 and s.campaign_id = any($2::uuid[]) and s.status <> 'SKIPPED'
+       from kam.approval_step s where s.client_id=$1 and s.campaign_id = any($2::uuid[]) and s.status <> 'SKIPPED' and not s.at_submit
       group by s.title order by avg_days desc nulls last`, [ctx.clientId, ids]) : { rows: [] };
   const { rows: rounds } = ids.length ? await ctx.db.query<{ campaigns: number; first_pass: number; rounds: number; rejected: number }>(
     `select count(distinct a.campaign_id) filter (where a.status in ('APPROVED','SUPERSEDED'))::int campaigns,

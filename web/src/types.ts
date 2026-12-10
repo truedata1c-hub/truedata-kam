@@ -74,11 +74,11 @@ export interface Draft {
 
 export interface RouteStepView {
   position: number; title: string; assignee_rule: string; condition_text: string; deadline_days: number;
-  included: boolean; skip_reason: string | null; candidates: { id: string; name: string }[]; assign_note: string | null; error: string | null;
+  included: boolean; skip_reason: string | null; candidates: { id: string; name: string }[]; assign_note: string | null; error: string | null; at_submit: boolean;
 }
 export interface ApprovalStep {
   id: string; position: number; title: string; assignee_rule: string; condition_text: string; status: 'WAITING' | 'ACTIVE' | 'APPROVED' | 'REJECTED' | 'SKIPPED' | 'CANCELLED';
-  skip_reason: string | null; assign_note: string | null; deadline_days: number; activated_at: string | null; due_date: string | null; overdue: boolean;
+  skip_reason: string | null; assign_note: string | null; at_submit: boolean; deadline_days: number; activated_at: string | null; due_date: string | null; overdue: boolean;
   decided_at: string | null; decision_comment: string | null; decided_by_name: string | null; decided_for_name: string | null;
   candidate_users: { id: string; name: string }[]; deputies: { user: string; deputy: string; to: string }[];
 }

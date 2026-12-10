@@ -148,7 +148,9 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const round = (await tx.query<{ n: number }>('select coalesce(max(round),0)::int + 1 n from kam.approval where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n;
   const approvalId = randomUUID();
   const included = route.steps.filter((s) => s.included);
-  const done = included.length === 0;
+  // Шаги, засчитанные отправкой (11.12.2026), решены сразу; ждут решения остальные.
+  const toDecide = included.filter((s) => !s.at_submit);
+  const done = toDecide.length === 0;
   await tx.query(
     `insert into kam.approval(client_id, id, campaign_id, version_id, round, template_id, template_name, status, submitted_by, submit_comment,
                               total_investment, total_turnover, tolerance_investment_pct, tolerance_turnover_pct, finished_at)
@@ -156,23 +158,28 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
     [ctx.clientId, approvalId, campaignId, v.id, round, route.template.id, route.template.name, done ? 'APPROVED' : 'IN_PROGRESS', ctx.principal.userId, comment,
       v.investment, v.turnover, route.template.tolerance_investment_pct, route.template.tolerance_turnover_pct]);
   const day = await today(tx);
-  const firstActive = included[0]?.position;
+  const firstActive = toDecide[0]?.position;
   for (const s of route.steps) {
-    const status = !s.included ? 'SKIPPED' : s.position === firstActive ? 'ACTIVE' : 'WAITING';
+    const status = !s.included ? 'SKIPPED' : s.at_submit ? 'APPROVED' : s.position === firstActive ? 'ACTIVE' : 'WAITING';
     await tx.query(
       `insert into kam.approval_step(client_id, id, approval_id, campaign_id, position, title, assignee_rule, condition_text, status, skip_reason,
-                                     candidates, assign_note, deadline_days, activated_at, due_date)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, case when $9='ACTIVE' then now() end, $14)`,
+                                     candidates, assign_note, deadline_days, activated_at, due_date, at_submit, decided_by, decided_at, decision_comment)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, case when $9 in ('ACTIVE','APPROVED') then now() end, $14, $15,
+               case when $15 then $16::uuid end, case when $15 then now() end, case when $15 then 'Согласовано при отправке' end)`,
       [ctx.clientId, randomUUID(), approvalId, campaignId, s.position, s.title, s.assignee_rule, s.condition_text, status, s.skip_reason,
-        s.candidates.map((x) => x.id), s.assign_note, s.deadline_days, status === 'ACTIVE' ? addWorkdays(day, s.deadline_days) : null]);
+        s.candidates.map((x) => x.id), s.assign_note, s.deadline_days, status === 'ACTIVE' ? addWorkdays(day, s.deadline_days) : null,
+        s.at_submit, ctx.principal.userId]);
   }
-  const first = included[0];
+  const first = toDecide[0];
   await retireStepNotifications(tx, ctx.clientId, campaignId);
   if (first) await notifyStep(tx, ctx, campaignId, { title: first.title, candidates: first.candidates.map((x) => x.id), due: addWorkdays(day, first.deadline_days) });
   const to = done ? 'APPROVED' : 'APPROVAL';
   await tx.query('update kam.campaign set stage=$3, stage_changed_at=now() where client_id=$1 and id=$2', [ctx.clientId, campaignId, to]);
   await campaignEvent(tx, ctx, campaignId, 'APPROVAL_SUBMITTED', { comment: comment || null, payload: { round, version: v.number, template: route.template.name, steps: included.length, skipped: route.steps.length - included.length } });
   await campaignEvent(tx, ctx, campaignId, 'STAGE', { from: 'NEGOTIATION', to: 'APPROVAL' });
+  for (const s of included.filter((x) => x.at_submit)) {
+    await campaignEvent(tx, ctx, campaignId, 'APPROVAL_DECISION', { comment: null, payload: { round, step: s.position, title: s.title, decision: 'APPROVE', at_submit: true } });
+  }
   if (done) await campaignEvent(tx, ctx, campaignId, 'STAGE', { from: 'APPROVAL', to: 'APPROVED', comment: 'Все шаги маршрута пропущены по условиям.' });
   const rev = await bumpCampaign(tx, ctx, campaignId);
   await audit(tx, ctx, { entityType: 'approval', entityId: approvalId, action: 'SUBMIT', after: { campaign_id: campaignId, round, version: v.number, template: route.template.name, steps: route.steps.map((s) => ({ title: s.title, included: s.included, candidates: s.candidates.map((x) => x.name) })) } });
@@ -187,7 +194,8 @@ export async function withdraw(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: st
   if (comment.length > 2000) throw tooLong('comment', 'Причина', 2000);
   const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
   if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Кампания уже не на согласовании. Обновите карточку.');
-  const decided = (await tx.query("select 1 from kam.approval_step where client_id=$1 and approval_id=$2 and status='APPROVED'", [ctx.clientId, a.id])).rowCount;
+  // Шаг, засчитанный отправкой, — не решение согласующего: отзыву не мешает.
+  const decided = (await tx.query("select 1 from kam.approval_step where client_id=$1 and approval_id=$2 and status='APPROVED' and not at_submit", [ctx.clientId, a.id])).rowCount;
   if (decided) throw new ApiError(409, 'ALREADY_DECIDED', 'Отозвать можно только до первого решения согласующих.');
   // Отзывает тот, кто отправлял: КАМ (или его заместитель) либо сам отправитель. Согласующий не отзывает — он отклоняет с причиной.
   if (!actsAsOwner(ctx, locked.owner_id, locked.last_owner_id) && a.submitted_by !== ctx.principal.userId)
@@ -312,13 +320,14 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
  * Отозвать всю отправку может только отправитель; согласующий откатывает только свой шаг.
  */
 async function revocableStep(q: Q, ctx: Ctx, approvalId: string) {
-  const { rows } = await q.query<{ id: string; position: number; title: string; status: string; decided_by: string | null; deadline_days: number; candidates: string[] }>(
-    "select id, position, title, status, decided_by, deadline_days, candidates from kam.approval_step where client_id=$1 and approval_id=$2 order by position", [ctx.clientId, approvalId]);
+  const { rows } = await q.query<{ id: string; position: number; title: string; status: string; decided_by: string | null; deadline_days: number; candidates: string[]; at_submit: boolean }>(
+    "select id, position, title, status, decided_by, deadline_days, candidates, at_submit from kam.approval_step where client_id=$1 and approval_id=$2 order by position", [ctx.clientId, approvalId]);
   const active = rows.find((r) => r.status === 'ACTIVE');
   if (!active) return null;
   // Ближайший решённый шаг перед активным (пропущенные не в счёт) — его и можно откатить.
   const prev = rows.filter((r) => r.position < active.position && r.status !== 'SKIPPED').pop();
-  if (!prev || prev.status !== 'APPROVED' || prev.decided_by !== ctx.principal.userId) return null;
+  // Шаг, засчитанный отправкой, «отменить своё согласование» нельзя — отправитель отзывает отправку целиком.
+  if (!prev || prev.status !== 'APPROVED' || prev.at_submit || prev.decided_by !== ctx.principal.userId) return null;
   return { mine: prev, next: active };
 }
 
@@ -443,7 +452,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
        from kam.approval a join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id join kam.employee_profile su on su.client_id = a.client_id and su.id = a.submitted_by
       where a.client_id=$1 and a.campaign_id=$2 order by a.round desc`, [ctx.clientId, campaignId]);
   const { rows: steps } = await ctx.db.query(
-    `select s.approval_id, s.id, s.position, s.title, s.assignee_rule, s.condition_text, s.status, s.skip_reason, s.assign_note, s.deadline_days,
+    `select s.approval_id, s.id, s.position, s.title, s.assignee_rule, s.condition_text, s.status, s.skip_reason, s.assign_note, s.deadline_days, s.at_submit,
             s.activated_at, s.due_date::text due_date, s.decided_at, s.decision_comment, s.candidates,
             db.display_name decided_by_name, df.display_name decided_for_name,
             coalesce((select json_agg(json_build_object('id', u.id, 'name', u.display_name) order by u.display_name) from kam.employee_profile u where u.client_id = s.client_id and u.id = any(s.candidates)), '[]') candidate_users,
@@ -472,7 +481,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
   const edit = canEditFor(ctx, c.owner_id, c.last_owner_id);
   // Отзыв — только у отправителя; согласующий (даже руководитель с правом вести кампании подчинённых) отклоняет с причиной.
   const canWithdraw = Boolean(current && edit && (actsAsOwner(ctx, c.owner_id, c.last_owner_id) || current.submitted_by === ctx.principal.userId)
-    && !current.steps.some((s: { status: string }) => s.status === 'APPROVED'));
+    && !current.steps.some((s: { status: string; at_submit: boolean }) => s.status === 'APPROVED' && !s.at_submit));
   // Отправляет ответственный КАМ: предпросмотр и кнопка отправки — ему (а пока сеть без КАМа — тому, кто ведёт кампанию),
   // и маршрут считается от него, а не от того, кто смотрит (иначе руководитель видел «сам отправил…»). 09.12.2026.
   const iAmSender = actsAsOwner(ctx, c.owner_id, c.last_owner_id);

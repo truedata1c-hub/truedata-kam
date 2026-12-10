@@ -169,6 +169,8 @@ export interface ResolvedStep {
   position: number; title: string; assignee_rule: string; condition_text: string; deadline_days: number;
   included: boolean; skip_reason: string | null;
   candidates: { id: string; name: string }[]; assign_note: string | null; error: string | null;
+  /** Шаг засчитывается самой отправкой: исполнитель — отправитель, а дальше в маршруте есть другой согласующий (11.12.2026). */
+  at_submit: boolean;
 }
 
 /** Условие включения: проверяется по итогам версии и прошлому периоду. Без данных прошлого периода шаг включается. */
@@ -230,13 +232,20 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
   const reason = (id: string) => id === submitterId ? 'отправитель' : id === camp.owner_id ? 'ответственный КАМ'
     : used.has(id) ? `уже на шаге ${used.get(id)}` : 'без права согласования';
   const NOBODY_ABOVE = 'выше по оргструктуре никого';
+  // Отправитель — не ответственный КАМ (заместитель-руководитель или руководитель свободной сети) и сам исполнитель шага:
+  // шаг засчитывается отправкой, если дальше в маршруте есть другой согласующий; иначе — выше по цепочке,
+  // чтобы у кампании оставались вторые глаза (решение Сергея 11.12.2026).
+  const included = steps.map((st) => !st.conditions.some((c) => evaluate(c, m, camp, d)));
+  const selfAtSubmit = (i: number) => submitterId !== camp.owner_id && included.slice(i + 1).some(Boolean);
+  const SUBMIT_NOTE = (name: string) => `Засчитывается отправкой: кампанию отправляет ${name}.`;
   return steps.map((s, i) => {
     const base = {
       position: i + 1, title: s.title, assignee_rule: assigneeText(s.assignee, d),
       condition_text: s.conditions.map((c) => conditionText(c, d)).join('; '), deadline_days: s.deadline_days,
     };
     const fail = s.conditions.map((c) => evaluate(c, m, camp, d)).find((x) => x);
-    if (fail) return { ...base, included: false, skip_reason: fail, candidates: [], assign_note: null, error: null };
+    if (fail) return { ...base, included: false, skip_reason: fail, candidates: [], assign_note: null, error: null, at_submit: false };
+    let atSubmit = false;
     let candidates: Approver[] = [];
     let note: string | null = null;
     let error: string | null = null;
@@ -249,7 +258,8 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
       if (!target) error = a.level === 1 ? 'Некому согласовать: у ответственного КАМа не указан руководитель.' : `Некому согласовать: у ответственного КАМа нет руководителя ${a.level}-го уровня.`;
       else {
         const t = eligible(target);
-        if (t && t.approve && !taken(t.id)) candidates = [t];
+        if (t && t.approve && target === submitterId && selfAtSubmit(i)) { candidates = [t]; atSubmit = true; note = SUBMIT_NOTE(t.name); }
+        else if (t && t.approve && !taken(t.id)) candidates = [t];
         else {
           const up = escalate(chain.slice(a.level));
           const who = `${d.users.get(target)?.name ?? 'Руководитель'} — ${reason(target)}`;
@@ -263,7 +273,9 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
       candidates = visible.filter((u) => !taken(u.id));
       if (!candidates.length) {
         const role = d.roles.get(a.role_id)?.name ?? '—';
-        if (visible.length) {
+        const self = visible.find((u) => u.id === submitterId);
+        if (self && selfAtSubmit(i)) { candidates = [self]; atSubmit = true; note = SUBMIT_NOTE(self.name); }
+        else if (visible.length) {
           const up = escalate(chainOf(submitterId));
           const who = visible.length === 1 ? `${visible[0]!.name} — ${reason(visible[0]!.id)}` : `все с ролью «${role}» уже в маршруте или отправляют кампанию`;
           if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
@@ -273,6 +285,7 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
     } else {
       const u = eligible(a.user_id);
       if (!u || !u.approve) error = 'Некому согласовать: сотрудник из шага отключён или без права согласования.';
+      else if (u.id === submitterId && selfAtSubmit(i)) { candidates = [u]; atSubmit = true; note = SUBMIT_NOTE(u.name); }
       else if (taken(u.id)) {
         const up = escalate(chainOf(submitterId));
         const who = `${u.name} — ${reason(u.id)}`;
@@ -282,7 +295,7 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
     }
     candidates.sort((x, y) => x.name.localeCompare(y.name, 'ru'));
     for (const u of candidates) if (!used.has(u.id)) used.set(u.id, i + 1);
-    return { ...base, included: true, skip_reason: null, candidates: candidates.map((u) => ({ id: u.id, name: u.name })), assign_note: note, error };
+    return { ...base, included: true, skip_reason: null, candidates: candidates.map((u) => ({ id: u.id, name: u.name })), assign_note: note, error, at_submit: atSubmit };
   });
 }
 

@@ -491,25 +491,47 @@ test('10.12: руководитель при закреплённой сети �
   assert.ok((await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json.actions.includes('SUBMIT'));
 });
 
-test('10.12: один человек — один шаг; заместитель-руководитель отправляет, его шаг не достаётся национальному руководителю дважды', async () => {
+test('11.12: руководитель-заместитель КАМа отправляет — его шаг засчитан отправкой, дальше маршрут идёт без повторов', async () => {
   const today = (await one<{ d: string }>('select current_date::text d')).d;
   const sub = await call(`${C(env)}/substitutions`, { as: 'anna.smirnova', body: { deputy_id: await userId('elena.sokolova'), from: today, to: today, comment: 'Отпуск' } });
   assert.equal(sub.status, 201, sub.body);
   try {
     const cid = await campaignWithVersion('elena.sokolova', 'Ригла', 'Годовые условия', 6_000_000, { from: '2032-01-01', to: '2032-12-31' });
     const pre = (await approvalOf('elena.sokolova', cid)).preview;
-    const people = pre.steps.filter((s: any) => s.included && !s.error).flatMap((s: any) => s.candidates.map((c: any) => c.name));
-    assert.equal(new Set(people).size, people.length, `в маршруте нет повторов: ${people.join(', ')}`);
-    const r = await submit('elena.sokolova', cid);
-    if (pre.problems.length) {
-      assert.equal(r.status, 422, 'выше никого нет — отправка отклонена с объяснением');
-      assert.match(r.json.error.message, /Некому согласовать: Ольга Морозова — уже на шаге 1/);
-    } else {
-      assert.equal(r.status, 201, r.body);
-      const steps = (await approvalOf('elena.sokolova', cid)).current.steps.filter((s: any) => s.status !== 'SKIPPED');
-      const names = steps.flatMap((s: any) => s.candidate_users.map((u: any) => u.name));
-      assert.equal(new Set(names).size, names.length);
-    }
+    assert.deepEqual(pre.problems, [], 'тупика нет');
+    assert.deepEqual(pre.steps.filter((s: any) => s.included).map((s: any) => [s.title, s.candidates.map((c: any) => c.name), s.at_submit]), [
+      ['Руководитель КАМ', ['Елена Соколова'], true],
+      ['Национальный руководитель', ['Ольга Морозова'], false],
+    ]);
+    assert.match(pre.steps[0].assign_note, /Засчитывается отправкой: кампанию отправляет Елена Соколова/);
+    assert.equal((await submit('elena.sokolova', cid)).status, 201);
+    const view = await approvalOf('elena.sokolova', cid);
+    assert.deepEqual(view.current.steps.filter((s: any) => s.status !== 'SKIPPED').map((s: any) => [s.title, s.status, s.decided_by_name, s.decision_comment]), [
+      ['Руководитель КАМ', 'APPROVED', 'Елена Соколова', 'Согласовано при отправке'],
+      ['Национальный руководитель', 'ACTIVE', null, null],
+    ]);
+    assert.equal(view.can_withdraw, true, 'шаг, засчитанный отправкой, не мешает отозвать отправку');
+    assert.equal(view.can_revoke, null, 'отменить «своё согласование» отправкой нельзя');
+    const ev = (await call(`${C(env)}/campaigns/${cid}`, { as: 'elena.sokolova' })).json.events.find((e: any) => e.kind === 'APPROVAL_DECISION');
+    assert.equal(ev.payload.at_submit, true);
+    assert.equal((await decide('olga.morozova', cid, 'APPROVE')).json.stage, 'APPROVED', 'Ольга согласует один раз');
+  } finally {
+    await call(`${C(env)}/substitutions/${sub.json.id}/end`, { as: 'anna.smirnova', body: {} });
+  }
+});
+
+test('11.12: маршрут из одного шага — отправка руководителя не заменяет согласование, шаг уходит выше', async () => {
+  const today = (await one<{ d: string }>('select current_date::text d')).d;
+  const sub = await call(`${C(env)}/substitutions`, { as: 'anna.smirnova', body: { deputy_id: await userId('elena.sokolova'), from: today, to: today, comment: 'Отпуск' } });
+  assert.equal(sub.status, 201, sub.body);
+  try {
+    const cid = await campaignWithVersion('elena.sokolova', 'Ригла', 'Ассортиментное соглашение', 500_000, { from: '2036-01-01', to: '2036-12-31' });
+    const pre = (await approvalOf('elena.sokolova', cid)).preview;
+    assert.equal(pre.template.name, 'По умолчанию');
+    assert.deepEqual(pre.steps.map((s: any) => [s.candidates.map((c: any) => c.name), s.at_submit]), [[['Ольга Морозова'], false]]);
+    assert.match(pre.steps[0].assign_note, /Передан выше: Елена Соколова — отправитель/);
+    assert.equal((await submit('elena.sokolova', cid)).status, 201);
+    assert.equal((await decide('olga.morozova', cid, 'APPROVE')).json.stage, 'APPROVED');
   } finally {
     await call(`${C(env)}/substitutions/${sub.json.id}/end`, { as: 'anna.smirnova', body: {} });
   }
