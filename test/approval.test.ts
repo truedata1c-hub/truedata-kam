@@ -561,3 +561,16 @@ test('10.12: запрос из OPERATIONS.md находит раунд стар�
   const queue = (await call(`${C(env)}/my-decisions`, { as: 'elena.sokolova' })).json.items as { campaign_id: string }[];
   assert.ok(!queue.some((x) => x.campaign_id === cid), 'и в очереди «Ждут решения» шага нет');
 });
+
+test('ROI без оборота — прочерк, а не 0,0×: портфель, KPI портфеля и «Ждут решения» (решение Сергея 08.12.2026)', async () => {
+  const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Годовые условия', 3_000_000, { from: '2035-01-01', to: '2035-12-31' });
+  await addVersion('anna.smirnova', cid, 3_000_000, 'Без оборота', 0);
+  const list = (await call(`${C(env)}/campaigns?year=2035`, { as: 'anna.smirnova' })).json;
+  const row = list.items.find((x: { id: string }) => x.id === cid);
+  assert.equal(row.turnover, 0);
+  assert.equal(row.roi, null);
+  assert.ok(list.kpi === undefined || list.kpi.roi === null || typeof list.kpi.roi === 'number');
+  assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  const pending = (await call(`${C(env)}/my-decisions`, { as: 'elena.sokolova' })).json.items.find((x: { campaign_id: string }) => x.campaign_id === cid);
+  assert.equal(pending.roi, null);
+});

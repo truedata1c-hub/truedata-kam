@@ -179,7 +179,7 @@ import { useBackToClose } from '../backClose';
 import { api } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
-import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, moneyText, plural, regroupInput, tidyMoneyText } from '../format';
+import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, HIGHLIGHT, moneyText, plural, regroupInput, roiOfMoney, tidyMoneyText } from '../format';
 import type { Doc, Draft, Money, PriorView } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
@@ -217,7 +217,7 @@ const parseNum = (s: string | undefined) => {
 };
 const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
 const fmtNum = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? '—' : nf.format(v));
-const roi = (m: Money) => (m.investment > 0 ? m.turnover / m.investment : null);
+const roi = (m: Money) => roiOfMoney(m.investment, m.turnover);
 
 function rowTotal(b: string): Money {
   return (draft.value?.periods ?? []).reduce((a, p) => ({ investment: a.investment + (parseNum(values[key(b, p.key)]?.investment) || 0), turnover: a.turnover + (parseNum(values[key(b, p.key)]?.turnover) || 0) }), { investment: 0, turnover: 0 });

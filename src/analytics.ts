@@ -2,6 +2,7 @@
 // кварталам и КАМ с прошлым периодом, «пульс переговоров». Всё — в пределах видимости пользователя;
 // бренд-менеджер видит детально только свои бренды, остальные — одной строкой «Прочие бренды».
 
+import { roiOf } from './money.js';
 import { todayIso } from './time.js';
 import type { Tx } from './db.js';
 import { type Ctx, campaignVisibility, requirePermission } from './access.js';
@@ -13,7 +14,7 @@ type Q = Pick<Tx, 'query'>;
 export interface AnalyticsQuery { year?: string; type?: string; group?: string; network?: string; owner?: string }
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
-const roi = (inv: number, turn: number) => (inv > 0 ? r2(turn / inv) : null);
+const roi = roiOf;
 const growth = (now: number, prior: number) => (prior > 0 ? Math.round((now / prior - 1) * 1000) / 10 : null);
 const QUARTERS = ['I кв.', 'II кв.', 'III кв.', 'IV кв.'];
 

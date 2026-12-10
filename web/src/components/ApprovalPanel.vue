@@ -10,7 +10,7 @@
       <!-- Решение текущего пользователя -->
       <div v-if="view.my_decision && view.current" class="decideBox">
         <div><b>Ваше решение</b> по шагу «{{ activeStep?.title }}»<span v-if="view.my_decision.for_user"> — за {{ view.my_decision.for_user }} (замещение)</span>.</div>
-        <div class="note">Версия {{ view.current.version }}: {{ fmtShort(view.current.investment) }} инвестиций, ROI {{ fmtRoi(view.current.investment ? view.current.turnover / view.current.investment : null) }}.</div>
+        <div class="note">Версия {{ view.current.version }}: {{ fmtShort(view.current.investment) }} инвестиций, ROI {{ fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }}.</div>
         <div class="toolbar" style="margin-top: 8px">
           <button class="tdBtn primary" @click="openDecision('APPROVE')"><Icon id="check" :size="15" /><span>Согласовать</span></button>
           <button class="tdBtn danger" @click="openDecision('REJECT')"><Icon id="x-close" :size="15" /><span>Отклонить</span></button>
@@ -142,7 +142,7 @@ import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base } from '../store';
 import { useCommand } from '../command';
-import { fmtDate, fmtRoi, fmtShort, fmtTime, plural } from '../format';
+import { fmtDate, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from './Icon.vue';
 import type { ApprovalStep, ApprovalView } from '../types';
 

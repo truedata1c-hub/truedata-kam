@@ -3,6 +3,10 @@
 import type { Tx } from './db.js';
 
 export type Currency = 'RUB' | 'KZT' | 'EUR' | 'USD';
+/** ROI = оборот / инвестиции. Без оборота или инвестиций не считается — прочерк, а не 0,0× (решение Сергея 08.12.2026). */
+export const roiOf = (investment: number, turnover: number): number | null =>
+  investment > 0 && turnover > 0 ? Math.round((turnover / investment) * 100) / 100 : null;
+
 export const CURRENCY_SIGN: Record<Currency, string> = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' };
 /** «в рублях», «в тенге», «в евро» — для пояснений в шаблонах. */
 export const CURRENCY_IN: Record<Currency, string> = { RUB: 'в рублях', KZT: 'в тенге', EUR: 'в евро', USD: 'в долларах США' };

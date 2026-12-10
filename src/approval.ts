@@ -6,7 +6,7 @@ import { ApiError, forbidden, invalid, notFound, required, tooLong } from './err
 import { type Ctx, campaignVisibility, canEditFor, actsAsOwner, requirePermission } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { canSee, computeRoute, directory } from './routes.js';
-import { CURRENCY_SIGN, currencyOf, fmtMoney } from './money.js';
+import { roiOf, CURRENCY_SIGN, currencyOf, fmtMoney } from './money.js';
 import { notify } from './notify.js';
 
 type Q = Pick<Tx, 'query'>;
@@ -539,7 +539,7 @@ export async function myDecisions(ctx: Ctx, status: string | undefined) {
       where s.client_id = $1 and ${who}
       order by ${done ? 's.decided_at desc' : 's.due_date, s.activated_at'} limit 200`, params);
   return {
-    items: rows.map((r) => ({ ...r, roi: r.investment > 0 ? Math.round((r.turnover / r.investment) * 100) / 100 : null })),
+    items: rows.map((r) => ({ ...r, roi: roiOf(r.investment, r.turnover) })),
     pending: done ? undefined : rows.length,
   };
 }
@@ -593,7 +593,7 @@ export async function mySubmissions(ctx: Ctx, active: boolean) {
       const last = [...list].filter((s) => s.decided_at).sort((a, b) => String(b.decided_at).localeCompare(String(a.decided_at)))[0] ?? null;
       return {
         ...r,
-        roi: r.investment > 0 && r.turnover > 0 ? Math.round((r.turnover / r.investment) * 100) / 100 : null,
+        roi: roiOf(r.investment, r.turnover),
         current: current && { title: current.title, position: current.position, total: current.total, assignees: current.assignees, deputies: current.deputies, due_date: current.due_date, overdue: current.overdue },
         last_decision: last && { title: last.title, by: last.decided_by, for: last.decided_for, at: last.decided_at, comment: last.decision_comment, status: last.status },
       };

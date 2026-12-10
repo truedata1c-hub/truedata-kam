@@ -88,8 +88,9 @@
     </div>
 
     <q-table
-      class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :loading="loading"
+      class="tdTable portfolioTable" flat row-key="id" :rows="rows" :columns="columns" :loading="loading"
       v-model:pagination="pagination" :rows-per-page-options="[25, 50, 100, 0]"
+      :pagination-label="(first: number, last: number, total: number) => `${first}–${last} из ${total}`"
       no-data-label="Кампаний по этим условиям нет"
       @row-click="(_: unknown, row: Row) => go('campaign', row.id)"
     >
@@ -107,11 +108,13 @@
       <template #body-cell-title="p">
         <q-td :props="p">
           <div style="font-weight: 500">{{ p.row.title }}</div>
-          <div class="cellSub">{{ campaignNo(p.row.number) }} · {{ p.row.type_name }}</div>
+          <!-- Тип не повторяем, если он уже есть в названии («Годовые условия 2027 · Годовые условия»). -->
+          <div class="cellSub">{{ campaignNo(p.row.number) }}<template v-if="!p.row.title.toLowerCase().includes(p.row.type_name.toLowerCase())"> · {{ p.row.type_name }}</template></div>
         </q-td>
       </template>
       <template #body-cell-period="p">
-        <q-td :props="p">{{ fmtDate(p.row.period_from) }}<div class="cellSub">по {{ fmtDate(p.row.period_to) }}</div></q-td>
+        <!-- Период — как в copy.md: «01.01.2027 – 31.12.2027», даты не разрываются. -->
+        <q-td :props="p"><div>{{ fmtDate(p.row.period_from) }} –</div><div>{{ fmtDate(p.row.period_to) }}</div></q-td>
       </template>
       <template #body-cell-stage="p">
         <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span><div v-if="p.row.not_started" class="cellSub">не начата</div></q-td>
@@ -120,7 +123,7 @@
         <q-td :props="p" class="text-right">
           <template v-if="p.row.version">
             <div style="font-weight: 500">{{ fmtShort(p.row.investment) }}</div>
-            <div class="cellSub">{{ fmtShort(p.row.turnover) }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}</div>
+            <div class="cellSub" :title="`Оборот ${fmtShort(p.row.turnover)}, ROI ${fmtRoi(p.row.roi)}, версия ${p.row.version}`"><span class="nowrap">{{ fmtShort(p.row.turnover) }}</span> · <span class="nowrap">ROI {{ fmtRoi(p.row.roi) }}</span></div>
           </template>
           <span v-else class="muted">нет версии</span>
         </q-td>
@@ -178,13 +181,14 @@ const createDlg = ref(false);
 const pagination = ref({ rowsPerPage: 50, page: 1 });
 
 const columns = [
-  { name: 'network', label: 'Аптечная сеть', field: 'network_name', align: 'left' as const, sortable: true },
-  { name: 'title', label: 'Кампания', field: 'title', align: 'left' as const, sortable: true },
-  { name: 'period', label: 'Период', field: 'period_from', align: 'left' as const, sortable: true },
-  { name: 'money', label: 'Инвестиции · оборот', field: 'investment', align: 'right' as const, sortable: true },
-  { name: 'stage', label: 'Этап', field: (r: Row) => STAGES.indexOf(r.stage as never), align: 'left' as const, sortable: true },
-  { name: 'control', label: 'Контрольная дата', field: 'control_date', align: 'left' as const, sortable: true },
-  { name: 'owner', label: 'Ответственный', field: 'owner_name', align: 'left' as const, sortable: true },
+  // Ширины: название кампании не ломается по слову, регионы сети обрезаются с подсказкой, даты, суммы и этап — без переноса (10.12.2026).
+  { name: 'network', label: 'Аптечная сеть', field: 'network_name', align: 'left' as const, sortable: true, classes: 'colNetwork' },
+  { name: 'title', label: 'Кампания', field: 'title', align: 'left' as const, sortable: true, classes: 'colTitle' },
+  { name: 'period', label: 'Период', field: 'period_from', align: 'left' as const, sortable: true, classes: 'nowrap' },
+  { name: 'money', label: 'Инвестиции · оборот', field: 'investment', align: 'right' as const, sortable: true, classes: 'colMoney' },
+  { name: 'stage', label: 'Этап', field: (r: Row) => STAGES.indexOf(r.stage as never), align: 'left' as const, sortable: true, classes: 'nowrap' },
+  { name: 'control', label: 'Контрольная дата', field: 'control_date', align: 'left' as const, sortable: true, classes: 'nowrap' },
+  { name: 'owner', label: 'Ответственный', field: 'owner_name', align: 'left' as const, sortable: true, classes: 'colOwner' },
 ];
 
 const yearOptions = [thisYear - 1, thisYear, thisYear + 1].map((y) => ({ label: `Условия ${y}`, value: String(y) })).concat([{ label: 'Все годы', value: '' }]);

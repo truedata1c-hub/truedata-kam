@@ -1,6 +1,7 @@
 // Кампании и портфель (ТЗ §4). Шаг 1: создание, правка реквизитов, юрлица, переход в переговоры, отмена, история.
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
+import { roiOf } from './money.js';
 import { contractState } from './integration.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
@@ -157,9 +158,9 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
   const investment = Math.round(sums!.investment * 100) / 100;
   const turnover = Math.round(sums!.turnover * 100) / 100;
   return {
-    items: rows.map((r) => ({ ...r, roi: r.investment > 0 ? Math.round((r.turnover / r.investment) * 100) / 100 : null })),
+    items: rows.map((r) => ({ ...r, roi: roiOf(r.investment, r.turnover) })),
     kpi: {
-      active, overdue, investment, turnover, roi: investment > 0 ? Math.round((turnover / investment) * 100) / 100 : null, with_versions: sums!.n,
+      active, overdue, investment, turnover, roi: roiOf(investment, turnover), with_versions: sums!.n,
       total: sums!.total, truncated: sums!.total > rows.length,
       awaiting_decision: byStage.APPROVAL,
       approved: AGREED_STAGES.reduce((sum, stage) => sum + byStage[stage], 0),
