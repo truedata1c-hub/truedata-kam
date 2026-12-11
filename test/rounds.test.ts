@@ -56,3 +56,17 @@ test('v0.8.2: версия «ответ сети» — признак верси
   assert.equal(net.first_investment, 100000); assert.equal(net.approved_investment, 150000);
   assert.equal(net.investment_change_pct, 50); assert.equal(net.first_invest_pct, 10); assert.equal(net.approved_invest_pct, 16.67);
 });
+
+test('v0.8.2: демо, наполненное до v0.8.1, получает SKU и «Учётные цены» при запуске; повтор ничего не делает', async () => {
+  const { ensureDemoSkusAll } = await import('../src/demo.js');
+  for (const t of ['price_list_item', 'price_list', 'sku']) await env.db.query(`delete from kam.${t} where client_id=$1`, [env.demo]);
+  assert.ok(await ensureDemoSkusAll(env.db) >= 1);
+  const r = await one<{ skus: number; main: number; items: number }>(
+    `select (select count(*)::int from kam.sku where client_id=$1) skus, (select count(*)::int from kam.price_list where client_id=$1 and is_main) main,
+            (select count(*)::int from kam.price_list_item where client_id=$1) items`, [env.demo]);
+  assert.ok(r.skus >= 10); assert.equal(r.main, 1); assert.equal(r.items, r.skus);
+  const before = r.skus;
+  await ensureDemoSkusAll(env.db);
+  assert.equal((await one<{ n: number }>('select count(*)::int n from kam.sku where client_id=$1', [env.demo])).n, before);
+  assert.deepEqual((await one<{ p: unknown }>(`select settings->'offer_profile' p from kam.client_setting where client_id=$1`, [env.demo]))?.p ?? null, null, 'модель не меняется');
+});

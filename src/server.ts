@@ -5,6 +5,7 @@ import { createPool, migrate } from './db.js';
 import { ssoConfigFromEnv } from './sso.js';
 import { processOutbox, runSchedule } from './notify.js';
 import { housekeeping } from './housekeeping.js';
+import { ensureDemoSkusAll } from './demo.js';
 
 const url = process.env.DATABASE_URL;
 if (!url) {
@@ -17,6 +18,9 @@ if (process.env.MIGRATE_ON_START !== 'false') {
   const applied = await migrate(db);
   if (applied.length) console.log(`migrations applied: ${applied.join(', ')}`);
 }
+// ТЗ v0.3: справочник SKU и цен для демо-компаний, наполненных раньше (модель предложения не меняется).
+const demoSkus = await ensureDemoSkusAll(db).catch((e) => { console.error('demo skus failed', e); return 0; });
+if (demoSkus) console.log(`demo skus seeded: ${demoSkus}`);
 
 const sso = ssoConfigFromEnv();
 // Страница-имитация платформы /demo-platform — инструмент разработчика: по умолчанию выключена (ТЗ §13.6).
