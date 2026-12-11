@@ -16,6 +16,17 @@ export interface Campaign {
   /** ТЗ v0.3: профиль предложения, с которым создана кампания, и справочник цен (не основной — пометка согласующему). */
   offer_profile?: OfferProfile;
   price_list?: PriceListRef | null;
+  /** ТЗ v0.3, этап 4: связь с базовой кампанией и итог по сети вместе с ней. */
+  link?: CampaignLink; network_totals?: NetworkTotals | null;
+}
+export interface CampaignRef { id: string; number: number; title: string; stage: string; stage_label: string }
+export interface CampaignLink {
+  link_mode: 'STANDALONE' | 'ADDS' | 'REVISES'; revise_from: string | null;
+  base: (CampaignRef & { type: string }) | null; linked: (CampaignRef & { mode: 'ADDS' | 'REVISES'; revise_from: string | null })[];
+}
+export interface NetworkTotals {
+  mode: 'ADDS' | 'REVISES';
+  before: Money & { roi: number | null }; after: Money & { roi: number | null }; own: (Money & { roi: number | null }) | null; replaced: (Money & { roi: number | null }) | null;
 }
 
 export interface OfferProfile { rows: 'BRAND' | 'SKU'; volume: 'MONEY' | 'QTY'; invest: 'MONEY' | 'PCT' }

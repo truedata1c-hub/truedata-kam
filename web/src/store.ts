@@ -21,7 +21,7 @@ export interface Reference {
   regions: string[];
   time_zone: string;
   networks: RefNetwork[]; groups: { id: string; name: string }[];
-  types: { id: string; name: string; period_split: string; control_days: number }[];
+  types: { id: string; name: string; period_split: string; control_days: number; link_mode?: string }[];
   brands: { id: string; name: string }[]; owners: { id: string; name: string }[];
   assignable: { id: string; name: string; network_ids: string[] }[];
 }

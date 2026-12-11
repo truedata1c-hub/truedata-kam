@@ -11,6 +11,7 @@
       <div v-if="view.my_decision && view.current" class="decideBox">
         <div><b>Ваше решение</b> по шагу «{{ activeStep?.title }}»<span v-if="view.my_decision.for_user"> — за {{ view.my_decision.for_user }} (замещение)</span>.</div>
         <div class="note">Версия {{ view.current.version }}: {{ fmtShort(view.current.investment) }} инвестиций, ROI {{ fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }}.</div>
+        <div v-if="networkTotals?.own" class="note">{{ networkTotals.mode === 'ADDS' ? `Вместе с ${baseNo}` : `После пересмотра ${baseNo}` }}: инвестиции {{ fmtShort(networkTotals.after.investment) }}, ROI {{ fmtRoi(networkTotals.after.roi) }} (было {{ fmtRoi(networkTotals.before.roi) }}).</div>
         <div v-if="view.current.version_side === 'NETWORK'" class="note amberText"><b>Согласуется ответ сети</b> — цифры сети, внесённые КАМом.</div>
         <div v-if="priceList && !priceList.is_main" class="note amberText">Цены — из справочника «{{ priceList.name }}», не основного.</div>
         <div class="toolbar" style="margin-top: 8px">
@@ -148,9 +149,9 @@ import { base } from '../store';
 import { useCommand } from '../command';
 import { fmtDate, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from './Icon.vue';
-import type { ApprovalStep, ApprovalView, PriceListRef } from '../types';
+import type { ApprovalStep, ApprovalView, NetworkTotals, PriceListRef } from '../types';
 
-const props = defineProps<{ campaignId: string; etag: string; view: ApprovalView | null; priceList?: PriceListRef | null }>();
+const props = defineProps<{ campaignId: string; etag: string; view: ApprovalView | null; priceList?: PriceListRef | null; networkTotals?: NetworkTotals | null; baseNo?: string }>();
 const emit = defineEmits<{ changed: []; 'new-version': [] }>();
 // Отклонённая версия ещё текущая: маршрут и бледная кнопка отправки не нужны — только что произошло и «Новая версия».
 const awaitingNewVersion = computed(() => Boolean(props.view?.returned && props.view.i_am_sender && props.view.preview?.version === props.view.returned.version));

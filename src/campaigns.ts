@@ -3,6 +3,7 @@
 
 import { normalizeOfferProfile, offerProfile } from './settings.js';
 import { campaignPriceList } from './offer.js';
+import { checkBase, linkInfo, networkTotals, type LinkMode } from './linked.js';
 import { roiOf } from './money.js';
 import { contractState } from './integration.js';
 import { randomUUID } from 'node:crypto';
@@ -183,7 +184,8 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
             coalesce(u.display_name, 'КАМ не назначен') owner_name, u.email owner_email, cb.display_name created_by_name,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue,
             ${NOT_STARTED_SQL} not_started,
-            cc.offer_profile, cc.price_list_id, pl.name price_list_name, pl.is_main price_list_main
+            cc.offer_profile, cc.price_list_id, pl.name price_list_name, pl.is_main price_list_main,
+            cc.base_campaign_id, cc.revise_from::text revise_from, t.link_mode
        from kam.campaign_with_owner c
        join kam.campaign cc on cc.client_id = c.client_id and cc.id = c.id
        left join kam.price_list pl on pl.client_id = cc.client_id and pl.id = cc.price_list_id
@@ -246,6 +248,9 @@ export async function getCampaign(ctx: Ctx, id: string) {
       // ТЗ v0.3: профиль предложения кампании и справочник цен (не основной — виден согласующему).
       offer_profile: normalizeOfferProfile(c.offer_profile),
       price_list: c.price_list_id ? { id: c.price_list_id, name: c.price_list_name, is_main: Boolean(c.price_list_main) } : null,
+      // ТЗ v0.3, этап 4: связь с базовой (дополнение, пересмотр) и итог по сети вместе с базовой.
+      link: await linkInfo(ctx.db, ctx.clientId, { id: c.id, base_campaign_id: c.base_campaign_id, revise_from: c.revise_from, link_mode: c.link_mode }),
+      network_totals: await networkTotals(ctx.db, ctx.clientId, { id: c.id, base_campaign_id: c.base_campaign_id, revise_from: c.revise_from, link_mode: c.link_mode }),
       owner: { id: c.owner_id, name: c.owner_name, email: c.owner_email },
       created_by: c.created_by_name, created_at: c.created_at, updated_at: c.updated_at, revision: c.revision,
       legal_entities: entities, events, actions: actionsFor(ctx, c),
@@ -325,7 +330,7 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
   if (!isUuid(b.type_id)) throw required('type_id', 'Выберите тип кампании.');
   const net = (await tx.query<{ archived: boolean }>('select archived from kam.network where client_id=$1 and id=$2 for share', [ctx.clientId, b.network_id])).rows[0];
   if (!net || net.archived) throw invalid('network_id', 'Выбранная сеть удалена или в архиве. Обновите страницу.');
-  const type = (await tx.query<{ control_days: number; archived: boolean }>('select control_days, archived from kam.campaign_type where client_id=$1 and id=$2', [ctx.clientId, b.type_id])).rows[0];
+  const type = (await tx.query<{ control_days: number; archived: boolean; link_mode: LinkMode }>('select control_days, archived, link_mode from kam.campaign_type where client_id=$1 and id=$2', [ctx.clientId, b.type_id])).rows[0];
   if (!type || type.archived) throw invalid('type_id', 'Выбранный тип кампании удалён или в архиве. Обновите страницу и выберите другой.');
   const title = textField(b.title, 'title', 200, 'Название кампании');
   const from = dateField(b.period_from, 'period_from')!;
@@ -345,7 +350,9 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
   checkSubmittedOwner(b.owner_id, ownerId);
   const entities = await checkEntities(tx, ctx, b.network_id, b.legal_entity_ids);
   const id = randomUUID();
-  await forbidDuplicate(tx, ctx, { id: null, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to });
+  // Связанная кампания (дополняет / пересматривает): базовая обязательна; правило «одна кампания типа на сеть и период» к ней не применяется.
+  const link = await checkBase(tx, ctx.clientId, type.link_mode, b, b.network_id, from, to);
+  if (type.link_mode === 'STANDALONE') await forbidDuplicate(tx, ctx, { id: null, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to });
   const warnings = await overlaps(tx, ctx, { id: null, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to });
   const counter = await tx.query<{ last_no: number }>(
     `insert into kam.campaign_counter(client_id, last_no) values ($1, 1)
@@ -354,16 +361,16 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
   const profile = await offerProfile(tx, ctx.clientId);
   const priceListId = await campaignPriceList(tx, ctx.clientId, profile, b.price_list_id);
   await tx.query(
-    `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by, offer_profile, price_list_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11,$12,$13)`,
+    `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by, offer_profile, price_list_id, base_campaign_id, revise_from)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11,$12,$13,$14,$15)`,
     // Профиль предложения компании на момент создания (ТЗ v0.3): смена профиля потом не меняет эту кампанию.
     // В упаковках — справочник цен: выбранный или основной.
-    [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId, JSON.stringify(profile), priceListId]);
+    [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId, JSON.stringify(profile), priceListId, link.base, link.reviseFrom]);
   for (const e of entities) {
     await tx.query('insert into kam.campaign_legal_entity(client_id, campaign_id, legal_entity_id) values ($1,$2,$3)', [ctx.clientId, id, e]);
   }
   // Этапа «Подготовка» нет (08.12.2026): созданная кампания сразу на «Переговорах с сетью».
-  await campaignEvent(tx, ctx, id, 'CREATED', { to: 'NEGOTIATION' });
+  await campaignEvent(tx, ctx, id, 'CREATED', { to: 'NEGOTIATION', payload: link.base ? { base_campaign_id: link.base, mode: type.link_mode, revise_from: link.reviseFrom } : undefined });
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'CREATE', after: { title, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to, control_date: control, owner_id: ownerId, legal_entity_ids: entities } });
   return { status: 201, body: { id, number: last_no, warnings }, etag: campaignEtag(id, 1, ownerId) };
 }

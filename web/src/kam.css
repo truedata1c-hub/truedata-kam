@@ -89,6 +89,8 @@ button.kpi:focus-visible { background: var(--hover); }
 .metaTag.red { background: var(--red-soft); color: var(--red); }
 .metaTag.purple { background: var(--purple-soft); color: var(--purple); }
 .metaTag.amber { background: var(--amber-soft); color: var(--amber-text); }
+.metaTag.linkTag { border: 0; cursor: pointer; font: inherit; font-size: 11px; }
+.metaTag.linkTag:hover { background: var(--hover); color: var(--ink); }
 .coverBanner { margin-bottom: 12px; }
 .coverLine { display: flex; align-items: flex-start; gap: 4px; font-size: 11px; line-height: 15px; font-weight: 500; color: var(--purple); }
 .coverLine .tdIcon { flex: none; margin-top: 1.5px; }

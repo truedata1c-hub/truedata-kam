@@ -8,7 +8,7 @@
       <button class="tdBtn primary" @click="open(null)"><Icon id="plus" :size="15" /><span>Новый тип</span></button>
     </div>
     <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Типов нет" @row-click="(_: unknown, r: CType) => open(r)">
-      <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><span v-if="p.row.archived" class="pill red" style="margin-left: 6px">в архиве</span><div v-if="p.row.one_per_period" class="cellSub">одна кампания на сеть и период</div></q-td></template>
+      <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><span v-if="p.row.archived" class="pill red" style="margin-left: 6px">в архиве</span><div v-if="p.row.one_per_period" class="cellSub">одна кампания на сеть и период</div><div v-if="p.row.link_mode !== 'STANDALONE'" class="cellSub">{{ LINK_LABEL[p.row.link_mode] }}</div></q-td></template>
       <template #body-cell-split="p"><q-td :props="p">{{ SPLIT_LABEL[p.row.period_split]?.toLowerCase() }}</q-td></template>
       <template #body-cell-order="p"><q-td :props="p" class="actionCell">
         <template v-if="!p.row.archived">
@@ -37,6 +37,10 @@
             <div class="full"><label class="fieldLabel" for="tp-days">Срок согласования, дней до начала периода</label>
               <NumInput for="tp-days" v-model="editing.control_days" :decimals="0" aria-label="Срок согласования, дней до начала периода" /></div>
             <!-- Решение Сергея 09.12.2026: для годовых условий вторую кампанию той же сети на пересекающийся период не создать. -->
+            <!-- ТЗ v0.3, этап 4: поведение типа — связь с годовыми условиями -->
+            <div class="full"><label class="fieldLabel">Связь с другими кампаниями</label>
+              <label v-for="m in LINK_MODES" :key="m.value" class="radioLine" :class="{ off: editing.id && used }"><input v-model="editing.link_mode" type="radio" :value="m.value" :disabled="!!editing.id && used" /><span>{{ m.label }}<small>{{ m.hint }}</small></span></label>
+              <div v-if="editing.id && used" class="fieldHint">Тип уже используется в кампаниях — поведение менять нельзя.</div></div>
             <div class="full"><label class="archiveLine"><input v-model="editing.one_per_period" type="checkbox" /><span><b>Одна кампания на сеть и период</b><small>Вторую открытую кампанию этого типа для той же сети на пересекающийся период создать нельзя — система предложит продолжить имеющуюся. Подходит для годовых условий; для разовых акций и дополнительных условий обычно выключено.</small></span></label></div>
             <div v-if="editing.id" class="full"><label class="archiveLine"><input v-model="editing.archived" type="checkbox" /><span><b>{{ editing.archived ? 'В архиве' : 'Перенести в архив' }}</b><small>{{ editing.archived ? 'Тип не предлагается для новых кампаний. Снимите флажок, чтобы вернуть его.' : 'Тип перестанет предлагаться для новых кампаний; существующие кампании сохранятся.' }}</small></span></label></div>
           </div>
@@ -61,7 +65,14 @@ import Icon from '../components/Icon.vue';
 import NumInput from '../components/NumInput.vue';
 import TdSelect from '../components/TdSelect.vue';
 
-interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number; one_per_period: boolean; campaigns?: number; active?: number }
+const LINK_MODES = [
+  { value: 'STANDALONE', label: 'Самостоятельная', hint: 'Годовые условия, разовая акция — базовая кампания не выбирается' },
+  { value: 'ADDS', label: 'Дополняет', hint: 'Дополнительные условия к согласованной кампании сети: суммы складываются' },
+  { value: 'REVISES', label: 'Пересматривает', hint: 'Заменяет условия согласованной кампании с начала выбранного периода — только изменяемые позиции' },
+];
+const LINK_LABEL: Record<string, string> = { ADDS: 'дополняет согласованную кампанию', REVISES: 'пересматривает согласованную кампанию' };
+const used = computed(() => !!rows.value.find((r) => r.id === editing.value?.id)?.campaigns);
+interface CType { id: string; name: string; period_split: string; control_days: number; archived: boolean; sort_order: number; one_per_period: boolean; link_mode: string; campaigns?: number; active?: number }
 const $q = useQuasar();
 const rows = ref<CType[]>([]);
 const editing = ref<(Omit<CType, 'id'> & { id: string | null }) | null>(null);
@@ -76,7 +87,7 @@ const columns = [
 ];
 function open(t: CType | null) {
   resetErr();
-  editing.value = t ? { ...t } : { id: null, name: '', period_split: 'QUARTER', control_days: 14, archived: false, one_per_period: false, sort_order: rows.value.length };
+  editing.value = t ? { ...t } : { id: null, name: '', period_split: 'QUARTER', control_days: 14, archived: false, one_per_period: false, link_mode: 'STANDALONE', sort_order: rows.value.length };
 }
 // Порядок типов — как в этой таблице: так же они идут в списках выбора типа (новая кампания, фильтры, правила маршрутов).
 // Меняется стрелками; номера порядка пересчитываются подряд, чтобы не зависеть от прежних значений.
@@ -101,7 +112,7 @@ async function save() {
     const lines = ['Тип перестанет предлагаться для новых кампаний и в правилах маршрутов.', `${t0.active} ${plural(t0.active, 'кампания', 'кампании', 'кампаний')} этого типа в работе продолжат работу.`];
     if (!(await confirmAction({ title: `Перенести тип «${t0.name}» в архив?`, lines, ok: 'Перенести в архив', danger: true }))) return;
   }
-  const body = { name: e.name, period_split: e.period_split, control_days: e.control_days, sort_order: e.sort_order, archived: e.archived, one_per_period: e.one_per_period };
+  const body = { name: e.name, period_split: e.period_split, control_days: e.control_days, sort_order: e.sort_order, archived: e.archived, one_per_period: e.one_per_period, link_mode: e.link_mode };
   if (await run(() => (e.id ? api.put(`${base()}/campaign-types/${e.id}`, body) : api.post(`${base()}/campaign-types`, body)))) {
     editing.value = null;
     $q.notify({ type: 'positive', message: 'Сохранено' });
@@ -111,3 +122,10 @@ async function save() {
 }
 onMounted(() => { announceTitle('Типы кампаний'); void load(); });
 </script>
+
+<style scoped>
+.radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 12px; }
+.radioLine input { margin-top: 1px; }
+.radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
+.radioLine.off { color: var(--muted); cursor: default; }
+</style>

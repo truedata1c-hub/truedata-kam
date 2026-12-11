@@ -434,7 +434,7 @@ export async function listTypes(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
   // campaigns / active — сколько кампаний этого типа всего и в работе (без отменённых и завершённых).
   const { rows } = await ctx.db.query(
-    `select t.id, t.name, t.period_split, t.control_days, t.archived, t.sort_order, t.one_per_period,
+    `select t.id, t.name, t.period_split, t.control_days, t.archived, t.sort_order, t.one_per_period, t.link_mode,
             count(c.id)::int campaigns, count(c.id) filter (where c.stage <> all(array['CANCELLED','CLOSED']))::int active
        from kam.campaign_type t left join kam.campaign c on c.client_id = t.client_id and c.type_id = t.id
       where t.client_id=$1 group by t.client_id, t.id order by t.archived, t.sort_order, t.name`, [ctx.clientId]);
@@ -448,15 +448,17 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
   const days = Number(b.control_days ?? 14);
   if (!Number.isInteger(days) || days < 0 || days > 365) throw invalid('control_days', 'Укажите число дней от 0 до 365.');
   const sort = Number.isInteger(b.sort_order) ? Number(b.sort_order) : 0;
+  // ТЗ v0.3: поведение типа — самостоятельная, дополняет или пересматривает базовую кампанию.
+  if (b.link_mode !== undefined && !['STANDALONE', 'ADDS', 'REVISES'].includes(b.link_mode as string)) throw invalid('link_mode', 'Выберите поведение типа.');
   if (id === null) {
     const tid = randomUUID();
-    await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order, one_per_period) values ($1,$2,$3,$4,$5,$6,$7)',
-      [ctx.clientId, tid, name, b.period_split, days, sort, b.one_per_period === true]);
+    await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order, one_per_period, link_mode) values ($1,$2,$3,$4,$5,$6,$7,$8)',
+      [ctx.clientId, tid, name, b.period_split, days, sort, b.one_per_period === true, (b.link_mode as string | undefined) ?? 'STANDALONE']);
     await audit(tx, ctx, { entityType: 'campaign_type', entityId: tid, action: 'CREATE', after: { name, period_split: b.period_split, control_days: days } });
     return { status: 201, body: { id: tid } };
   }
   if (!isUuid(id)) throw notFound();
-  const before = (await tx.query('select name, period_split, control_days, archived, one_per_period from kam.campaign_type where client_id=$1 and id=$2 for update', [ctx.clientId, id])).rows[0];
+  const before = (await tx.query('select name, period_split, control_days, archived, one_per_period, link_mode from kam.campaign_type where client_id=$1 and id=$2 for update', [ctx.clientId, id])).rows[0];
   if (!before) throw notFound();
   // Деление периода задаёт столбцы разбивки версий: менять его у используемого типа нельзя.
   if (before.period_split !== b.period_split) {
@@ -466,9 +468,15 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
   const archived = b.archived === undefined ? before.archived : Boolean(b.archived);
   // Без поля в запросе (перестановка порядка) правило не меняется.
   const one = b.one_per_period === undefined ? before.one_per_period : b.one_per_period === true;
-  await tx.query('update kam.campaign_type set name=$3, period_split=$4, control_days=$5, archived=$6, sort_order=$7, one_per_period=$8 where client_id=$1 and id=$2',
-    [ctx.clientId, id, name, b.period_split, days, archived, sort, one]);
-  await audit(tx, ctx, { entityType: 'campaign_type', entityId: id, action: 'UPDATE', before, after: { name, period_split: b.period_split, control_days: days, archived, one_per_period: one } });
+  const mode = (b.link_mode as string | undefined) ?? before.link_mode;
+  // Поведение задаёт, есть ли у кампаний базовая: у используемого типа его не меняем, иначе связи разойдутся.
+  if (mode !== before.link_mode) {
+    const used = (await tx.query('select 1 from kam.campaign where client_id=$1 and type_id=$2 limit 1', [ctx.clientId, id])).rowCount;
+    if (used) throw invalid('link_mode', 'Тип уже используется в кампаниях, поэтому поведение менять нельзя. Создайте новый тип.', 'TYPE_IN_USE');
+  }
+  await tx.query('update kam.campaign_type set name=$3, period_split=$4, control_days=$5, archived=$6, sort_order=$7, one_per_period=$8, link_mode=$9 where client_id=$1 and id=$2',
+    [ctx.clientId, id, name, b.period_split, days, archived, sort, one, mode]);
+  await audit(tx, ctx, { entityType: 'campaign_type', entityId: id, action: 'UPDATE', before, after: { name, period_split: b.period_split, control_days: days, archived, one_per_period: one, link_mode: mode } });
   return { status: 200, body: { id } };
 }
 

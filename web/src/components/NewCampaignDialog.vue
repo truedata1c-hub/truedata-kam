@@ -37,6 +37,17 @@
             <TdDate for="nc-control" v-model="form.control_date" aria-label="Контрольная дата" :error="err.field === 'control_date'" />
             <div class="fieldHint">К этой дате условия должны быть согласованы. {{ controlHint }}</div>
           </div>
+          <!-- ТЗ v0.3, этап 4: дополнение и пересмотр — к согласованной кампании той же сети -->
+          <div v-if="linkMode !== 'STANDALONE'" class="full">
+            <label class="fieldLabel">{{ linkMode === 'ADDS' ? 'Дополняет кампанию' : 'Пересматривает кампанию' }}<span class="req">*</span></label>
+            <TdSelect v-model="form.base_campaign_id" :options="baseOptions" :placeholder="baseList.length ? 'Выберите согласованную кампанию сети' : 'Нет согласованных кампаний сети на этот период'" style="width: 100%" aria-label="Базовая кампания" />
+            <div class="fieldHint">{{ linkMode === 'ADDS' ? 'Суммы сложатся с условиями выбранной кампании; согласующий увидит итог по сети.' : 'С выбранного периода позиции этой кампании заменят условия базовой; остальные позиции не меняются.' }}</div>
+          </div>
+          <div v-if="linkMode === 'REVISES' && baseCamp">
+            <label class="fieldLabel">Новые условия действуют с<span class="req">*</span></label>
+            <TdSelect v-model="form.revise_from" :options="reviseOptions" placeholder="Выберите период" style="width: 100%" aria-label="Дата пересмотра" @update:model-value="onReviseFrom" />
+            <div class="fieldHint">Начало периода базовой кампании; может быть и начало года.</div>
+          </div>
           <!-- ТЗ v0.3: объём в упаковках — цены из справочника; по умолчанию основной, другой виден согласующему пометкой -->
           <div v-if="setup?.profile.volume === 'QTY'">
             <label class="fieldLabel">Справочник цен<span class="req">*</span></label>
@@ -96,6 +107,8 @@ const form = reactive({
   period_to: '',
   control_date: '',
   price_list_id: null as string | null,
+  base_campaign_id: null as string | null,
+  revise_from: null as string | null,
 });
 const setup = ref<{ profile: OfferProfile; price_lists: PriceListRef[] } | null>(null);
 const priceListOptions = computed(() => (setup.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? `${l.name} (основной)` : l.name, value: l.id })));
@@ -123,8 +136,23 @@ const controlHint = computed(() => {
   const d = new Date(Date.parse(form.period_from + 'T00:00:00Z') - type.value.control_days * 86400_000).toISOString().slice(0, 10);
   return `Если не указать — ${fmtDate(d)} (за ${type.value.control_days} дн. до начала).`;
 });
+// Связанные кампании (ТЗ v0.3, этап 4): поведение задаёт тип.
+const linkMode = computed(() => type.value?.link_mode ?? 'STANDALONE');
+const baseList = ref<{ id: string; number: number; title: string; type: string; period_from: string; period_to: string; periods: { from: string; label: string }[] }[]>([]);
+const baseOptions = computed(() => baseList.value.map((b) => ({ label: `${campaignNo(b.number)} · ${b.title}`, value: b.id })));
+const baseCamp = computed(() => baseList.value.find((b) => b.id === form.base_campaign_id) ?? null);
+const reviseOptions = computed(() => (baseCamp.value?.periods ?? []).map((p) => ({ label: `${p.label} (с ${fmtDate(p.from)})`, value: p.from })));
+// Пересмотр начинается с выбранного периода — период кампании подстраивается под него.
+function onReviseFrom(v: unknown) { if (typeof v === 'string' && baseCamp.value) { form.period_from = v; form.period_to = baseCamp.value.period_to; } }
+watch(() => [form.network_id, linkMode.value, form.period_from, form.period_to] as const, async ([net, mode, from, to]) => {
+  if (!net || mode === 'STANDALONE') { baseList.value = []; form.base_campaign_id = null; return; }
+  const r = await api.get<{ items: typeof baseList.value }>(`${base()}/campaigns/base-candidates`, { network_id: net, period_from: from || undefined, period_to: to || undefined });
+  baseList.value = r.items;
+  if (form.base_campaign_id && !r.items.some((x) => x.id === form.base_campaign_id)) form.base_campaign_id = null;
+});
 const ready = computed(() => owner.value && form.network_id && form.type_id && form.title.trim() && form.period_from && form.period_to && selected.value.length
-  && (setup.value?.profile.volume !== 'QTY' || form.price_list_id));
+  && (setup.value?.profile.volume !== 'QTY' || form.price_list_id)
+  && (linkMode.value === 'STANDALONE' || form.base_campaign_id) && (linkMode.value !== 'REVISES' || form.revise_from));
 
 // Подсказка периода и названия по типу: годовые — следующий календарный год, акция — следующий месяц.
 function onType() {
@@ -162,6 +190,8 @@ async function save() {
     owner_id: owner.value?.id, network_id: form.network_id, type_id: form.type_id, title: form.title,
     period_from: form.period_from, period_to: form.period_to, control_date: form.control_date || null, legal_entity_ids: selected.value,
     price_list_id: setup.value?.profile.volume === 'QTY' ? form.price_list_id : undefined,
+    base_campaign_id: linkMode.value !== 'STANDALONE' ? form.base_campaign_id : undefined,
+    revise_from: linkMode.value === 'REVISES' ? form.revise_from : undefined,
   }));
   if (r) emit('created', r.data);
 }

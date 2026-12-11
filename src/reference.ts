@@ -16,7 +16,7 @@ export async function reference(ctx: Ctx) {
       order by n.name`, [ctx.clientId, visible]);
   const { rows: groups } = await ctx.db.query('select id, name from kam.network_group where client_id=$1 order by name', [ctx.clientId]);
   const { rows: types } = await ctx.db.query(
-    'select id, name, period_split, control_days from kam.campaign_type where client_id=$1 and not archived order by sort_order, name', [ctx.clientId]);
+    'select id, name, period_split, control_days, link_mode from kam.campaign_type where client_id=$1 and not archived order by sort_order, name', [ctx.clientId]);
   const { rows: brands } = await ctx.db.query('select id, name from kam.brand where client_id=$1 and not archived order by name', [ctx.clientId]);
   // Ответственные для фильтра портфеля: сотрудники, ведущие кампании, в области видимости.
   const users = seesAll(ctx.access) ? null : (ctx.access.scopes.has('SUBORDINATES') ? ctx.access.team : [ctx.principal.userId]);

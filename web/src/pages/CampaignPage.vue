@@ -32,6 +32,9 @@
         <span v-if="covering" class="metaTag purple"><Icon id="users-01" :size="12" />замещаю до {{ fmtDate(covering.to) }}</span>
         <!-- Своя кампания, пока сотрудника замещают: напоминание, что с ней работает и заместитель (решение Сергея 11.12.2026). -->
         <span v-for="x in coveredMe" :key="x.id" class="metaTag purple"><Icon id="users-01" :size="12" />замещает {{ x.name }} до {{ fmtDate(x.to) }}</span>
+        <!-- ТЗ v0.3, этап 4: связь дополнения или пересмотра с базовой — в обеих карточках -->
+        <button v-if="c.link?.base" type="button" class="metaTag linkTag" @click="go('campaign', c.link.base.id)"><Icon id="link-03" :size="12" />{{ c.link.link_mode === 'ADDS' ? 'Дополняет' : 'Пересматривает' }} {{ campaignNo(c.link.base.number) }}, {{ c.link.base.title }}{{ c.link.revise_from ? ` с ${fmtDate(c.link.revise_from)}` : '' }}</button>
+        <button v-for="l in c.link?.linked ?? []" :key="l.id" type="button" class="metaTag linkTag" @click="go('campaign', l.id)"><Icon id="link-03" :size="12" />{{ l.mode === 'ADDS' ? 'Дополнительные условия' : 'Пересмотр' }}: {{ campaignNo(l.number) }} ({{ l.stage_label }})</button>
         <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
       </div>
       <div class="steps" data-focus="stage" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
@@ -89,6 +92,13 @@
         <VersionCompare v-else-if="view === 'compare' && versions.length > 1" :campaign-id="c.id" :reload-key="versions[0]!.number" />
         <template v-else>
           <div class="note" style="margin-bottom: 8px">Инвестиции и ожидаемый оборот по брендам{{ c.offer_profile?.rows === 'SKU' ? ', SKU' : '' }} и {{ splitText }}, тыс. {{ cur.sign }}.{{ c.offer_profile?.volume === 'QTY' ? ' Упаковки — под оборотом, процент — под инвестициями.' : c.offer_profile?.invest === 'PCT' ? ' Процент — под инвестициями.' : '' }} Под суммой периода — факт того же периода прошлого года.</div>
+          <div v-if="nt" class="banner info" style="margin-bottom: 10px">
+            <Icon id="info-circle" :size="15" />
+            <span><b>{{ nt.mode === 'ADDS' ? `Вместе с ${campaignNo(c.link!.base!.number)}` : `Условия сети после пересмотра ${campaignNo(c.link!.base!.number)}` }}:</b>
+              инвестиции {{ fmtShort(nt.after.investment) }}, оборот {{ fmtShort(nt.after.turnover) }}, ROI {{ fmtRoi(nt.after.roi) }} (было {{ fmtShort(nt.before.investment) }}, ROI {{ fmtRoi(nt.before.roi) }}).
+              <template v-if="nt.replaced"> Заменяются условия базовой на {{ fmtShort(nt.replaced.investment) }} инвестиций с {{ fmtDate(c.link!.revise_from) }}.</template>
+              Пороги маршрута считаются по цифрам этой кампании.</span>
+          </div>
           <BreakdownTable :version="version" :metric="metric" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
             <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
@@ -165,7 +175,7 @@
       </div>
 
       <div class="stack">
-      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" :price-list="c.price_list ?? null" @changed="onApprovalChanged" @new-version="editorOpen = true" />
+      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" :price-list="c.price_list ?? null" :network-totals="c.network_totals ?? null" :base-no="c.link?.base ? campaignNo(c.link.base.number) : ''" @changed="onApprovalChanged" @new-version="editorOpen = true" />
       <CommentsPanel data-focus="comments" :campaign-id="c.id" />
       <div class="panel">
         <div class="panelHead"><div class="panelTitle">История</div></div>
@@ -260,6 +270,7 @@ const version = ref<Version | null>(null);
 const documents = ref<Doc[]>([]);
 const editorOpen = ref(false);
 const view = ref<'version' | 'compare'>('version');
+const nt = computed(() => (c.value?.network_totals?.own ? c.value.network_totals : null));
 const approval = ref<ApprovalView | null>(null);
 const stageDoc = ref<'CONFIRM' | 'FINALIZE' | null>(null);
 const docUrl = (id: string) => api.url(`${base()}/campaigns/${props.id}/documents/${id}/file`);

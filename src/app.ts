@@ -19,6 +19,7 @@ import * as documents from './documents.js';
 import * as prior from './prior.js';
 import * as settings from './settings.js';
 import * as offer from './offer.js';
+import * as linked from './linked.js';
 import * as routeTemplates from './routes.js';
 import * as approval from './approval.js';
 import * as notifications from './notify.js';
@@ -303,6 +304,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     reply.header('etag', r.etag);
     return r.data;
   });
+  // ТЗ v0.3, этап 4: кандидаты в базовые для дополнения и пересмотра.
+  app.get(`${C}/campaigns/base-candidates`, async (req) => { const q = req.query as Record<string, string | undefined>; return linked.baseCandidates(await ctxOf(req), q.network_id, q.period_from, q.period_to); });
   app.patch(`${C}/campaigns/:id`, command((tx, ctx, req) => campaigns.updateCampaign(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));
   app.get(`${C}/campaigns/:id/final-snapshot`, async (req) => campaigns.finalSnapshot(await ctxOf(req), param(req, 'id')));
   app.post(`${C}/campaigns/:id/transitions`, command((tx, ctx, req) => campaigns.transition(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));

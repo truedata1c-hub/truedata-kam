@@ -42,6 +42,17 @@ function monthsOf(key: string, year: number, from: string, to: string): number[]
   return a <= b ? all(a, b) : [];
 }
 
+/** Дата начала периода разбивки по ключу (не раньше начала кампании) — для сравнения с датой пересмотра. */
+function periodStart(key: string, from: string): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  let m = /^(\d{4})-Q([1-4])$/.exec(key), start: string | null = null;
+  if (m) start = `${m[1]}-${pad((Number(m[2]) - 1) * 3 + 1)}-01`;
+  if (!start && (m = /^(\d{4})-M(\d{2})$/.exec(key))) start = `${m[1]}-${m[2]}-01`;
+  if (!start && (m = /^(\d{4})-T([1-3])$/.exec(key))) start = `${m[1]}-${pad((Number(m[2]) - 1) * 4 + 1)}-01`;
+  if (!start && (m = /^(\d{4})-H([12])$/.exec(key))) start = `${m[1]}-${pad((Number(m[2]) - 1) * 6 + 1)}-01`;
+  return !start || start < from ? from : start;
+}
+
 /** Сколько месяцев ключа периода всего (для равномерного распределения по кварталам). */
 function spanOf(key: string, from: string, to: string): number {
   if (/-Q[1-4]$/.test(key)) return 3;
@@ -76,11 +87,14 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
   const { rows: camps } = await ctx.db.query<{
     id: string; stage: string; network_id: string; network: string; owner_id: string | null; owner: string; period_from: string; period_to: string;
     overdue: boolean; version_id: string | null; investment: number; turnover: number; stage_changed_at: string;
+    link_mode: string; base_campaign_id: string | null; revise_from: string | null;
   }>(
     `select c.id, c.stage, c.network_id, n.name network, c.owner_id, coalesce(u.display_name, 'КАМ не назначен') owner, c.period_from::text period_from, c.period_to::text period_to,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
-            v.id version_id, coalesce(v.total_investment, 0)::float8 investment, coalesce(v.total_turnover, 0)::float8 turnover, c.stage_changed_at
+            v.id version_id, coalesce(v.total_investment, 0)::float8 investment, coalesce(v.total_turnover, 0)::float8 turnover, c.stage_changed_at,
+            ct.link_mode, cc.base_campaign_id, cc.revise_from::text revise_from
        from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id left join kam.employee_profile u on u.client_id = c.client_id and u.id = c.owner_id
+       join kam.campaign cc on cc.client_id = c.client_id and cc.id = c.id join kam.campaign_type ct on ct.client_id = c.client_id and ct.id = c.type_id
        left join lateral (select id, total_investment, total_turnover from kam.offer_version ov where ov.client_id = c.client_id and ov.campaign_id = c.id
                           order by number desc limit 1) v on true
       where ${W}`, params);
@@ -91,11 +105,28 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
 
   // Единая методика: все суммы аналитики — доля текущей версии, приходящаяся на выбранный год.
   // У годовых кампаний это вся сумма; у переходящих — только месяцы этого года. Прошлый период — те же кварталы годом раньше.
-  const { rows: cells } = versionIds.length ? await ctx.db.query<{ campaign_id: string; brand_id: string; brand: string; period_key: string; investment: number; turnover: number }>(
-    `select v.campaign_id, x.brand_id, b.name brand, x.period_key, x.investment::float8 investment, x.turnover::float8 turnover
+  const { rows: allCells } = versionIds.length ? await ctx.db.query<{ campaign_id: string; brand_id: string; sku_id: string | null; brand: string; period_key: string; investment: number; turnover: number }>(
+    `select v.campaign_id, x.brand_id, x.sku_id, b.name brand, x.period_key, x.investment::float8 investment, x.turnover::float8 turnover
        from kam.offer_version_cell x join kam.offer_version v on v.client_id = x.client_id and v.id = x.version_id
        join kam.brand b on b.client_id = x.client_id and b.id = x.brand_id
       where x.client_id=$1 and x.version_id = any($2::uuid[])`, [ctx.clientId, versionIds]) : { rows: [] };
+  // ТЗ v0.3, этап 4: пересмотр. Пока он не согласован, в итогах стоят условия базовой; согласованный пересмотр
+  // заменяет позиции базовой с даты пересмотра. Дополнения складываются с базовой как обычные кампании.
+  const APPROVED_STAGES = ['APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'];
+  const replacedBy = new Map<string, { from: string; keys: Set<string> }[]>();
+  for (const c of camps) {
+    if (c.link_mode !== 'REVISES' || !c.base_campaign_id || !APPROVED_STAGES.includes(c.stage)) continue;
+    const keys = new Set(allCells.filter((x) => x.campaign_id === c.id).map((x) => `${x.brand_id}|${x.sku_id ?? ''}`));
+    replacedBy.set(c.base_campaign_id, [...(replacedBy.get(c.base_campaign_id) ?? []), { from: c.revise_from ?? '', keys }]);
+  }
+  const cells = allCells.filter((x) => {
+    const c = byCamp.get(x.campaign_id)!;
+    if (c.link_mode === 'REVISES' && !APPROVED_STAGES.includes(c.stage)) return false;
+    const rs = replacedBy.get(c.id);
+    if (!rs) return true;
+    const start = periodStart(x.period_key, c.period_from);
+    return !rs.some((r) => start >= r.from && r.keys.has(`${x.brand_id}|${x.sku_id ?? ''}`));
+  });
   const inYear = new Map<string, { investment: number; turnover: number }>();
   for (const x of cells) {
     const c = byCamp.get(x.campaign_id)!;
