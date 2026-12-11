@@ -48,4 +48,11 @@ test('v0.8.2: версия «ответ сети» — признак верси
   assert.match(note.body, /Согласуется ответ сети/);
   const ap = (await call(`${C(env)}/campaigns/${cid}/approval`, { as: 'anna.smirnova' })).json;
   assert.equal(ap.rounds[0].version_side, 'NETWORK');
+  // Аналитика «сколько уступили»: первое наше (v1) против согласованной (v2, ответ сети).
+  await env.db.query("update kam.approval set status='APPROVED' where client_id=$1 and campaign_id=$2", [env.demo, cid]);
+  const an = (await call(`${C(env)}/analytics`, { as: 'olga.morozova', query: { year: '2049' } })).json;
+  const net = an.concessions.by_network.find((x: { name: string }) => x.name === 'Ригла');
+  assert.equal(net.campaigns, 1);
+  assert.equal(net.first_investment, 100000); assert.equal(net.approved_investment, 150000);
+  assert.equal(net.investment_change_pct, 50); assert.equal(net.first_invest_pct, 10); assert.equal(net.approved_invest_pct, 16.67);
 });

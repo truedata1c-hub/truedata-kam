@@ -177,6 +177,35 @@
         </div>
       </div>
 
+      <!-- ТЗ v0.3, этап 3: сколько уступили сети — первое наше предложение против согласованной версии -->
+      <div v-if="d.concessions?.by_network.length" class="panel" style="margin-top: 12px">
+        <div class="panelHead"><div class="panelTitle">Уступки сети</div>
+          <div class="spacer" /><span class="note">первое наше предложение → согласованная версия, по кампании целиком</span>
+          <div class="tdTabs small" role="tablist" aria-label="Разрез" style="margin-left: 12px">
+            <button role="tab" :class="{ active: consBy === 'network' }" @click="consBy = 'network'">По сетям</button>
+            <button role="tab" :class="{ active: consBy === 'owner' }" @click="consBy = 'owner'">По КАМ</button>
+          </div></div>
+        <div class="panelBody">
+          <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
+            <table class="miniTable">
+              <thead><tr><th>{{ consBy === 'network' ? 'Сеть' : 'КАМ' }}</th><th class="num">Кампаний</th><th class="num">Инвестиции: первое → согласовано</th><th class="num">Изменение</th>
+                <th class="num">Оборот: первое → согласовано</th><th class="num">Изменение</th><th class="num">Инвестиции, % оборота</th><th v-if="consQty" class="num">Упаковки</th></tr></thead>
+              <tbody>
+                <tr v-for="r in consRows" :key="r.key ?? 'none'">
+                  <td style="font-weight: 500">{{ r.name }}</td><td class="num">{{ r.campaigns }}</td>
+                  <td class="num nowrap">{{ fmtShort(r.first_investment) }} → {{ fmtShort(r.approved_investment) }}</td>
+                  <td class="num" :class="tone(r.investment_change_pct, 0)">{{ r.investment_change_pct === null ? '—' : `${sign(r.investment_change_pct)} %` }}</td>
+                  <td class="num nowrap">{{ fmtShort(r.first_turnover) }} → {{ fmtShort(r.approved_turnover) }}</td>
+                  <td class="num" :class="{ warnText: (r.turnover_change_pct ?? 0) < 0 }">{{ r.turnover_change_pct === null ? '—' : `${sign(r.turnover_change_pct)} %` }}</td>
+                  <td class="num nowrap">{{ pctText(r.first_invest_pct) }} → {{ pctText(r.approved_invest_pct) }}</td>
+                  <td v-if="consQty" class="num nowrap">{{ r.first_qty === null ? '—' : `${intText(r.first_qty)} → ${intText(r.approved_qty ?? 0)}` }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
       <div class="grid2" style="margin-top: 12px">
         <div class="panel">
           <div class="panelHead"><div class="panelTitle">Пульс переговоров</div><div class="spacer" /><span class="note">последние встречи, звонки и письма</span></div>
@@ -216,6 +245,12 @@ import TdSelect from '../components/TdSelect.vue';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const d = ref<any>(null);
+const consBy = ref<'network' | 'owner'>('network');
+const consRows = computed<any[]>(() => (consBy.value === 'network' ? d.value?.concessions?.by_network : d.value?.concessions?.by_owner) ?? []);
+const consQty = computed(() => consRows.value.some((r) => r.first_qty !== null));
+const nfPctA = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const pctText = (v: number | null) => (v === null ? '—' : `${nfPctA.format(v)} %`);
+const intText = (v: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(v);
 const loading = ref(false);
 const thisYear = new Date().getFullYear();
 const year = ref(String(thisYear + 1));

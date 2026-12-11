@@ -254,6 +254,39 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
        join kam.employee_profile u on u.client_id = a.client_id and u.id = a.created_by left join kam.network_contact nc on nc.client_id = a.client_id and nc.id = a.contact_id
       where a.client_id=$1 and a.campaign_id = any($2::uuid[]) and a.status = 'PLANNED' and a.at >= now() - interval '1 day' order by a.at limit 10`, [ctx.clientId, ids]) : { rows: [] };
 
+  // ТЗ v0.3, этап 3: сколько уступили сети — первое наше предложение против согласованной версии.
+  // Суммы — по кампании целиком (уступка — свойство переговоров, а не года). Только кампании с согласованной версией.
+  const { rows: sideRounds } = ids.length ? await ctx.db.query<{ campaign_id: string; first_inv: number; first_turn: number; first_qty: number | null; ok_inv: number; ok_turn: number; ok_qty: number | null }>(
+    `select f.campaign_id, f.total_investment::float8 first_inv, f.total_turnover::float8 first_turn,
+            (select sum(x.qty)::float8 from kam.offer_version_cell x where x.client_id = f.client_id and x.version_id = f.id) first_qty,
+            ok.total_investment::float8 ok_inv, ok.total_turnover::float8 ok_turn,
+            (select sum(x.qty)::float8 from kam.offer_version_cell x where x.client_id = ok.client_id and x.version_id = ok.id) ok_qty
+       from (select distinct on (campaign_id) * from kam.offer_version where client_id=$1 and campaign_id = any($2::uuid[]) and side = 'OUR' order by campaign_id, number) f
+       join lateral (select v.* from kam.approval a join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id
+                      where a.client_id = f.client_id and a.campaign_id = f.campaign_id and a.status = 'APPROVED' order by a.round desc limit 1) ok on true`,
+    [ctx.clientId, ids]) : { rows: [] };
+  type Cons = { key: string | null; name: string; campaigns: number; first_investment: number; approved_investment: number; first_turnover: number; approved_turnover: number; first_qty: number | null; approved_qty: number | null };
+  const consOf = (keyOf: (c: (typeof camps)[number]) => [string | null, string]) => {
+    const m = new Map<string | null, Cons>();
+    for (const r of sideRounds) {
+      const c = byCamp.get(r.campaign_id);
+      if (!c || c.stage === 'CANCELLED') continue;
+      const [k, name] = keyOf(c);
+      const a = m.get(k) ?? { key: k, name, campaigns: 0, first_investment: 0, approved_investment: 0, first_turnover: 0, approved_turnover: 0, first_qty: null, approved_qty: null };
+      a.campaigns++; a.first_investment += r.first_inv; a.approved_investment += r.ok_inv; a.first_turnover += r.first_turn; a.approved_turnover += r.ok_turn;
+      if (r.first_qty !== null) a.first_qty = (a.first_qty ?? 0) + r.first_qty;
+      if (r.ok_qty !== null) a.approved_qty = (a.approved_qty ?? 0) + r.ok_qty;
+      m.set(k, a);
+    }
+    const pctOf = (i: number, t: number) => (t > 0 ? Math.round((i / t) * 10000) / 100 : null);
+    return [...m.values()].map((a) => ({
+      ...a, first_investment: r2(a.first_investment), approved_investment: r2(a.approved_investment), first_turnover: r2(a.first_turnover), approved_turnover: r2(a.approved_turnover),
+      first_invest_pct: pctOf(a.first_investment, a.first_turnover), approved_invest_pct: pctOf(a.approved_investment, a.approved_turnover),
+      investment_change_pct: growth(a.approved_investment, a.first_investment), turnover_change_pct: growth(a.approved_turnover, a.first_turnover),
+    })).sort((x, y) => (y.approved_investment - y.first_investment) - (x.approved_investment - x.first_investment));
+  };
+  const concessions = { by_network: consOf((c) => [c.network_id, c.network]), by_owner: consOf((c) => [c.owner_id, c.owner]) };
+
   const inv = counted.reduce((a, c) => a + c.investment, 0);
   const turn = counted.reduce((a, c) => a + c.turnover, 0);
   const pfi = byBrand.reduce((a, b) => a + b.prior_fact_investment, 0);
@@ -275,7 +308,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     steps: steps.map((s) => ({ ...s, avg_days: s.avg_days === null ? null : Math.round(s.avg_days * 10) / 10 })),
     by_brand: byBrand,
     by_quarter: quarters.map((qq) => ({ ...qq, investment: r2(qq.investment), turnover: r2(qq.turnover), roi: roi(qq.investment, qq.turnover), prior_fact_investment: r2(qq.prior_fact_investment), prior_fact_turnover: r2(qq.prior_fact_turnover), prior_roi: roi(qq.prior_fact_investment, qq.prior_fact_turnover) })),
-    by_network: byNetwork, by_owner: byOwner,
+    by_network: byNetwork, by_owner: byOwner, concessions,
     pulse, upcoming,
   };
 }
