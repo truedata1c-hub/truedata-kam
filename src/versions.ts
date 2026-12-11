@@ -99,6 +99,9 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   const cells: PositionCell[] = isDefault
     ? (await normalizeCells(tx, ctx.clientId, periods, b.cells)).map((x) => ({ ...x, sku_id: null, qty: null, price: null, invest_pct: null, volume_input: 'MONEY' as const, invest_input: 'MONEY' as const }))
     : await normalizePositions(tx, ctx.clientId, periods, b.cells, profile, versionPriceList);
+  // ТЗ v0.3: чьё предложение — наше (по умолчанию) или ответ сети; хранится в версии и не меняется.
+  if (b.side !== undefined && b.side !== 'OUR' && b.side !== 'NETWORK') throw invalid('side', 'Укажите, чьё это предложение: наше или ответ сети.');
+  const side = b.side === 'NETWORK' ? 'NETWORK' : 'OUR';
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   // Обоснование обязательно в каждой версии: цифры версии менять нельзя, поэтому «почему такие цифры» пишется вместе с ними
@@ -130,9 +133,9 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   const number = ((await tx.query<{ n: number }>('select coalesce(max(number),0)::int n from kam.offer_version where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n) + 1;
   const id = randomUUID();
   await tx.query(
-    `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by, price_list_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [ctx.clientId, id, campaignId, number, JSON.stringify(periods), totalInv, totalTurn, justification, comment, ctx.principal.userId, versionPriceList]);
+    `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by, price_list_id, side)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [ctx.clientId, id, campaignId, number, JSON.stringify(periods), totalInv, totalTurn, justification, comment, ctx.principal.userId, versionPriceList, side]);
   // Одной вставкой: разбивка 10 брендов × 12 месяцев — 120 строк.
   await tx.query(
     `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover, sku_id, qty, price, invest_pct, volume_input, invest_input)
@@ -162,7 +165,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     await campaignEvent(tx, ctx, campaignId, 'PRICE_LIST_CHANGED', { payload: { number, from: names.get(prof.price_list_id ?? '')?.name ?? null,
       to: names.get(versionPriceList!)?.name ?? null, to_main: names.get(versionPriceList!)?.is_main ?? false } });
   }
-  await campaignEvent(tx, ctx, campaignId, 'VERSION_CREATED', { comment: comment || null, payload: { number, total_investment: totalInv, total_turnover: totalTurn } });
+  await campaignEvent(tx, ctx, campaignId, 'VERSION_CREATED', { comment: comment || null, payload: { number, total_investment: totalInv, total_turnover: totalTurn, side } });
   if (c.stage === 'APPROVED' && tolerance) {
     if (tolerance.within) await campaignEvent(tx, ctx, campaignId, 'VERSION_WITHIN_TOLERANCE', { comment: tolerance.reason, payload: { number, changes: tolerance.changes } });
     else {
@@ -259,7 +262,7 @@ async function brandLimit(q: Q, ctx: Ctx, ownerId: string | null): Promise<Set<s
 export async function listVersions(ctx: Ctx, campaignId: string) {
   const c = await campaignFor(ctx.db, ctx, campaignId);
   const { rows } = await ctx.db.query<{ number: number; investment: number; turnover: number; brand_ids: string[] } & Record<string, unknown>>(
-    `select v.number, v.created_at, u.display_name author, v.total_investment::float8 investment, v.total_turnover::float8 turnover, v.comment,
+    `select v.number, v.created_at, u.display_name author, v.total_investment::float8 investment, v.total_turnover::float8 turnover, v.comment, v.side,
             (select count(*)::int from kam.offer_version_document d where d.client_id = v.client_id and d.version_id = v.id) documents,
             array(select distinct x.brand_id from kam.offer_version_cell x where x.client_id = v.client_id and x.version_id = v.id) brand_ids
        from kam.offer_version v join kam.employee_profile u on u.client_id = v.client_id and u.id = v.created_by
@@ -296,8 +299,8 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   if (!latest) throw notFound();
   const number = numberParam === 'current' ? latest : Number(numberParam);
   if (!Number.isInteger(number) || number < 1) throw notFound();
-  const v = (await ctx.db.query<{ id: string; number: number; periods: Period[]; justification: string; comment: string; created_at: string; author: string }>(
-    `select v.id, v.number, v.periods, v.justification, v.comment, v.created_at, u.display_name author
+  const v = (await ctx.db.query<{ id: string; number: number; periods: Period[]; justification: string; comment: string; created_at: string; author: string; side: string }>(
+    `select v.id, v.number, v.periods, v.justification, v.comment, v.created_at, u.display_name author, v.side
        from kam.offer_version v join kam.employee_profile u on u.client_id = v.client_id and u.id = v.created_by where v.client_id=$1 and v.campaign_id=$2 and v.number=$3`,
     [ctx.clientId, campaignId, number])).rows[0];
   if (!v) throw notFound();
@@ -409,7 +412,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   return {
     profile: normalizeOfferProfile(meta?.offer_profile),
     price_list: meta?.price_list_id ? { id: meta.price_list_id, name: meta.price_list, is_main: Boolean(meta.is_main) } : null,
-    number: v.number, latest, created_at: v.created_at, author: v.author, periods: v.periods,
+    number: v.number, latest, created_at: v.created_at, author: v.author, periods: v.periods, side: v.side,
     justification: v.justification, comment: v.comment, documents,
     brands: brandRows,
     totals: { investment: inv, turnover: turn, roi: roi(inv, turn), qty: qtySum(cells), previous: prevTotal, prior: totalPrior,
@@ -488,3 +491,77 @@ export async function versionMetrics(q: Q, clientId: string, c: { network_id: st
   };
 }
 export type VersionMetrics = Awaited<ReturnType<typeof versionMetrics>>;
+
+// Сравнение версий (ТЗ v0.3, этап 3) ------------------------------------------------
+
+type Measure = { investment: number; turnover: number; qty: number | null; invest_pct: number | null };
+const measureOf = (inv: number, turn: number, qty: number | null): Measure =>
+  ({ investment: money(inv), turnover: money(turn), qty, invest_pct: turn > 0 ? Math.round((inv / turn) * 10000) / 100 : null });
+
+/**
+ * Одна таблица вместо переходов между версиями: строки — бренды (и SKU внутри), колонки — прошлый год и все версии по порядку.
+ * Меры в каждой ячейке — деньги, упаковки (если вводились) и процент инвестиций; что показывать, решает интерфейс по профилю.
+ */
+export async function versionCompare(ctx: Ctx, campaignId: string) {
+  const c = await campaignFor(ctx.db, ctx, campaignId);
+  const { rows: versions } = await ctx.db.query<{ id: string; number: number; side: string; created_at: string; author: string; investment: number; turnover: number; price_list: string | null }>(
+    `select v.id, v.number, v.side, v.created_at, u.display_name author, v.total_investment::float8 investment, v.total_turnover::float8 turnover, p.name price_list
+       from kam.offer_version v join kam.employee_profile u on u.client_id = v.client_id and u.id = v.created_by
+       left join kam.price_list p on p.client_id = v.client_id and p.id = v.price_list_id
+      where v.client_id=$1 and v.campaign_id=$2 order by v.number`, [ctx.clientId, campaignId]);
+  const { rows: cells } = await ctx.db.query<{ number: number; brand_id: string; brand: string; sku_id: string | null; sku: string | null; code: string | null; price: number | null; investment: number; turnover: number; qty: number | null }>(
+    `select v.number, x.brand_id, b.name brand, x.sku_id, s.name sku, s.code, x.price::float8 price,
+            sum(x.investment)::float8 investment, sum(x.turnover)::float8 turnover, sum(x.qty)::float8 qty
+       from kam.offer_version_cell x join kam.offer_version v on v.client_id = x.client_id and v.id = x.version_id
+       join kam.brand b on b.client_id = x.client_id and b.id = x.brand_id
+       left join kam.sku s on s.client_id = x.client_id and s.id = x.sku_id
+      where x.client_id=$1 and v.campaign_id=$2
+      group by v.number, x.brand_id, b.name, x.sku_id, s.name, s.code, x.price`, [ctx.clientId, campaignId]);
+  const limit = await brandLimit(ctx.db, ctx, c.owner_id);
+  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to);
+  const priorSku = cells.some((x) => x.sku_id) ? await priorSkuFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, PriorSkuView>();
+  type Acc = { inv: number; turn: number; qty: number | null };
+  type SkuRow = { sku_id: string; name: string; code: string | null; price: number | null; by: Map<number, Acc> };
+  type BrandRow = { brand_id: string | null; name: string; by: Map<number, Acc>; skus: Map<string, SkuRow> };
+  const add = (m: Map<number, Acc>, n: number, x: { investment: number; turnover: number; qty: number | null }) => {
+    const a = m.get(n) ?? { inv: 0, turn: 0, qty: null };
+    a.inv += x.investment; a.turn += x.turnover;
+    if (x.qty !== null) a.qty = (a.qty ?? 0) + x.qty;
+    m.set(n, a);
+  };
+  const brands = new Map<string, BrandRow>();
+  for (const x of cells) {
+    const other = !!limit && !limit.has(x.brand_id);
+    const k = other ? '__other' : x.brand_id;
+    if (!brands.has(k)) brands.set(k, { brand_id: other ? null : x.brand_id, name: other ? 'Прочие бренды' : x.brand, by: new Map(), skus: new Map() });
+    const b = brands.get(k)!;
+    add(b.by, x.number, x);
+    if (x.sku_id && !other) {
+      if (!b.skus.has(x.sku_id)) b.skus.set(x.sku_id, { sku_id: x.sku_id, name: x.sku ?? '', code: x.code, price: x.price, by: new Map() });
+      const s = b.skus.get(x.sku_id)!;
+      if (x.price !== null) s.price = x.price; // цена последней версии, где SKU есть
+      add(s.by, x.number, x);
+    }
+  }
+  const byVersion = (m: Map<number, Acc>) => Object.fromEntries(versions.map((v) => {
+    const a = m.get(v.number);
+    return [v.number, a ? measureOf(a.inv, a.turn, a.qty) : null];
+  }));
+  const brandRows = [...brands.values()].map((b) => ({
+    brand_id: b.brand_id, name: b.name,
+    prior: b.brand_id ? priorView(prior.byBrand.get(b.brand_id)) : null,
+    versions: byVersion(b.by),
+    skus: [...b.skus.values()].sort((a, z) => a.name.localeCompare(z.name, 'ru')).map((s) => ({
+      sku_id: s.sku_id, name: s.name, code: s.code, price: s.price, prior: priorSku.get(s.sku_id) ?? null, versions: byVersion(s.by),
+    })),
+  })).sort((a, z) => (a.brand_id === null ? 1 : z.brand_id === null ? -1 : a.name.localeCompare(z.name, 'ru')));
+  const qtyTotal = (n: number) => { const q = cells.filter((x) => x.number === n && x.qty !== null); return q.length ? q.reduce((a, x) => a + (x.qty ?? 0), 0) : null; };
+  return {
+    profile: normalizeOfferProfile((await ctx.db.query<{ p: unknown }>('select offer_profile p from kam.campaign where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]?.p),
+    prior_label: prior.label,
+    versions: versions.map((v) => ({ number: v.number, side: v.side, created_at: v.created_at, author: v.author, price_list: v.price_list,
+      total: { ...measureOf(v.investment, v.turnover, qtyTotal(v.number)), roi: roi(v.investment, v.turnover) } })),
+    prior_total: priorView(prior.byBrand.get('*')),
+    brands: brandRows,
+  };
+}

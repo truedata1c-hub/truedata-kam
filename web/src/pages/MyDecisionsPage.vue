@@ -60,7 +60,7 @@
           </q-td>
         </template>
         <template #body-cell-money="p">
-          <q-td :props="p" class="num"><div class="nowrap">{{ fmtShort(p.row.investment) }}</div><div class="cellSub nowrap">{{ p.row.turnover ? fmtShort(p.row.turnover) : '—' }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}</div></q-td>
+          <q-td :props="p" class="num"><div class="nowrap">{{ fmtShort(p.row.investment) }}</div><div class="cellSub nowrap">{{ p.row.turnover ? fmtShort(p.row.turnover) : '—' }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}<span v-if="p.row.version_side === 'NETWORK'" class="sideNet"> · ответ сети</span></div></q-td>
         </template>
         <template #no-data><div class="emptyState" style="width: 100%">{{ sentScope === 'active' ? 'Ваших кампаний на согласовании сейчас нет.' : 'Вы ещё не отправляли кампании на согласование.' }}</div></template>
       </q-table>
@@ -75,7 +75,7 @@
           <q-td :props="p"><div>{{ p.row.step_title }}</div><div class="cellSub">шаг {{ p.row.position }} из {{ p.row.steps_total }} · раунд {{ p.row.round }}<template v-if="p.row.on_behalf_of"> · за {{ p.row.on_behalf_of }}</template><template v-if="p.row.decided_for"> · за {{ p.row.decided_for }}</template></div></q-td>
         </template>
         <template #body-cell-money="p">
-          <q-td :props="p" class="num"><div>{{ fmtShort(p.row.investment) }}</div><div class="cellSub">{{ fmtShort(p.row.turnover) }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}</div></q-td>
+          <q-td :props="p" class="num"><div>{{ fmtShort(p.row.investment) }}</div><div class="cellSub">{{ fmtShort(p.row.turnover) }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}<span v-if="p.row.version_side === 'NETWORK'" class="sideNet"> · ответ сети</span></div></q-td>
         </template>
         <template #body-cell-when="p">
           <q-td :props="p">
@@ -104,11 +104,11 @@ import SubstitutionsPanel from '../components/SubstitutionsPanel.vue';
 interface Row {
   step_id: string; step_title: string; position: number; steps_total: number; round: number; status: string; due_date: string; activated_at: string; decided_at: string;
   overdue: boolean; campaign_id: string; number: number; title: string; network: string; type_name: string; owner: string;
-  investment: number; turnover: number; roi: number | null; version: number; on_behalf_of: string | null; decided_for: string | null;
+  investment: number; turnover: number; roi: number | null; version: number; version_side?: string; on_behalf_of: string | null; decided_for: string | null;
 }
 interface Sent {
   approval_id: string; campaign_id: string; number: number; title: string; network: string; round: number; status: string; submitted_at: string; finished_at: string | null;
-  submitted_by: string; investment: number; turnover: number; roi: number | null; version: number;
+  submitted_by: string; investment: number; turnover: number; roi: number | null; version: number; version_side?: string;
   current: { title: string; position: number; total: number; assignees: string | null; deputies: string | null; due_date: string | null; overdue: boolean } | null;
   last_decision: { title: string; by: string | null; for: string | null; at: string; comment: string | null; status: string } | null;
 }

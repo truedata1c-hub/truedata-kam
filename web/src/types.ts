@@ -54,7 +54,7 @@ export interface VersionSku {
   prior?: PriorSkuView | null;
 }
 export interface Version {
-  number: number; latest: number; created_at: string; author: string; periods: Period[]; justification: string; comment: string;
+  number: number; latest: number; created_at: string; author: string; periods: Period[]; justification: string; comment: string; side?: 'OUR' | 'NETWORK';
   documents: { id: string; kind: string; file_name: string; archived_at: string | null }[];
   brands: VersionBrand[];
   totals: Money & { roi: number | null; previous: Money | null; prior: PriorView | null; highlights: string[] };
@@ -68,7 +68,7 @@ export interface VersionChanges {
   investment_pct: number | null; turnover_pct: number | null; roi_from: number | null; roi_to: number | null;
   added: string[]; removed: string[]; hidden_added: number; hidden_removed: number;
 }
-export interface VersionSummary { number: number; created_at: string; author: string; investment: number; turnover: number; roi: number | null; comment: string; documents: number; brands: number;
+export interface VersionSummary { number: number; created_at: string; author: string; side?: 'OUR' | 'NETWORK'; investment: number; turnover: number; roi: number | null; comment: string; documents: number; brands: number;
   /** Первая версия кампании — сравнивать не с чем. */
   first: boolean;
   /** Отличия от предыдущей версии, посчитанные сервером. */
@@ -105,7 +105,7 @@ export interface ApprovalStep {
 }
 export interface ApprovalRound {
   id: string; round: number; status: 'IN_PROGRESS' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'SUPERSEDED' | 'CANCELLED'; template_name: string;
-  submitted_at: string; finished_at: string | null; submit_comment: string; submitted_by_name: string; version: number;
+  submitted_at: string; finished_at: string | null; submit_comment: string; submitted_by_name: string; version: number; version_side?: 'OUR' | 'NETWORK';
   investment: number; turnover: number; tolerance_investment_pct: number; tolerance_turnover_pct: number; steps: ApprovalStep[];
 }
 export interface ApprovalView {

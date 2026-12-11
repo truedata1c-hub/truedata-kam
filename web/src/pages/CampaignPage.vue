@@ -68,8 +68,14 @@
         <div class="panelTitle">Предложение<template v-if="version"> · версия {{ version.number }}</template></div>
         <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">не текущая</span>
         <span v-if="version?.brand_limited" class="pill gray">ваши бренды подробно, остальные — итогом</span>
+        <span v-if="version?.side === 'NETWORK' && view === 'version'" class="pill amber">ответ сети</span>
         <div class="spacer" />
-        <div v-if="version" class="tdTabs small" role="tablist" aria-label="Показатель">
+        <!-- ТЗ v0.3, этап 3: сравнение всех версий одной таблицей -->
+        <div v-if="versions.length > 1" class="tdTabs small" role="tablist" aria-label="Вид">
+          <button role="tab" :class="{ active: view === 'version' }" @click="view = 'version'">Версия</button>
+          <button role="tab" :class="{ active: view === 'compare' }" @click="view = 'compare'">Сравнение версий</button>
+        </div>
+        <div v-if="version && view === 'version'" class="tdTabs small" role="tablist" aria-label="Показатель">
           <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="metric = m.key">{{ m.label }}</button>
         </div>
         <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>Новая версия</span></button>
@@ -80,6 +86,7 @@
           <div><div style="color: var(--text); font-weight: 600">Версий пока нет</div>
             Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
         </div>
+        <VersionCompare v-else-if="view === 'compare' && versions.length > 1" :campaign-id="c.id" :reload-key="versions[0]!.number" />
         <template v-else>
           <div class="note" style="margin-bottom: 8px">Инвестиции и ожидаемый оборот по брендам{{ c.offer_profile?.rows === 'SKU' ? ', SKU' : '' }} и {{ splitText }}, тыс. {{ cur.sign }}.{{ c.offer_profile?.volume === 'QTY' ? ' Упаковки — под оборотом, процент — под инвестициями.' : c.offer_profile?.invest === 'PCT' ? ' Процент — под инвестициями.' : '' }} Под суммой периода — факт того же периода прошлого года.</div>
           <BreakdownTable :version="version" :metric="metric" />
@@ -106,14 +113,14 @@
           <div class="panelBody">
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th style="width: 76px">Версия</th><th>Автор и дата</th><th class="num">Инвестиции</th><th class="num">Оборот</th><th class="num">ROI</th><th>Что изменилось</th></tr></thead>
+                <thead><tr><th style="width: 92px">Версия</th><th>Автор и дата</th><th class="num">Инвестиции</th><th class="num">Оборот</th><th class="num">ROI</th><th>Что изменилось</th></tr></thead>
                 <tbody>
                   <!-- Версия открывается кликом по строке (как документ); показанная — подсвечена. -->
                   <tr v-for="v in versions" :key="v.number" class="verRow" :class="{ current: version?.number === v.number }"
                       :tabindex="version?.number === v.number ? -1 : 0" :aria-current="version?.number === v.number ? 'true' : undefined"
                       :title="version?.number === v.number ? 'Эта версия показана выше' : `Показать версию ${v.number}`"
                       @click="version?.number !== v.number && openVersion(v.number)" @keydown.enter="version?.number !== v.number && openVersion(v.number)">
-                    <td><b>v{{ v.number }}</b><div v-if="v.number === versions[0]!.number" class="cellSub verCurrent">текущая</div></td>
+                    <td><b>v{{ v.number }}</b><div v-if="v.side === 'NETWORK'" class="cellSub sideNet nowrap">ответ сети</div><div v-if="v.number === versions[0]!.number" class="cellSub verCurrent">текущая</div></td>
                     <td class="nowrap">{{ v.author }}<div class="cellSub">{{ fmtTime(v.created_at) }}</div></td>
                     <td class="num nowrap">{{ fmtShort(v.investment) }}</td>
                     <td class="num nowrap">{{ v.turnover ? fmtShort(v.turnover) : '—' }}</td>
@@ -230,6 +237,7 @@ import { isDefaultProfile } from '../types';
 import BreakdownTable from '../components/BreakdownTable.vue';
 import VersionEditor from '../components/VersionEditor.vue';
 import PositionEditor from '../components/PositionEditor.vue';
+import VersionCompare from '../components/VersionCompare.vue';
 import DocumentsPanel from '../components/DocumentsPanel.vue';
 import ApprovalPanel from '../components/ApprovalPanel.vue';
 import CommentsPanel from '../components/CommentsPanel.vue';
@@ -251,6 +259,7 @@ const versions = ref<VersionSummary[]>([]);
 const version = ref<Version | null>(null);
 const documents = ref<Doc[]>([]);
 const editorOpen = ref(false);
+const view = ref<'version' | 'compare'>('version');
 const approval = ref<ApprovalView | null>(null);
 const stageDoc = ref<'CONFIRM' | 'FINALIZE' | null>(null);
 const docUrl = (id: string) => api.url(`${base()}/campaigns/${props.id}/documents/${id}/file`);
@@ -351,7 +360,7 @@ function toNetwork() {
 function eventTitle(e: Campaign['events'][number]) {
   if (e.kind === 'CREATED') return 'Кампания создана';
   if (e.kind === 'UPDATED') return CHANGE_TEXT(e.payload);
-  if (e.kind === 'VERSION_CREATED') return `Версия ${e.payload?.number}: ${fmtShort(e.payload?.total_investment)} инвестиций`;
+  if (e.kind === 'VERSION_CREATED') return `Версия ${e.payload?.number}${e.payload?.side === 'NETWORK' ? ' (ответ сети)' : ''}: ${fmtShort(e.payload?.total_investment)} инвестиций`;
   if (e.kind === 'DOCUMENT_UPLOADED') return `Загружен документ «${e.payload?.file_name}»`;
   if (e.kind === 'CONTRACT_LINKED') return `Создан договор${e.payload?.number ? ` № ${e.payload.number}` : ''} из файла «${e.payload?.file_name}»`;
   if (e.kind === 'CONTRACT_UNLINKED') return `Связь с договором${e.payload?.number ? ` № ${e.payload.number}` : ''} отменена`;

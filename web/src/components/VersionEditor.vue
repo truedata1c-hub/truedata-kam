@@ -89,6 +89,14 @@
         </div>
 
         <div class="formGrid" style="margin-top: 16px">
+          <!-- ТЗ v0.3: чьё предложение — признак версии; ответ сети тоже можно отправить на согласование -->
+          <div class="full">
+            <label class="fieldLabel">Чьё предложение<span class="req" aria-hidden="true">*</span></label>
+            <div class="sideLine">
+              <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>Наше предложение</span></label>
+              <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>Ответ сети<small>Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»</small></span></label>
+            </div>
+          </div>
           <div class="full">
             <label class="fieldLabel" for="ve-just">Обоснование<span class="req" aria-hidden="true">*</span></label>
             <q-input for="ve-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" aria-label="Обоснование" aria-required="true" hide-bottom-space
@@ -198,6 +206,7 @@ const values = reactive<Record<string, { investment: string; turnover: string }>
 const notes = reactive<Record<string, string>>({});
 const justification = ref('');
 const comment = ref('');
+const side = ref<'OUR' | 'NETWORK'>('OUR');
 const docIds = ref<string[]>([]);
 const addBrand = ref<string | null>(null);
 const issues = ref<{ row: number; column: string; message: string }[]>([]);
@@ -409,7 +418,7 @@ async function save(confirmReset = false) {
   }
   const brand_notes = Object.fromEntries(Object.entries(notes).filter(([id, n]) => n?.trim() && cells.some((c) => c.brand_id === id)));
   const r = await run(() => api.post<{ number: number; stage: string; tolerance: { within: boolean; reason: string } | null }>(`${base()}/campaigns/${props.campaignId}/versions`,
-    { cells, justification: justification.value, comment: comment.value, brand_notes, document_ids: docIds.value, confirm_reset: confirmReset || undefined }, props.etag));
+    { cells, side: side.value, justification: justification.value, comment: comment.value, brand_notes, document_ids: docIds.value, confirm_reset: confirmReset || undefined }, props.etag));
   if (r) { resetAsk.value = null; emit('saved', r.data.number, { stage: r.data.stage, tolerance: r.data.tolerance ?? null }); return; }
   if (err.code === 'APPROVAL_RESET_CONFIRM') resetAsk.value = err.details as unknown as NonNullable<typeof resetAsk.value>;
 }
@@ -446,4 +455,5 @@ onMounted(async () => {
 .dlgFoot { border-top: 1px solid var(--line); }
 .prevJust { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 12px; line-height: 18px; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
 .prevJustLabel { color: var(--text); font-weight: 500; }
+.sideLine { display: flex; gap: 24px; flex-wrap: wrap; }
 </style>

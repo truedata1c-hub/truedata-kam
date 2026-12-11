@@ -469,3 +469,55 @@ export async function parsePriorSku(buf: Buffer, currency: Currency = 'RUB'): Pr
   });
   return { rows, issues };
 }
+
+// Сравнение версий (ТЗ v0.3, этап 3) — тем же макетом, что вкладка в карточке ----------------
+type CmpMeasure = { investment: number; turnover: number; qty: number | null; invest_pct: number | null } | null;
+type CmpPrior = { fact_investment: number | null; fact_turnover: number | null; plan_turnover?: number | null; fact_qty?: number | null; plan_qty?: number | null } | null;
+export interface CompareData {
+  prior_label: string;
+  versions: { number: number; side: string; author: string; created_at: string; total: { investment: number; turnover: number; qty: number | null; invest_pct: number | null; roi: number | null } }[];
+  prior_total: CmpPrior;
+  brands: { name: string; prior: CmpPrior; versions: Record<string, CmpMeasure>; skus: { name: string; code: string | null; price: number | null; prior: CmpPrior; versions: Record<string, CmpMeasure> }[] }[];
+}
+export async function compareWorkbook(title: string, d: CompareData, currency: Currency = 'RUB'): Promise<Buffer> {
+  const sign = CURRENCY_SIGN[currency];
+  const qty = d.versions.some((v) => v.total.qty !== null);
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Переговоры';
+  const ws = wb.addWorksheet('Сравнение версий', { views: [{ state: 'frozen', xSplit: 2, ySplit: 2 }] });
+  const per = qty ? ['Упаковки', `Оборот, ${sign}`, `Инвестиции, ${sign}`, 'Инвестиции, %'] : [`Оборот, ${sign}`, `Инвестиции, ${sign}`, 'Инвестиции, %'];
+  const priorCols = qty ? ['План, уп.', 'Факт, уп.', `Факт оборота, ${sign}`, `Факт инвестиций, ${sign}`] : [`Факт оборота, ${sign}`, `Факт инвестиций, ${sign}`];
+  const top = ['', '', ...priorCols.map((_, i) => (i ? '' : `Прошлый год ${d.prior_label}`)),
+    ...d.versions.flatMap((v) => per.map((_, i) => (i ? '' : `v${v.number} · ${v.side === 'NETWORK' ? 'ответ сети' : 'наше'}`)))];
+  ws.addRow(top);
+  ws.addRow(['Бренд / SKU', `Цена, ${sign}`, ...priorCols, ...d.versions.flatMap(() => per)]);
+  for (const r of [1, 2]) ws.getRow(r).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
+  let col = 3 + priorCols.length;
+  if (priorCols.length > 1) ws.mergeCells(1, 3, 1, 2 + priorCols.length);
+  for (const _ of d.versions) { ws.mergeCells(1, col, 1, col + per.length - 1); col += per.length; }
+  ws.getColumn(1).width = 36; ws.getColumn(2).width = 12; ws.getColumn(2).numFmt = MONEY;
+  for (let i = 3; i < col; i++) ws.getColumn(i).width = 14;
+  const priorVals = (p: CmpPrior) => (qty ? [p?.plan_qty ?? null, p?.fact_qty ?? null, p?.fact_turnover ?? null, p?.fact_investment ?? null] : [p?.fact_turnover ?? null, p?.fact_investment ?? null]);
+  const vals = (m: CmpMeasure) => (qty ? [m?.qty ?? null, m?.turnover ?? null, m?.investment ?? null, m?.invest_pct ?? null] : [m?.turnover ?? null, m?.investment ?? null, m?.invest_pct ?? null]);
+  const line = (name: string, price: number | null, p: CmpPrior, vs: Record<string, CmpMeasure>, bold = false, indent = false) => {
+    const row = ws.addRow([indent ? `   ${name}` : name, price, ...priorVals(p), ...d.versions.flatMap((v) => vals(vs[String(v.number)] ?? null))]);
+    if (bold) row.font = { bold: true };
+    row.eachCell((c, n) => {
+      if (n < 3) return;
+      const h = String(ws.getRow(2).getCell(n).value ?? '');
+      c.numFmt = h.endsWith('%') ? '0.00' : h.includes('уп') || h === 'Упаковки' ? '#,##0' : MONEY;
+    });
+  };
+  for (const b of d.brands) {
+    line(b.name, null, b.prior, b.versions, true);
+    for (const s of b.skus) line(s.code ? `${s.name} (${s.code})` : s.name, s.price, s.prior, s.versions, false, true);
+  }
+  line('Итого', null, d.prior_total, Object.fromEntries(d.versions.map((v) => [String(v.number), v.total])), true);
+  ws.addRow(['ROI (оборот на 1 инвестиций)', null, ...priorCols.map(() => null), ...d.versions.flatMap((v) => per.map((_, i) => (i === per.length - 1 ? v.total.roi : null)))]).font = { italic: true };
+  const info = wb.addWorksheet('О выгрузке');
+  info.getColumn(1).width = 100;
+  for (const l of [title, '', 'Сравнение всех версий предложения кампании: прошлый год и версии по порядку. «наше» — наше предложение, «ответ сети» — цифры сети, внесённые КАМом.',
+    ...d.versions.map((v) => `v${v.number}: ${v.side === 'NETWORK' ? 'ответ сети' : 'наше'}, ${v.author}, ${new Date(v.created_at).toLocaleDateString('ru-RU')}`)]) info.addRow([l]);
+  info.getRow(1).font = { bold: true };
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}

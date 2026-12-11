@@ -195,6 +195,7 @@ button.kpi:focus-visible { background: var(--hover); }
 .justTitle { font-weight: 600; color: var(--ink); margin-bottom: 4px; }
 .justText { white-space: pre-wrap; color: var(--text); line-height: 20px; }
 .verCurrent { color: var(--purple); font-weight: 600; }
+.sideNet { color: var(--amber-text); }
 .kpiValue .muted { font-size: 12px; }
 a.tdBtn { text-decoration: none; }
 .tdBtn.dangerSolid { background: var(--red); border-color: var(--red); color: #fff; }

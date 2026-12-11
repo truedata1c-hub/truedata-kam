@@ -29,7 +29,7 @@ import * as companies from './companies.js';
 import * as integration from './integration.js';
 import { currencyOf } from './money.js';
 import { BRANDS, brandForHost, type BrandCode } from './brand.js';
-import { parsePositions, parseVersion, positionTemplate, versionTemplate } from './excel.js';
+import { compareWorkbook, parsePositions, parseVersion, positionTemplate, versionTemplate } from './excel.js';
 import { MAX_FILE_BYTES } from './files.js';
 
 export interface AppOptions {
@@ -337,6 +337,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [ctx.clientId])).rows;
     if (!settings.isDefaultProfile(d.profile)) return parsePositions(buf, d.periods, d.profile, offer.positionRows(d, brands), await currencyOf(ctx.db, ctx.clientId));
     return parseVersion(buf, d.periods, brands, await currencyOf(ctx.db, ctx.clientId));
+  });
+  // ТЗ v0.3, этап 3: сравнение версий и его выгрузка тем же макетом.
+  app.get(`${C}/campaigns/:id/versions/compare`, async (req) => versions.versionCompare(await ctxOf(req), param(req, 'id')));
+  app.get(`${C}/campaigns/:id/versions/compare.xlsx`, async (req, reply) => {
+    const ctx = await ctxOf(req);
+    const d = await versions.versionCompare(ctx, param(req, 'id'));
+    const card = await campaigns.getCampaign(ctx, param(req, 'id'));
+    const title = `${card.data.network.name} — ${card.data.title}`;
+    const buf = await compareWorkbook(`Сравнение версий · ${title}`, d, await currencyOf(ctx.db, ctx.clientId));
+    const name = `Сравнение версий ${title}.xlsx`.replace(/[\\/:*?"<>|]/g, ' ');
+    reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    reply.header('content-disposition', `attachment; filename="compare.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`);
+    return reply.send(buf);
   });
   app.get(`${C}/campaigns/:id/versions/:number`, async (req) => versions.getVersion(await ctxOf(req), param(req, 'id'), param(req, 'number')));
   app.post(`${C}/campaigns/:id/versions`, command((tx, ctx, req) => versions.createVersion(tx, ctx, param(req, 'id'), ifMatch(req), body(req))));

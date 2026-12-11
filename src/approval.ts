@@ -100,12 +100,15 @@ async function notifyStep(q: Q, ctx: Ctx, campaignId: string, step: { title: str
     title: `Нужно ваше решение: ${c.label}`, body: `Шаг «${step.title}»${step.due ? `, срок — ${step.due.split('-').reverse().join('.')}` : ''}.${await priceListNote(q, ctx.clientId, campaignId)}` });
 }
 
-/** ТЗ v0.3: цены не из основного справочника — согласующий видит это в уведомлении. */
+/** ТЗ v0.3: согласующий видит в уведомлении, что утверждается ответ сети и что цены не из основного справочника. */
 async function priceListNote(q: Q, clientId: string, campaignId: string) {
   const r = (await q.query<{ name: string }>(
     `select p.name from kam.campaign c join kam.price_list p on p.client_id=c.client_id and p.id=c.price_list_id
       where c.client_id=$1 and c.id=$2 and not p.is_main`, [clientId, campaignId])).rows[0];
-  return r ? ` Цены — из справочника «${r.name}», не основного.` : '';
+  const side = (await q.query<{ side: string }>(
+    `select v.side from kam.approval a join kam.offer_version v on v.client_id=a.client_id and v.id=a.version_id
+      where a.client_id=$1 and a.campaign_id=$2 order by a.round desc limit 1`, [clientId, campaignId])).rows[0]?.side;
+  return `${side === 'NETWORK' ? ' Согласуется ответ сети.' : ''}${r ? ` Цены — из справочника «${r.name}», не основного.` : ''}`;
 }
 
 /** Новая версия согласованной кампании: уведомить согласовавших. */
@@ -455,7 +458,7 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
   const c = await visibleCampaign(ctx.db, ctx, campaignId);
   const { rows: rounds } = await ctx.db.query(
     `select a.id, a.round, a.status, a.template_name, a.submitted_at, a.finished_at, a.submit_comment, a.submitted_by, su.display_name submitted_by_name,
-            v.number version, a.total_investment::float8 investment, a.total_turnover::float8 turnover,
+            v.number version, v.side version_side, a.total_investment::float8 investment, a.total_turnover::float8 turnover,
             a.tolerance_investment_pct::float8 tolerance_investment_pct, a.tolerance_turnover_pct::float8 tolerance_turnover_pct
        from kam.approval a join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id join kam.employee_profile su on su.client_id = a.client_id and su.id = a.submitted_by
       where a.client_id=$1 and a.campaign_id=$2 order by a.round desc`, [ctx.clientId, campaignId]);
@@ -548,7 +551,7 @@ export async function myDecisions(ctx: Ctx, status: string | undefined) {
             (s.status = 'ACTIVE' and s.due_date < current_date) overdue,
             (select count(*)::int from kam.approval_step x where x.client_id = s.client_id and x.approval_id = s.approval_id and x.status <> 'SKIPPED') steps_total,
             c.id campaign_id, c.number, c.title, c.period_from, c.period_to, c.stage, n.name network, t.name type_name, coalesce(ow.display_name, 'КАМ не назначен') owner,
-            a.round, a.total_investment::float8 investment, a.total_turnover::float8 turnover, v.number version, sub.display_name submitted_by,
+            a.round, a.total_investment::float8 investment, a.total_turnover::float8 turnover, v.number version, v.side version_side, sub.display_name submitted_by,
             df.display_name decided_for,
             (case when not (s.candidates @> array[$2::uuid]) then (select string_agg(u.display_name, ', ') from kam.substitution sb join kam.employee_profile u on u.client_id = sb.client_id and u.id = sb.user_id
                where sb.client_id = s.client_id and sb.deputy_id = $2 and sb.valid @> current_date and sb.user_id is distinct from c.owner_id and sb.user_id = any(s.candidates)) end) on_behalf_of
@@ -579,7 +582,7 @@ export async function mySubmissions(ctx: Ctx, active: boolean) {
     `select * from (
        select distinct on (c.id) c.id campaign_id, c.number, c.title, c.stage, c.period_from, c.period_to, n.name network, t.name type_name,
               a.id approval_id, a.round, a.status, a.submitted_at, a.finished_at, a.total_investment::float8 investment, a.total_turnover::float8 turnover,
-              v.number version, sub.display_name submitted_by
+              v.number version, v.side version_side, sub.display_name submitted_by
          from kam.approval a
          join kam.campaign_with_owner c on c.client_id = a.client_id and c.id = a.campaign_id
          join kam.network n on n.client_id = c.client_id and n.id = c.network_id

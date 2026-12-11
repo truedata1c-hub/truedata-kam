@@ -11,6 +11,7 @@
       <div v-if="view.my_decision && view.current" class="decideBox">
         <div><b>Ваше решение</b> по шагу «{{ activeStep?.title }}»<span v-if="view.my_decision.for_user"> — за {{ view.my_decision.for_user }} (замещение)</span>.</div>
         <div class="note">Версия {{ view.current.version }}: {{ fmtShort(view.current.investment) }} инвестиций, ROI {{ fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }}.</div>
+        <div v-if="view.current.version_side === 'NETWORK'" class="note amberText"><b>Согласуется ответ сети</b> — цифры сети, внесённые КАМом.</div>
         <div v-if="priceList && !priceList.is_main" class="note amberText">Цены — из справочника «{{ priceList.name }}», не основного.</div>
         <div class="toolbar" style="margin-top: 8px">
           <button class="tdBtn primary" @click="openDecision('APPROVE')"><Icon id="check" :size="15" /><span>Согласовать</span></button>
@@ -96,6 +97,7 @@
           <div class="dlgSub">{{ decision === 'APPROVE' ? 'Кампания перейдёт к следующему шагу маршрута.' : 'Кампания вернётся КАМ в переговоры; повторная отправка — только с новой версией.' }}</div></div>
           <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
+          <div v-if="view?.current?.version_side === 'NETWORK'" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span><b>Согласуется ответ сети:</b> утверждаются цифры сети из версии {{ view.current.version }}.</span></div>
           <div v-if="priceList && !priceList.is_main" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span>Оборот посчитан по ценам справочника «{{ priceList.name }}» — он не основной.</span></div>
           <label class="fieldLabel" for="ap-dc">Комментарий<span v-if="decision === 'REJECT'" class="req">*</span></label>
           <q-input for="ap-dc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space autofocus aria-label="Комментарий к решению"
