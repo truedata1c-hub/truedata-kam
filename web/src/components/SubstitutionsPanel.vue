@@ -71,7 +71,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, state } from '../store';
+import { base, refreshMe, refreshPending, state } from '../store';
 import { useCommand } from '../command';
 import { fmtDate } from '../format';
 import Icon from './Icon.vue';
@@ -112,15 +112,18 @@ async function save() {
   if (await run(() => api.post(`${base()}/substitutions`, body))) {
     dlg.value = false;
     $q.notify({ type: 'positive', message: 'Замещение назначено' });
-    await load();
+    await reloadAll();
   }
 }
+/** После назначения или завершения обновляем и профиль: плашки «Вас замещает» / «Замещение: …», строки в карточке
+ *  и на «Согласовании», счётчик решений берутся из /me и иначе остаются прежними до перезагрузки (замечание Сергея 11.12.2026). */
+async function reloadAll() { await Promise.all([load(), refreshMe(), refreshPending()]); }
 function askEnd(s: Sub) { resetErr(); ending.value = s; }
 async function end() {
   const s = ending.value;
   if (!s) return;
   const r = await run(() => api.post(`${base()}/substitutions/${s.id}/end`, {}));
-  if (r) { ending.value = null; $q.notify({ type: 'positive', message: s.active ? 'Замещение завершено' : 'Замещение удалено' }); await load(); }
+  if (r) { ending.value = null; $q.notify({ type: 'positive', message: s.active ? 'Замещение завершено' : 'Замещение удалено' }); await reloadAll(); }
 }
 onMounted(load);
 </script>
