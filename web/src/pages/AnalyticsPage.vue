@@ -119,32 +119,39 @@
         </div>
       </div>
 
-      <div class="grid2" style="margin-top: 12px">
-        <div class="panel">
-          <div class="panelHead"><div class="panelTitle">По кварталам</div><div class="spacer" /><span class="legend"><span class="swatch" /> план</span><span class="legend"><span class="tick" /> факт {{ prev }}</span></div>
-          <div class="panelBody">
-            <div v-for="qq in d.by_quarter" :key="qq.quarter" class="barRow">
-              <div class="barLabel">{{ qq.label }}</div>
+      <!-- Кварталы — полосой из четырёх карточек на всю ширину: сравниваются слева направо, без пустого места (решение Сергея 11.12.2026). -->
+      <div class="panel" style="margin-top: 12px">
+        <div class="panelHead"><div class="panelTitle">По кварталам</div><div class="spacer" /><span class="legend"><span class="swatch" /> план</span><span class="legend"><span class="tick" /> факт {{ prev }}</span></div>
+        <div class="panelBody">
+          <div class="qStrip">
+            <div v-for="qq in d.by_quarter" :key="qq.quarter" class="qCard">
+              <div class="qLabel">{{ qq.label }}</div>
+              <div class="qValue">{{ fmtShort(qq.investment) }}</div>
               <BarCell :value="qq.investment" :prior="qq.prior_fact_investment" :max="maxQuarter" :label="`${qq.label}: план ${fmtShort(qq.investment)}, факт ${prev} ${fmtShort(qq.prior_fact_investment)}, ROI ${fmtRoi(qq.roi)}`" />
-              <div class="barVal"><b>{{ fmtShort(qq.investment) }}</b><span class="cellSub">ROI {{ fmtRoi(qq.roi) }} · факт {{ fmtRoi(qq.prior_roi) }}</span></div>
+              <div class="cellSub">ROI {{ fmtRoi(qq.roi) }} · факт {{ fmtRoi(qq.prior_roi) }}</div>
             </div>
-            <div class="note" style="margin-top: 6px">Суммы акций, разбитых по месяцам или на весь срок, распределены по кварталам равномерно по месяцам.</div>
           </div>
+          <div class="note" style="margin-top: 8px">Суммы акций, разбитых по месяцам или на весь срок, распределены по кварталам равномерно по месяцам.</div>
         </div>
-        <div class="panel">
-          <div class="panelHead"><div class="panelTitle">По КАМ</div></div>
-          <div class="panelBody">
-            <div class="miniWrap">
-              <table class="miniTable">
-                <thead><tr><th>КАМ</th><th class="num">Кампаний</th><th class="num">Согласовано</th><th class="num">Инвестиции</th><th class="num">ROI</th><th class="num">Просрочено</th></tr></thead>
-                <tbody>
-                  <tr v-for="o in d.by_owner" :key="o.owner_id">
-                    <td>{{ o.name }}</td><td class="num">{{ o.campaigns }}</td><td class="num">{{ o.approved }}</td>
-                    <td class="num">{{ fmtShort(o.investment) }}</td><td class="num">{{ fmtRoi(o.roi) }}</td><td class="num" :class="{ redText: o.overdue }">{{ o.overdue || '—' }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+      </div>
+
+      <!-- По КАМ — на всю ширину, те же колонки, что «По сетям»; факт прошлого года — по сетям, закреплённым за КАМом сейчас. -->
+      <div class="panel" style="margin-top: 12px">
+        <div class="panelHead"><div class="panelTitle">По КАМ</div><div class="spacer" /><span class="note">факт {{ prev }} — по сетям, закреплённым за КАМом</span></div>
+        <div class="panelBody">
+          <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
+            <table class="miniTable">
+              <thead><tr><th>КАМ</th><th class="num">Кампаний</th><th class="num">Согласовано</th><th class="num">План инвестиций</th><th class="num">Факт {{ prev }}</th><th class="num">Изменение</th><th class="num">ROI</th><th class="num">ROI факт {{ prev }}</th><th class="num">Просрочено</th></tr></thead>
+              <tbody>
+                <tr v-for="o in d.by_owner" :key="o.owner_id ?? 'none'" :class="{ clickRow: o.owner_id }" @click="o.owner_id && openOwner(o.owner_id)">
+                  <td style="font-weight: 500">{{ o.name }}</td><td class="num">{{ o.campaigns }}</td><td class="num">{{ o.approved }}</td>
+                  <td class="num">{{ fmtShort(o.investment) }}</td><td class="num">{{ fmtShort(o.prior_fact_investment) }}</td>
+                  <td class="num" :class="tone(o.growth_pct, 15)">{{ o.growth_pct === null ? '—' : `${sign(o.growth_pct)} %` }}</td>
+                  <td class="num" :class="{ warnText: o.roi !== null && o.prior_roi !== null && o.roi < o.prior_roi }">{{ fmtRoi(o.roi) }}</td>
+                  <td class="num">{{ fmtRoi(o.prior_roi) }}</td><td class="num" :class="{ redText: o.overdue }">{{ o.overdue || '—' }}</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -246,6 +253,7 @@ const BarCell = defineComponent({
 });
 
 function openNetwork(id: string) { network.value = id; }
+function openOwner(id: string) { owner.value = id; }
 
 async function load() {
   loading.value = true;
@@ -270,6 +278,10 @@ onMounted(() => { announceTitle('Аналитика'); void load(); });
 .grid2 > * { min-width: 0; }
 .barRow { display: grid; grid-template-columns: 170px minmax(0, 1fr) 150px; gap: 10px; align-items: center; padding: 5px 0; }
 .barLabel { color: var(--text); font-size: 12px; }
+.qStrip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.qCard { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.qLabel { font-size: 12px; color: var(--muted); }
+.qValue { font-size: 15px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .barVal { display: grid; text-align: right; font-variant-numeric: tabular-nums; }
 .analytics :deep(.barTrack) { position: relative; height: 14px; border-radius: 4px; background: var(--head); }
 .analytics :deep(.bar) { height: 100%; border-radius: 0 4px 4px 0; background: var(--purple); min-width: 2px; }
@@ -290,5 +302,5 @@ onMounted(() => { announceTitle('Аналитика'); void load(); });
 .pulseHead { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--ink); }
 .pulseHead time { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .pulseText { color: var(--text); margin-top: 2px; font-size: 12px; }
-@media (max-width: 1200px) { .kpiRow { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } }
+@media (max-width: 1200px) { .kpiRow { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } .qStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

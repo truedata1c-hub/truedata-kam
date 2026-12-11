@@ -166,11 +166,11 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     .sort((a, b) => (a.brand_id === null ? 1 : b.brand_id === null ? -1 : b.investment - a.investment));
 
   // Сети и КАМ -------------------------------------------------------------------
-  const nets = new Map<string, { network_id: string; name: string; campaigns: number; investment: number; turnover: number; overdue: number }>();
+  const nets = new Map<string, { network_id: string; name: string; owner_id: string | null; campaigns: number; investment: number; turnover: number; overdue: number }>();
   const owners = new Map<string | null, { owner_id: string | null; name: string; campaigns: number; active: number; approved: number; investment: number; turnover: number; overdue: number }>();
   for (const c of camps) {
     if (c.stage === 'CANCELLED') continue;
-    const n = nets.get(c.network_id) ?? { network_id: c.network_id, name: c.network, campaigns: 0, investment: 0, turnover: 0, overdue: 0 };
+    const n = nets.get(c.network_id) ?? { network_id: c.network_id, name: c.network, owner_id: c.owner_id, campaigns: 0, investment: 0, turnover: 0, overdue: 0 };
     n.campaigns += 1; n.investment += c.investment; n.turnover += c.turnover; n.overdue += c.overdue ? 1 : 0;
     nets.set(c.network_id, n);
     const o = owners.get(c.owner_id) ?? { owner_id: c.owner_id, name: c.owner, campaigns: 0, active: 0, approved: 0, investment: 0, turnover: 0, overdue: 0 };
@@ -183,7 +183,19 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     const p = priorByNet.get(n.network_id) ?? { fi: 0, ft: 0 };
     return { ...n, investment: r2(n.investment), turnover: r2(n.turnover), roi: roi(n.investment, n.turnover), prior_fact_investment: r2(p.fi), prior_roi: roi(p.fi, p.ft), growth_pct: growth(n.investment, p.fi) };
   }).sort((a, b) => b.investment - a.investment);
-  const byOwner = [...owners.values()].map((o) => ({ ...o, investment: r2(o.investment), turnover: r2(o.turnover), roi: roi(o.investment, o.turnover) })).sort((a, b) => b.investment - a.investment);
+  // Факт прошлого года по КАМу — по сетям, закреплённым за ним сейчас (решение Сергея 11.12.2026): база, которую он
+  // унаследовал; при передаче сети её факт уходит вместе с ней. Ответственный кампании — текущий КАМ сети, поэтому
+  // сумма по КАМ сходится с суммой по сетям.
+  const priorByOwner = new Map<string | null, { fi: number; ft: number }>();
+  for (const n of nets.values()) {
+    const p = priorByNet.get(n.network_id); if (!p) continue;
+    const o = priorByOwner.get(n.owner_id) ?? { fi: 0, ft: 0 };
+    o.fi += p.fi; o.ft += p.ft; priorByOwner.set(n.owner_id, o);
+  }
+  const byOwner = [...owners.values()].map((o) => {
+    const p = priorByOwner.get(o.owner_id) ?? { fi: 0, ft: 0 };
+    return { ...o, investment: r2(o.investment), turnover: r2(o.turnover), roi: roi(o.investment, o.turnover), prior_fact_investment: r2(p.fi), prior_roi: roi(p.fi, p.ft), growth_pct: growth(o.investment, p.fi) };
+  }).sort((a, b) => b.investment - a.investment);
 
   // Сроки этапов: от входа в этап до выхода (для текущего — до сегодня) ------------------------
   const { rows: stageRows } = ids.length ? await ctx.db.query<{ stage: string; days: number; open: boolean }>(

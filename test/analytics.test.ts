@@ -24,6 +24,12 @@ test('аналитика: суммы сходятся между разреза�
   assert.ok(near(brands, d.kpi.investment), `${brands} vs ${d.kpi.investment}`);
   const owners = d.by_owner.reduce((a: number, o: any) => a + o.investment, 0);
   assert.ok(near(owners, d.kpi.investment), `${owners} vs ${d.kpi.investment}`);
+  // 11.12: факт прошлого года по КАМ — по сетям, закреплённым за ним; сумма сходится с суммой по сетям.
+  const ownersPrior = d.by_owner.reduce((a: number, o: any) => a + o.prior_fact_investment, 0);
+  const netsPrior = d.by_network.reduce((a: number, n: any) => a + n.prior_fact_investment, 0);
+  assert.ok(netsPrior > 0);
+  assert.ok(near(ownersPrior, netsPrior), `${ownersPrior} vs ${netsPrior}`);
+  assert.ok(d.by_owner.every((o: any) => 'growth_pct' in o && 'prior_roi' in o));
   const portfolio = (await call(`${C(env)}/campaigns`, { as: 'olga.morozova', query: { year: '2027', stage: 'ALL' } })).json;
   for (const f of d.funnel) assert.equal(f.count, portfolio.items.filter((c: any) => c.stage === f.stage).length, f.stage);
   assert.ok(d.timing.find((t: any) => t.stage === 'NEGOTIATION').avg_days > 0);
