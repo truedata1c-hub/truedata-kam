@@ -81,7 +81,7 @@
             Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
         </div>
         <template v-else>
-          <div class="note" style="margin-bottom: 8px">Инвестиции и ожидаемый оборот по брендам и {{ splitText }}, тыс. {{ cur.sign }}. Под суммой периода — факт того же периода прошлого года.</div>
+          <div class="note" style="margin-bottom: 8px">Инвестиции и ожидаемый оборот по брендам{{ c.offer_profile?.rows === 'SKU' ? ', SKU' : '' }} и {{ splitText }}, тыс. {{ cur.sign }}.{{ c.offer_profile?.volume === 'QTY' ? ' Упаковки — под оборотом, процент — под инвестициями.' : c.offer_profile?.invest === 'PCT' ? ' Процент — под инвестициями.' : '' }} Под суммой периода — факт того же периода прошлого года.</div>
           <BreakdownTable :version="version" :metric="metric" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
             <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
