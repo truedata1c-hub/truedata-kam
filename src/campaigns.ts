@@ -1,6 +1,7 @@
 // Кампании и портфель (ТЗ §4). Шаг 1: создание, правка реквизитов, юрлица, переход в переговоры, отмена, история.
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
+import { offerProfile } from './settings.js';
 import { roiOf } from './money.js';
 import { contractState } from './integration.js';
 import { randomUUID } from 'node:crypto';
@@ -344,9 +345,10 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
      on conflict (client_id) do update set last_no = kam.campaign_counter.last_no + 1 returning last_no`, [ctx.clientId]);
   const last_no = counter.rows[0]!.last_no;
   await tx.query(
-    `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11)`,
-    [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId]);
+    `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by, offer_profile)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11,$12)`,
+    // Профиль предложения компании на момент создания (ТЗ v0.3): смена профиля потом не меняет эту кампанию.
+    [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId, JSON.stringify(await offerProfile(tx, ctx.clientId))]);
   for (const e of entities) {
     await tx.query('insert into kam.campaign_legal_entity(client_id, campaign_id, legal_entity_id) values ($1,$2,$3)', [ctx.clientId, id, e]);
   }

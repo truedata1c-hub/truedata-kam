@@ -28,6 +28,35 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
 
 type Q = Pick<Tx, 'query'>;
 
+/**
+ * Профиль предложения компании (ТЗ v0.3, решения Сергея 11.12.2026): что вводит КАМ и что показывается.
+ * Один на компанию; кампания запоминает его при создании (campaign.offer_profile), поэтому смена профиля
+ * не меняет начатые и закрытые кампании. Деньги хранятся всегда — от профиля не зависят маршруты, допуски, ROI и аналитика.
+ */
+export interface OfferProfile {
+  /** Строки предложения: бренд или SKU. */
+  rows: 'BRAND' | 'SKU';
+  /** Объём вводится в деньгах (оборот) или в упаковках (оборот = упаковки × цена из справочника цен кампании). */
+  volume: 'MONEY' | 'QTY';
+  /** Инвестиции вводятся в деньгах или в % от планового оборота. */
+  invest: 'MONEY' | 'PCT';
+}
+
+export const DEFAULT_OFFER_PROFILE: OfferProfile = { rows: 'BRAND', volume: 'MONEY', invest: 'MONEY' };
+
+export function normalizeOfferProfile(v: unknown): OfferProfile {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
+  return {
+    rows: o.rows === 'SKU' ? 'SKU' : 'BRAND',
+    volume: o.volume === 'QTY' ? 'QTY' : 'MONEY',
+    invest: o.invest === 'PCT' ? 'PCT' : 'MONEY',
+  };
+}
+
+export async function offerProfile(q: Q, clientId: string): Promise<OfferProfile> {
+  return normalizeOfferProfile((await readSettings(q, clientId)).offer_profile ?? DEFAULT_OFFER_PROFILE);
+}
+
 export async function readSettings(q: Q, clientId: string): Promise<Record<string, any>> {
   const { rows } = await q.query<{ settings: Record<string, any> }>('select settings from kam.client_setting where client_id=$1', [clientId]);
   return rows[0]?.settings ?? {};

@@ -1,0 +1,78 @@
+// ТЗ v0.3, этап 1: ядро настраиваемой модели предложения — без видимых изменений.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { setup, api, C, type TestEnv } from './helpers.js';
+import { writeSetting } from '../src/settings.js';
+
+let env: TestEnv;
+let call: ReturnType<typeof api>;
+before(async () => { env = await setup(); call = api(env); });
+after(async () => { await env.close(); });
+
+const one = async <T>(sql: string, p: unknown[] = []) => (await env.db.query(sql, p)).rows[0] as T;
+const id = async (table: string, name: string) => (await one<{ id: string }>(`select id from kam.${table} where client_id=$1 and name=$2`, [env.demo, name])).id;
+const etag = async (cid: string, as: string) => (await call(`${C(env)}/campaigns/${cid}`, { as })).etag!;
+
+async function newCampaign(year: number) {
+  const r = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: {
+    network_id: await id('network', 'Ригла'), type_id: await id('campaign_type', 'Разовая акция'),
+    title: `Профиль ${randomUUID()}`, period_from: `${year}-03-01`, period_to: `${year}-03-31`,
+  } });
+  assert.equal(r.status, 201, r.body);
+  return r.json.id as string;
+}
+
+test('v0.8.0: существующие ячейки — уровень бренда, введены в деньгах, основной вид условия', async () => {
+  const r = await one<{ n: number; bad: number }>(`select count(*)::int n,
+      count(*) filter (where sku_id is not null or condition_kind <> 'MAIN' or volume_input <> 'MONEY' or invest_input <> 'MONEY'
+                       or qty is not null or price is not null or invest_pct is not null)::int bad
+     from kam.offer_version_cell where client_id=$1`, [env.demo]);
+  assert.ok(r.n > 0);
+  assert.equal(r.bad, 0);
+});
+
+test('v0.8.0: кампания запоминает профиль компании при создании; смена профиля начатую кампанию не меняет', async () => {
+  const a = await newCampaign(2041);
+  assert.deepEqual((await one<{ p: unknown }>('select offer_profile p from kam.campaign where id=$1', [a])).p, { rows: 'BRAND', volume: 'MONEY', invest: 'MONEY' });
+  await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
+  try {
+    const b = await newCampaign(2042);
+    assert.deepEqual((await one<{ p: unknown }>('select offer_profile p from kam.campaign where id=$1', [b])).p, { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
+    assert.deepEqual((await one<{ p: unknown }>('select offer_profile p from kam.campaign where id=$1', [a])).p, { rows: 'BRAND', volume: 'MONEY', invest: 'MONEY' });
+  } finally {
+    await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
+  }
+});
+
+test('v0.8.0: версия в деньгах сохраняется как раньше, суммы версии = суммы ячеек', async () => {
+  const cid = await newCampaign(2043);
+  const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'anna.smirnova' })).json;
+  const brand = await id('brand', 'Кардиовел');
+  const cells = draft.periods.map((p: { key: string }) => ({ brand_id: brand, period_key: p.key, investment: 100_000.5, turnover: 1_000_000.25 }));
+  const v = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: { cells, justification: 'Проверка ядра' } });
+  assert.equal(v.status, 201, v.body);
+  const s = await one<{ ti: string; tt: string; ci: string; ct: string }>(`select v.total_investment::text ti, v.total_turnover::text tt,
+      sum(c.investment)::text ci, sum(c.turnover)::text ct
+     from kam.offer_version v join kam.offer_version_cell c on c.client_id=v.client_id and c.version_id=v.id
+    where v.campaign_id=$1 group by v.total_investment, v.total_turnover`, [cid]);
+  assert.equal(s.ti, s.ci); assert.equal(s.tt, s.ct);
+});
+
+test('v0.8.0: база не принимает несогласованную ячейку', async () => {
+  const v = await one<{ id: string; brand_id: string }>(`select c.version_id id, c.brand_id from kam.offer_version_cell c where c.client_id=$1 limit 1`, [env.demo]);
+  const other = await one<{ id: string }>('select id from kam.brand where client_id=$1 and id<>$2 limit 1', [env.demo, v.brand_id]);
+  const sku = randomUUID();
+  await env.db.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [env.demo, sku, other.id, `T-${sku.slice(0, 8)}`, `Тест ${sku}`]);
+  const ins = (extra: string, vals: unknown[]) => env.db.query(
+    `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover${extra ? ', ' + extra : ''})
+     values ($1,$2,$3,'2099-Q1',1,10${vals.map((_, i) => `,$${i + 4}`).join('')})`, [env.demo, v.id, v.brand_id, ...vals]);
+  await assert.rejects(ins('volume_input', ['QTY']), /offer_cell_qty_input_chk/, 'упаковки без количества и цены');
+  await assert.rejects(ins('invest_input', ['PCT']), /offer_cell_pct_input_chk/, 'процент без ставки');
+  await assert.rejects(ins('invest_pct, invest_input', [120, 'PCT']), /offer_cell_pct_chk/, 'ставка больше 100 %');
+  await assert.rejects(ins('sku_id', [sku]), /offer_cell_sku_fk/, 'SKU другого бренда');
+  await assert.rejects(ins('condition_kind', ['MARKETING']), /offer_cell_kind_chk/, 'вид условия пока один');
+  const dup = await one<{ period_key: string }>('select period_key from kam.offer_version_cell where client_id=$1 and version_id=$2 and brand_id=$3 limit 1', [env.demo, v.id, v.brand_id]);
+  await assert.rejects(env.db.query(`insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover) values ($1,$2,$3,$4,1,10)`,
+    [env.demo, v.id, v.brand_id, dup.period_key]), /offer_version_cell_uq/, 'повтор ячейки бренда');
+});
