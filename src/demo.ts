@@ -454,6 +454,7 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
   if ((await tx.query('select 1 from kam.sku where client_id=$1 limit 1', [clientId])).rowCount) return;
   const ids: [string, number][] = [];
   for (const [brand, name, code, price] of DEMO_SKUS) {
+    if (!brandIds[brand]) continue; // бренд демо переименован или удалён — его SKU не заводим
     const id = randomUUID();
     await tx.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [clientId, id, brandIds[brand], code, name]);
     ids.push([id, Math.round(price * perRub * 100) / 100]);
@@ -462,6 +463,22 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
   const pl = randomUUID();
   await tx.query("insert into kam.price_list(client_id, id, name, is_main) values ($1,$2,'Учётные цены',true)", [clientId, pl]);
   for (const [id, price] of ids) await tx.query('insert into kam.price_list_item(client_id, price_list_id, sku_id, price) values ($1,$2,$3,$4)', [clientId, pl, id, price]);
+}
+
+/**
+ * Демо-компании, наполненные до v0.8.1, получают справочник SKU и «Учётные цены» при запуске новой версии —
+ * без повторного наполнения и без сброса данных. Модель предложения не меняется. Повторный запуск ничего не делает.
+ */
+export async function ensureDemoSkusAll(db: Db): Promise<number> {
+  const { rows } = await db.query<{ id: string; currency: Currency }>(
+    'select c.id, c.currency from kam.client c where c.demo and not exists (select 1 from kam.sku s where s.client_id = c.id)');
+  for (const c of rows) {
+    await withTx(db, async (tx) => {
+      const brandIds = Object.fromEntries((await tx.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [c.id])).rows.map((b) => [b.name, b.id]));
+      if (Object.keys(brandIds).length) await ensureSkus(tx, c.id, brandIds, PER_RUB[c.currency] ?? 1);
+    });
+  }
+  return rows.length;
 }
 
 async function purgeClient(tx: Tx, clientId: string) {
