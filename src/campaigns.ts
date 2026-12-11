@@ -1,7 +1,7 @@
 // Кампании и портфель (ТЗ §4). Шаг 1: создание, правка реквизитов, юрлица, переход в переговоры, отмена, история.
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
-import { offerProfile } from './settings.js';
+import { normalizeOfferProfile, offerProfile } from './settings.js';
 import { campaignPriceList } from './offer.js';
 import { roiOf } from './money.js';
 import { contractState } from './integration.js';
@@ -182,8 +182,11 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
     `select c.*, n.name network_name, n.regions network_regions, t.name type_name, t.period_split, t.control_days,
             coalesce(u.display_name, 'КАМ не назначен') owner_name, u.email owner_email, cb.display_name created_by_name,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue,
-            ${NOT_STARTED_SQL} not_started
+            ${NOT_STARTED_SQL} not_started,
+            cc.offer_profile, cc.price_list_id, pl.name price_list_name, pl.is_main price_list_main
        from kam.campaign_with_owner c
+       join kam.campaign cc on cc.client_id = c.client_id and cc.id = c.id
+       left join kam.price_list pl on pl.client_id = cc.client_id and pl.id = cc.price_list_id
        join kam.network n on n.client_id = c.client_id and n.id = c.network_id
        join kam.campaign_type t on t.client_id = c.client_id and t.id = c.type_id
        left join kam.employee_profile u on u.client_id = c.client_id and u.id = c.owner_id
@@ -240,6 +243,9 @@ export async function getCampaign(ctx: Ctx, id: string) {
       period_from: c.period_from, period_to: c.period_to, control_date: c.control_date, overdue, not_started: c.not_started,
       network: { id: c.network_id, name: c.network_name, regions: c.network_regions },
       type: { id: c.type_id, name: c.type_name, period_split: c.period_split },
+      // ТЗ v0.3: профиль предложения кампании и справочник цен (не основной — виден согласующему).
+      offer_profile: normalizeOfferProfile(c.offer_profile),
+      price_list: c.price_list_id ? { id: c.price_list_id, name: c.price_list_name, is_main: Boolean(c.price_list_main) } : null,
       owner: { id: c.owner_id, name: c.owner_name, email: c.owner_email },
       created_by: c.created_by_name, created_at: c.created_at, updated_at: c.updated_at, revision: c.revision,
       legal_entities: entities, events, actions: actionsFor(ctx, c),
