@@ -107,7 +107,11 @@
             <div v-if="card.mdm_status" class="banner" :class="{ warn: !card.mdm_status.ok }" style="margin-bottom: 12px">
               <template v-if="card.mdm_status.ok">Подключение проверено {{ fmtTime(card.mdm_status.at) }}: клиент MDM «{{ card.mdm_status.client?.name }}» ({{ card.mdm_status.client?.code }}),
                 {{ card.mdm_status.catalog?.state === 'PUBLISHED' ? `опубликован справочник №${card.mdm_status.catalog?.number ?? '—'}` : 'справочник ещё не опубликован' }},
-                регионов: {{ card.mdm_status.regions ?? '—' }}.</template>
+                регионов: {{ card.mdm_status.regions ?? '—' }}.
+                <template v-if="card.mdm_status.geo">{{ card.mdm_status.geo.updated
+                  ? `Регионы обновлены из MDM${card.mdm_status.geo.renamed_networks ? `, новые названия у ${card.mdm_status.geo.renamed_networks} ${plural(card.mdm_status.geo.renamed_networks, 'сети', 'сетей', 'сетей')}` : ''}.`
+                  : 'Регионы совпадают с MDM.' }}</template>
+                <div v-if="card.mdm_status.geo?.missing?.length" style="margin-top: 4px">Нет в MDM, оставлены у сетей как есть: {{ card.mdm_status.geo.missing.join(', ') }}.</div></template>
               <template v-else>Проверка {{ fmtTime(card.mdm_status.at) }} не прошла: {{ card.mdm_status.error }}</template>
             </div>
             <div class="note" style="margin-bottom: 10px">Из MDM модуль будет брать регионы, бренды, SKU и сети компании. Ключ выпускается в MDM на странице «Проверка и выпуск» → «Внешние системы» для клиента этой компании. Ключ только читает справочник; хранится зашифрованным, после сохранения виден только его начало.</div>
@@ -201,7 +205,8 @@ interface CompanyRow {
   demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
   mdm_url: string | null; mdm_key_prefix: string | null; mdm_status: MdmStatus | null;
 }
-interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: string; name: string }; catalog?: { state: string; number?: number }; regions?: number }
+interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: string; name: string }; catalog?: { state: string; number?: number }; regions?: number;
+  geo?: { updated: boolean; renamed_networks: number; missing?: string[] } }
 interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; name: string; disabled?: boolean }
 interface PlatformEvent { id: string; action: string; recorded_at: string; actor_name: string; after: Record<string, unknown> | null }
 

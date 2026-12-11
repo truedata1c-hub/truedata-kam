@@ -10,7 +10,7 @@ import { ensureRoleNotInRoutes } from './routes.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
 import { hashPassword, temporaryPassword } from './auth.js';
 import { TAX_ID, type Country } from './companies.js';
-import { regionNames } from './regions.js';
+import { companyRegions } from './regions.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown, field: string, max: number, label: string, opt = false): string => {
@@ -331,8 +331,7 @@ function regionsOf(v: unknown): string[] {
 }
 /** Регионы — из справочника страны компании (как в MDM). Прежнее значение сети, которого нет в справочнике, можно оставить. */
 async function checkRegions(tx: Tx, ctx: Ctx, regions: string[], keep: string[] = []) {
-  const country = (await tx.query<{ country: Country }>('select country from kam.client where id=$1', [ctx.clientId])).rows[0]?.country ?? 'RU';
-  const known = new Set(regionNames(country));
+  const known = new Set((await companyRegions(tx, ctx.clientId)).map((r) => r.name));
   const bad = regions.filter((r) => !known.has(r) && !keep.includes(r));
   if (bad.length) throw invalid('regions', `Регион «${bad[0]}» не найден в справочнике. Выберите регион из списка.`);
 }

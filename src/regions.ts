@@ -2,8 +2,10 @@
 // Коды и названия — как в домене «Территории» MDM, чтобы регионы сетей совпадали с аналитикой:
 // Россия — ГАР ФНС, редакция 24.11.2026 (код субъекта, как в МДЛП; название по правилам garSubjectName MDM);
 // Казахстан — КАТО НК РК, актуализация 17.11.2026 (9-значный код, название rus_name как в файле).
-// Временный встроенный список: позже — справочник географии MDM (план — docs/TZ.md §14).
+// Встроенный список — для компаний без MDM; он же засеян в kam.region_builtin (миграция 033). У компании с подключённым
+// MDM справочник — копия уровня 1 из MDM (kam.region), см. companyRegions и src/mdm.ts.
 import type { Country } from './companies.js';
+import type { Db, Tx } from './db.js';
 
 export type Region = readonly [code: string, name: string];
 
@@ -135,3 +137,8 @@ export const REGION_ALIASES: Record<string, string> = {
 };
 
 export const regionNames = (country: Country) => REGIONS[country].map((r) => r[1]);
+
+/** Справочник регионов компании: копия MDM, если есть, иначе встроенный список страны (функция kam.company_regions). */
+export async function companyRegions(q: Db | Tx, clientId: string): Promise<{ code: string; name: string }[]> {
+  return (await q.query<{ code: string; name: string }>('select code, name from kam.company_regions($1) order by ord', [clientId])).rows;
+}

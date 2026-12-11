@@ -18,6 +18,49 @@ export interface MdmStatus {
   client?: { id: string; code: string; name: string };
   catalog?: { state: string; number?: number; published_at?: string };
   regions?: number;
+  /** Синхронизация регионов: ревизия MDM, обновлена ли копия, сколько сетей получили новые названия. */
+  geo?: { revision: string; updated: boolean; renamed_networks: number; missing?: string[] };
+}
+
+interface GeoItem { id: string | number; official_code: string; name_ru: string; level: number }
+interface GeoList { revision: string; total?: number; complete?: boolean; items: GeoItem[] }
+
+/**
+ * Копия регионов уровня 1 из MDM (решение Сергея 12.12.2026, MDM docs/integration-kam.md «Регионы»): связь — по коду
+ * ГАР/КАТО, id MDM хранится рядом. Копия обновляется, только если изменилась revision. Названия регионов у сетей
+ * переводятся на названия MDM по коду; регион сети, которого нет в MDM, остаётся как есть и попадает в missing.
+ */
+export async function syncRegions(tx: Tx, clientId: string, geo: GeoList): Promise<NonNullable<MdmStatus['geo']>> {
+  const items = (geo.items ?? []).filter((g) => g.level === 1 && g.official_code && g.name_ru);
+  if (!geo.revision || !items.length || geo.complete === false) throw new Error('MDM вернул неполный справочник регионов — копия не обновлена.');
+  const cur = (await tx.query<{ rev: string | null; n: number }>(
+    'select mdm_geo_revision rev, (select count(*)::int from kam.region r where r.client_id = c.id) n from kam.client c where c.id=$1', [clientId])).rows[0]!;
+  if (cur.rev === geo.revision && cur.n > 0) {
+    await tx.query('update kam.client set mdm_geo_synced_at=now() where id=$1', [clientId]);
+    return { revision: geo.revision, updated: false, renamed_networks: 0 };
+  }
+  // Прежнее название → код (по прежнему справочнику компании), затем код → название MDM.
+  const before = new Map((await tx.query<{ code: string; name: string }>('select code, name from kam.company_regions($1)', [clientId])).rows.map((r) => [r.name, r.code]));
+  await tx.query('delete from kam.region where client_id=$1', [clientId]);
+  items.sort((a, b) => a.official_code.localeCompare(b.official_code, 'ru', { numeric: true }));
+  for (const [i, g] of items.entries()) {
+    await tx.query('insert into kam.region(client_id, code, mdm_id, name, ord) values ($1,$2,$3,$4,$5) on conflict (client_id, code) do nothing',
+      [clientId, g.official_code, String(g.id), g.name_ru.trim(), i]);
+  }
+  const byCode = new Map(items.map((g) => [g.official_code, g.name_ru.trim()]));
+  const known = new Set(byCode.values());
+  let renamed = 0;
+  const missing = new Set<string>();
+  const nets = (await tx.query<{ id: string; regions: string[] }>('select id, regions from kam.network where client_id=$1 and cardinality(regions) > 0 for update', [clientId])).rows;
+  for (const n of nets) {
+    const next = [...new Set(n.regions.map((r) => { const code = before.get(r); return (code && byCode.get(code)) || r; }))];
+    next.filter((r) => !known.has(r)).forEach((r) => missing.add(r));
+    // Пересчёт кодов делает триггер kam.network_region_codes даже без смены названий.
+    await tx.query('update kam.network set regions=$3 where client_id=$1 and id=$2', [clientId, n.id, next]);
+    if (next.join('\u0000') !== n.regions.join('\u0000')) renamed++;
+  }
+  await tx.query('update kam.client set mdm_geo_revision=$2, mdm_geo_synced_at=now() where id=$1', [clientId, geo.revision]);
+  return { revision: geo.revision, updated: true, renamed_networks: renamed, ...(missing.size ? { missing: [...missing].slice(0, 20) } : {}) };
 }
 
 /** Адрес и ключ. Пустой ключ — оставить прежний; key: null — отключить MDM. */
@@ -77,8 +120,12 @@ export async function checkMdm(tx: Tx, p: Principal, requestId: string, clientId
     const base = `${c.mdm_url}${API}/companies/${client.id}`;
     const active = await get<{ state: string; number?: number; published_at?: string }>(`${base}/master-data/active`, key);
     status.catalog = { state: active.state, number: active.number, published_at: active.published_at };
-    const geo = await get<{ total?: number; items?: unknown[] }>(`${base}/reference/geo?country=${c.country === 'KZ' ? 'KZ' : 'RU'}&level=1`, key);
+    const geo = await get<GeoList>(`${base}/reference/geo?country=${c.country === 'KZ' ? 'KZ' : 'RU'}&level=1`, key);
     status.regions = geo.total ?? geo.items?.length ?? 0;
+    // Точка сохранения: сбой синхронизации не оставляет копию регионов наполовину обновлённой.
+    await tx.query('savepoint mdm_geo');
+    try { status.geo = await syncRegions(tx, clientId, geo); await tx.query('release savepoint mdm_geo'); }
+    catch (e) { await tx.query('rollback to savepoint mdm_geo'); throw e; }
     status.ok = true;
   } catch (e) {
     status.error = (e as Error).message;
