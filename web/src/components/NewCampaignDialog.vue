@@ -37,6 +37,12 @@
             <TdDate for="nc-control" v-model="form.control_date" aria-label="Контрольная дата" :error="err.field === 'control_date'" />
             <div class="fieldHint">К этой дате условия должны быть согласованы. {{ controlHint }}</div>
           </div>
+          <!-- ТЗ v0.3: объём в упаковках — цены из справочника; по умолчанию основной, другой виден согласующему пометкой -->
+          <div v-if="setup?.profile.volume === 'QTY'">
+            <label class="fieldLabel">Справочник цен<span class="req">*</span></label>
+            <TdSelect v-model="form.price_list_id" :options="priceListOptions" placeholder="Выберите справочник" style="width: 100%" aria-label="Справочник цен" />
+            <div class="fieldHint">{{ priceListHint }}</div>
+          </div>
           <div class="full">
             <label class="fieldLabel">Юрлица сети ({{ cur.tax }})<span class="req">*</span></label>
             <div v-if="!form.network_id" class="fieldHint">Выберите сеть — появится список её юрлиц.</div>
@@ -66,7 +72,8 @@
 
 <script setup lang="ts">
 import { cur } from '../store';
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import type { OfferProfile, PriceListRef } from '../types';
 import { api } from '../api';
 import { base, go, state } from '../store';
 import { useCommand } from '../command';
@@ -88,6 +95,18 @@ const form = reactive({
   period_from: '',
   period_to: '',
   control_date: '',
+  price_list_id: null as string | null,
+});
+const setup = ref<{ profile: OfferProfile; price_lists: PriceListRef[] } | null>(null);
+const priceListOptions = computed(() => (setup.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? `${l.name} (основной)` : l.name, value: l.id })));
+const priceListHint = computed(() => {
+  const l = setup.value?.price_lists.find((x) => x.id === form.price_list_id);
+  if (!setup.value?.price_lists.length) return 'Справочников цен нет — администратор загружает их в «Настройках».';
+  return l && !l.is_main ? 'Не основной справочник: согласующий увидит пометку. Сменить справочник можно будет только новой версией.' : 'Оборот = упаковки × цена справочника; цена фиксируется в каждой версии.';
+});
+onMounted(async () => {
+  setup.value = await api.get(`${base()}/offer-setup`);
+  form.price_list_id = setup.value?.price_lists.find((l) => l.is_main)?.id ?? null;
 });
 const entities = ref<{ id: string; inn: string; name: string }[]>([]);
 const selected = ref<string[]>([]);
@@ -104,7 +123,8 @@ const controlHint = computed(() => {
   const d = new Date(Date.parse(form.period_from + 'T00:00:00Z') - type.value.control_days * 86400_000).toISOString().slice(0, 10);
   return `Если не указать — ${fmtDate(d)} (за ${type.value.control_days} дн. до начала).`;
 });
-const ready = computed(() => owner.value && form.network_id && form.type_id && form.title.trim() && form.period_from && form.period_to && selected.value.length);
+const ready = computed(() => owner.value && form.network_id && form.type_id && form.title.trim() && form.period_from && form.period_to && selected.value.length
+  && (setup.value?.profile.volume !== 'QTY' || form.price_list_id));
 
 // Подсказка периода и названия по типу: годовые — следующий календарный год, акция — следующий месяц.
 function onType() {
@@ -141,6 +161,7 @@ async function save() {
   const r = await run(() => api.post<{ id: string; warnings: { message: string }[] }>(`${base()}/campaigns`, {
     owner_id: owner.value?.id, network_id: form.network_id, type_id: form.type_id, title: form.title,
     period_from: form.period_from, period_to: form.period_to, control_date: form.control_date || null, legal_entity_ids: selected.value,
+    price_list_id: setup.value?.profile.volume === 'QTY' ? form.price_list_id : undefined,
   }));
   if (r) emit('created', r.data);
 }

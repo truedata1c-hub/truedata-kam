@@ -1,6 +1,6 @@
 // Версии предложения (ТЗ §6.2–6.3): разбивка бренд × период, ROI, обоснование, сравнение с прошлым периодом и подсветки.
 
-import { normalizePositions, type PositionCell } from './offer.js';
+import { campaignPriceList, normalizePositions, type PositionCell } from './offer.js';
 import { normalizeOfferProfile } from './settings.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
@@ -91,10 +91,14 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     'select offer_profile, price_list_id from kam.campaign where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]!;
   const profile = normalizeOfferProfile(prof.offer_profile);
   const isDefault = profile.rows === 'BRAND' && profile.volume === 'MONEY' && profile.invest === 'MONEY';
+  // Справочник цен меняется только новой версией (ТЗ v0.3): выбранный в редакторе становится справочником кампании.
+  const versionPriceList = profile.volume === 'QTY'
+    ? (b.price_list_id === undefined || b.price_list_id === prof.price_list_id ? prof.price_list_id : await campaignPriceList(tx, ctx.clientId, profile, b.price_list_id))
+    : null;
+  const priceListChanged = versionPriceList !== null && versionPriceList !== prof.price_list_id;
   const cells: PositionCell[] = isDefault
     ? (await normalizeCells(tx, ctx.clientId, periods, b.cells)).map((x) => ({ ...x, sku_id: null, qty: null, price: null, invest_pct: null, volume_input: 'MONEY' as const, invest_input: 'MONEY' as const }))
-    : await normalizePositions(tx, ctx.clientId, periods, b.cells, profile, prof.price_list_id);
-  const versionPriceList = profile.volume === 'QTY' ? prof.price_list_id : null;
+    : await normalizePositions(tx, ctx.clientId, periods, b.cells, profile, versionPriceList);
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   // Обоснование обязательно в каждой версии: цифры версии менять нельзя, поэтому «почему такие цифры» пишется вместе с ними
@@ -150,6 +154,13 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     if (!tolerance.within && b.confirm_reset !== true) throw new ApiError(409, 'APPROVAL_RESET_CONFIRM',
       `Изменения требуют повторного согласования версии ${tolerance.approved_number}: ${tolerance.issues.join('; ')}. Если сохранить версию, согласование сбросится и кампанию нужно будет отправить на согласование заново.`,
       { issues: tolerance.issues, changes: tolerance.changes, approved_number: tolerance.approved_number, new_steps: newSteps });
+  }
+  if (priceListChanged) {
+    const names = new Map((await tx.query<{ id: string; name: string; is_main: boolean }>('select id, name, is_main from kam.price_list where client_id=$1 and id = any($2::uuid[])',
+      [ctx.clientId, [prof.price_list_id, versionPriceList].filter(Boolean)])).rows.map((r) => [r.id, r]));
+    await tx.query('update kam.campaign set price_list_id=$3 where client_id=$1 and id=$2', [ctx.clientId, campaignId, versionPriceList]);
+    await campaignEvent(tx, ctx, campaignId, 'PRICE_LIST_CHANGED', { payload: { number, from: names.get(prof.price_list_id ?? '')?.name ?? null,
+      to: names.get(versionPriceList!)?.name ?? null, to_main: names.get(versionPriceList!)?.is_main ?? false } });
   }
   await campaignEvent(tx, ctx, campaignId, 'VERSION_CREATED', { comment: comment || null, payload: { number, total_investment: totalInv, total_turnover: totalTurn } });
   if (c.stage === 'APPROVED' && tolerance) {
@@ -387,7 +398,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
 }
 
 /** Текущие периоды кампании и данные для редактора новой версии: последняя версия как основа. */
-export async function versionDraft(ctx: Ctx, campaignId: string) {
+export async function versionDraft(ctx: Ctx, campaignId: string, priceListId?: string) {
   const c = await campaignFor(ctx.db, ctx, campaignId);
   const periods = campaignPeriods(c);
   const latest = (await ctx.db.query<{ id: string; number: number; justification: string }>('select id, number, justification from kam.offer_version where client_id=$1 and campaign_id=$2 order by number desc limit 1', [ctx.clientId, campaignId])).rows[0];
@@ -408,14 +419,24 @@ export async function versionDraft(ctx: Ctx, campaignId: string) {
     `select c.offer_profile, c.price_list_id, p.name price_list, p.is_main from kam.campaign c
        left join kam.price_list p on p.client_id = c.client_id and p.id = c.price_list_id where c.client_id=$1 and c.id=$2`, [ctx.clientId, campaignId])).rows[0];
   const profile = normalizeOfferProfile(meta?.offer_profile);
+  // Предпросмотр другого справочника цен в редакторе: цены SKU по нему; сохранится он только новой версией.
+  let list = meta?.price_list_id ? { id: meta.price_list_id, name: meta.price_list, is_main: Boolean(meta.is_main) } : null;
+  if (profile.volume === 'QTY' && priceListId && priceListId !== list?.id) {
+    if (!isUuid(priceListId)) throw invalid('price_list_id', 'Выберите справочник цен.');
+    const other = (await ctx.db.query<{ id: string; name: string; is_main: boolean }>('select id, name, is_main from kam.price_list where client_id=$1 and id=$2 and not archived', [ctx.clientId, priceListId])).rows[0];
+    if (!other) throw invalid('price_list_id', 'Справочник цен удалён или в архиве. Выберите другой.');
+    list = other;
+  }
+  const priceLists = profile.volume === 'QTY'
+    ? (await ctx.db.query<{ id: string; name: string; is_main: boolean }>('select id, name, is_main from kam.price_list where client_id=$1 and not archived order by not is_main, name', [ctx.clientId])).rows
+    : [];
   const skus = profile.rows === 'SKU' ? (await ctx.db.query<{ id: string; brand_id: string; brand: string; code: string | null; name: string; price: number | null }>(
     `select s.id, s.brand_id, b.name brand, s.code, s.name, i.price::float8 price
        from kam.sku s join kam.brand b on b.client_id = s.client_id and b.id = s.brand_id
        left join kam.price_list_item i on i.client_id = s.client_id and i.price_list_id = $2 and i.sku_id = s.id
-      where s.client_id=$1 and not s.archived and not b.archived order by b.name, s.name`, [ctx.clientId, meta?.price_list_id ?? null])).rows : [];
+      where s.client_id=$1 and not s.archived and not b.archived order by b.name, s.name`, [ctx.clientId, list?.id ?? null])).rows : [];
   return {
-    profile, skus,
-    price_list: meta?.price_list_id ? { id: meta.price_list_id, name: meta.price_list, is_main: Boolean(meta.is_main) } : null,
+    profile, skus, price_list: list, price_lists: priceLists, campaign_price_list_id: meta?.price_list_id ?? null,
     periods, base_number: latest?.number ?? null, cells: cells.filter((x) => !skip.has(x.brand_id)), justification: latest?.justification ?? '',
     prior: Object.fromEntries(Object.entries(priorBrands).filter(([k]) => !skip.has(k))), prior_label: prior.label,
     archived_brands: archived, thresholds: await thresholds(ctx.db, ctx.clientId),

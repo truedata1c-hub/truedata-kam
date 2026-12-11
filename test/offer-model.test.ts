@@ -138,3 +138,54 @@ test('v0.8.1: кампания в упаковках и % — оборот = у�
     await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
   }
 });
+
+test('v0.8.1: строки по брендам, оборот в деньгах, инвестиции в % — считается без SKU', async () => {
+  await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'BRAND', volume: 'MONEY', invest: 'PCT' });
+  try {
+    const cid = await newCampaign(2045);
+    const brand = await id('brand', 'Нейроспан');
+    const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'anna.smirnova' })).json;
+    assert.deepEqual(draft.profile, { rows: 'BRAND', volume: 'MONEY', invest: 'PCT' });
+    const key = draft.periods[0].key;
+    const v = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: {
+      justification: 'Проверка', cells: [{ brand_id: brand, period_key: key, turnover: 1000000, invest_pct: 12.5 }] } });
+    assert.equal(v.status, 201, v.body);
+    const cell = await one<{ investment: string; sku: string | null; pct: string }>(
+      `select c.investment::text, c.sku_id sku, c.invest_pct::text pct from kam.offer_version_cell c join kam.offer_version v on v.client_id=c.client_id and v.id=c.version_id where v.campaign_id=$1`, [cid]);
+    assert.equal(cell.investment, '125000.00'); assert.equal(cell.sku, null); assert.equal(Number(cell.pct), 12.5);
+    const card = (await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json;
+    assert.deepEqual(card.offer_profile, { rows: 'BRAND', volume: 'MONEY', invest: 'PCT' });
+    assert.equal(card.price_list, null);
+  } finally {
+    await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
+  }
+});
+
+test('v0.8.1: справочник цен меняется только новой версией — с записью в историю и пометкой «не основной»', async () => {
+  const brand = await id('brand', 'Нейроспан');
+  const sku = (await call(`${C(env)}/skus`, { as: 'admin', body: { brand_id: brand, name: 'Нейроспан капс. №60', code: 'NS-60' } })).json.id as string;
+  // Основной справочник уже есть (первый созданный); второй — не основной, цена только в нём.
+  const pl2 = (await call(`${C(env)}/price-lists`, { as: 'admin', body: { name: 'Цены для сетей-партнёров' } })).json.id as string;
+  await env.db.query('insert into kam.price_list_item(client_id, price_list_id, sku_id, price) values ($1,$2,$3,100)', [env.demo, pl2, sku]);
+  await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
+  try {
+    const cid = await newCampaign(2046);
+    const mainId = (await one<{ p: string }>('select price_list_id p from kam.campaign where id=$1', [cid])).p;
+    assert.notEqual(mainId, pl2);
+    const preview = (await call(`${C(env)}/campaigns/${cid}/versions/draft?price_list_id=${pl2}`, { as: 'anna.smirnova' })).json;
+    assert.equal(preview.price_list.id, pl2); assert.equal(preview.campaign_price_list_id, mainId);
+    assert.equal(preview.skus.find((x: { id: string }) => x.id === sku).price, 100, 'цены другого справочника в предпросмотре');
+    assert.equal((await one<{ p: string }>('select price_list_id p from kam.campaign where id=$1', [cid])).p, mainId, 'предпросмотр справочник не меняет');
+    const key = preview.periods[0].key;
+    const v = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: {
+      justification: 'Цены партнёров', price_list_id: pl2, cells: [{ sku_id: sku, period_key: key, qty: 10, invest_pct: 10 }] } });
+    assert.equal(v.status, 201, v.body);
+    const card = (await call(`${C(env)}/campaigns/${cid}`, { as: 'anna.smirnova' })).json;
+    assert.equal(card.price_list.id, pl2); assert.equal(card.price_list.is_main, false);
+    const ev = card.events.find((e: { kind: string }) => e.kind === 'PRICE_LIST_CHANGED');
+    assert.ok(ev, 'смена справочника в истории'); assert.equal(ev.payload.to, 'Цены для сетей-партнёров'); assert.equal(ev.payload.to_main, false);
+    assert.equal((await one<{ t: string }>(`select c.turnover::text t from kam.offer_version_cell c join kam.offer_version v on v.client_id=c.client_id and v.id=c.version_id where v.campaign_id=$1`, [cid])).t, '1000.00');
+  } finally {
+    await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
+  }
+});

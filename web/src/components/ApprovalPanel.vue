@@ -11,6 +11,7 @@
       <div v-if="view.my_decision && view.current" class="decideBox">
         <div><b>Ваше решение</b> по шагу «{{ activeStep?.title }}»<span v-if="view.my_decision.for_user"> — за {{ view.my_decision.for_user }} (замещение)</span>.</div>
         <div class="note">Версия {{ view.current.version }}: {{ fmtShort(view.current.investment) }} инвестиций, ROI {{ fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }}.</div>
+        <div v-if="priceList && !priceList.is_main" class="note amberText">Цены — из справочника «{{ priceList.name }}», не основного.</div>
         <div class="toolbar" style="margin-top: 8px">
           <button class="tdBtn primary" @click="openDecision('APPROVE')"><Icon id="check" :size="15" /><span>Согласовать</span></button>
           <button class="tdBtn danger" @click="openDecision('REJECT')"><Icon id="x-close" :size="15" /><span>Отклонить</span></button>
@@ -95,6 +96,7 @@
           <div class="dlgSub">{{ decision === 'APPROVE' ? 'Кампания перейдёт к следующему шагу маршрута.' : 'Кампания вернётся КАМ в переговоры; повторная отправка — только с новой версией.' }}</div></div>
           <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
+          <div v-if="priceList && !priceList.is_main" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span>Оборот посчитан по ценам справочника «{{ priceList.name }}» — он не основной.</span></div>
           <label class="fieldLabel" for="ap-dc">Комментарий<span v-if="decision === 'REJECT'" class="req">*</span></label>
           <q-input for="ap-dc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space autofocus aria-label="Комментарий к решению"
             :placeholder="decision === 'REJECT' ? 'Что нужно изменить в предложении' : 'По желанию'" />
@@ -144,9 +146,9 @@ import { base } from '../store';
 import { useCommand } from '../command';
 import { fmtDate, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from './Icon.vue';
-import type { ApprovalStep, ApprovalView } from '../types';
+import type { ApprovalStep, ApprovalView, PriceListRef } from '../types';
 
-const props = defineProps<{ campaignId: string; etag: string; view: ApprovalView | null }>();
+const props = defineProps<{ campaignId: string; etag: string; view: ApprovalView | null; priceList?: PriceListRef | null }>();
 const emit = defineEmits<{ changed: []; 'new-version': [] }>();
 // Отклонённая версия ещё текущая: маршрут и бледная кнопка отправки не нужны — только что произошло и «Новая версия».
 const awaitingNewVersion = computed(() => Boolean(props.view?.returned && props.view.i_am_sender && props.view.preview?.version === props.view.returned.version));
@@ -245,6 +247,7 @@ async function doWithdraw() {
 .approvalPanel :deep(.warnText) { color: var(--amber-text); }
 .approvalPanel :deep(.badText) { color: var(--red); }
 .approvalPanel :deep(.routeSteps.compact) { gap: 12px; margin-top: 12px; }
+.amberText { color: var(--amber-text); }
 .decideBox { border: 1px solid var(--purple-line); background: var(--purple-soft); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
 .sectionLabel { margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); font-weight: 600; color: var(--ink); }
 .comment { padding: 8px 10px; border-radius: 6px; background: var(--subtle); color: var(--text); line-height: 18px; white-space: pre-wrap; }

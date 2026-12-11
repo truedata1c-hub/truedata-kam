@@ -293,24 +293,31 @@ const numIn = (v: unknown): number | null => (v === undefined || v === null || v
  * инвестиции в деньгах или в % от планового оборота. Цена берётся из справочника на сервере, не из запроса.
  */
 export async function normalizePositions(q: Q, clientId: string, periods: Period[], raw: unknown, profile: OfferProfile, priceListId: string | null): Promise<PositionCell[]> {
-  if (!Array.isArray(raw)) throw invalid('cells', 'Заполните разбивку по SKU и периодам.');
+  const bySkuRows = profile.rows === 'SKU';
+  const unit = bySkuRows ? 'SKU' : 'бренду';
+  if (!Array.isArray(raw)) throw invalid('cells', bySkuRows ? 'Заполните разбивку по SKU и периодам.' : 'Заполните разбивку по брендам и периодам.');
   const keys = new Set(periods.map((p) => p.key));
-  const bySku = new Map<string, Map<string, Record<string, unknown>>>();
+  // Строка позиции — SKU (строки по SKU) или бренд (строки по брендам, инвестиции в %).
+  const byRow = new Map<string, Map<string, Record<string, unknown>>>();
   for (const [i, c] of raw.entries()) {
     const cell = (c ?? {}) as Record<string, unknown>;
-    if (!isUuid(cell.sku_id)) throw invalid('cells', `Строка ${i + 1}: не указан SKU.`);
+    const id = bySkuRows ? cell.sku_id : cell.brand_id;
+    if (!isUuid(id)) throw invalid('cells', `Строка ${i + 1}: не указан ${bySkuRows ? 'SKU' : 'бренд'}.`);
     if (typeof cell.period_key !== 'string' || !keys.has(cell.period_key)) throw invalid('cells', `Строка ${i + 1}: период не относится к кампании.`, 'UNKNOWN_PERIOD');
-    if (!bySku.has(cell.sku_id)) bySku.set(cell.sku_id, new Map());
-    const m = bySku.get(cell.sku_id)!;
-    if (m.has(cell.period_key)) throw invalid('cells', 'В разбивке один и тот же SKU и период указаны дважды. Уберите повтор.', 'DUPLICATE_CELL');
+    if (!byRow.has(id)) byRow.set(id, new Map());
+    const m = byRow.get(id)!;
+    if (m.has(cell.period_key)) throw invalid('cells', `В разбивке один и тот же ${bySkuRows ? 'SKU' : 'бренд'} и период указаны дважды. Уберите повтор.`, 'DUPLICATE_CELL');
     m.set(cell.period_key, cell);
   }
-  const ids = [...bySku.keys()];
-  if (!ids.length) throw invalid('cells', 'Заполните разбивку хотя бы по одному SKU.', 'EMPTY_BREAKDOWN');
-  const skus = new Map((await q.query<{ id: string; brand_id: string; name: string }>(
-    `select s.id, s.brand_id, s.name from kam.sku s join kam.brand b on b.client_id=s.client_id and b.id=s.brand_id
-      where s.client_id=$1 and s.id = any($2::uuid[]) and not s.archived and not b.archived`, [clientId, ids])).rows.map((r) => [r.id, r]));
-  if (skus.size !== ids.length) throw invalid('cells', 'SKU из разбивки удалён или в архиве. Уберите его из разбивки.', 'UNKNOWN_SKU');
+  const ids = [...byRow.keys()];
+  if (!ids.length) throw invalid('cells', `Заполните разбивку хотя бы по одному ${unit}.`, 'EMPTY_BREAKDOWN');
+  const known = new Map((bySkuRows
+    ? await q.query<{ id: string; brand_id: string; name: string }>(
+      `select s.id, s.brand_id, s.name from kam.sku s join kam.brand b on b.client_id=s.client_id and b.id=s.brand_id
+        where s.client_id=$1 and s.id = any($2::uuid[]) and not s.archived and not b.archived`, [clientId, ids])
+    : await q.query<{ id: string; brand_id: string; name: string }>(
+      'select id, id brand_id, name from kam.brand where client_id=$1 and id = any($2::uuid[]) and not archived', [clientId, ids])).rows.map((r) => [r.id, r]));
+  if (known.size !== ids.length) throw invalid('cells', bySkuRows ? 'SKU из разбивки удалён или в архиве. Уберите его из разбивки.' : 'Бренд из разбивки удалён или в архиве. Уберите его из разбивки.', bySkuRows ? 'UNKNOWN_SKU' : 'UNKNOWN_BRAND');
   const prices = new Map<string, number>();
   if (profile.volume === 'QTY') {
     if (!priceListId) throw invalid('price_list_id', 'У кампании не выбран справочник цен.', 'NO_PRICE_LIST');
@@ -318,16 +325,16 @@ export async function normalizePositions(q: Q, clientId: string, periods: Period
   }
   const out: PositionCell[] = [];
   const noPrice: string[] = [];
-  for (const [skuId, m] of bySku) {
-    const sku = skus.get(skuId)!;
+  for (const [rowId, m] of byRow) {
+    const row = known.get(rowId)!;
     const rows: PositionCell[] = [];
     for (const p of periods) {
       const cell = m.get(p.key) ?? {};
       let qty: number | null = null, price: number | null = null, pct: number | null = null, turnover: number, investment: number;
       if (profile.volume === 'QTY') {
         qty = numIn(cell.qty) ?? 0;
-        if (!Number.isInteger(qty) || qty < 0 || qty > MAX_QTY) throw invalid('cells', `«${sku.name}»: упаковки — целое неотрицательное число.`, 'INVALID_QTY');
-        price = prices.get(skuId) ?? null;
+        if (!Number.isInteger(qty) || qty < 0 || qty > MAX_QTY) throw invalid('cells', `«${row.name}»: упаковки — целое неотрицательное число.`, 'INVALID_QTY');
+        price = prices.get(rowId) ?? null;
         turnover = price === null ? 0 : money(qty * price);
       } else {
         turnover = numIn(cell.turnover) ?? 0;
@@ -336,7 +343,7 @@ export async function normalizePositions(q: Q, clientId: string, periods: Period
       }
       if (profile.invest === 'PCT') {
         pct = numIn(cell.invest_pct) ?? 0;
-        if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw invalid('cells', `«${sku.name}»: процент инвестиций — от 0 до 100.`, 'INVALID_PCT');
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw invalid('cells', `«${row.name}»: процент инвестиций — от 0 до 100.`, 'INVALID_PCT');
         pct = Math.round(pct * 10000) / 10000;
         investment = money(turnover * pct / 100);
       } else {
@@ -344,17 +351,17 @@ export async function normalizePositions(q: Q, clientId: string, periods: Period
         if (!Number.isFinite(investment) || investment < 0 || investment > 1e12) throw invalid('cells', 'Суммы — неотрицательные числа не больше триллиона.', 'INVALID_AMOUNT');
         investment = money(investment);
       }
-      rows.push({ brand_id: sku.brand_id, sku_id: skuId, period_key: p.key, investment, turnover, qty, price, invest_pct: pct,
+      rows.push({ brand_id: row.brand_id, sku_id: bySkuRows ? rowId : null, period_key: p.key, investment, turnover, qty, price, invest_pct: pct,
         volume_input: profile.volume, invest_input: profile.invest });
     }
-    // SKU без упаковок и сумм в разбивку не попадает.
+    // Строка без упаковок и сумм в разбивку не попадает.
     if (rows.every((r) => !r.investment && !r.turnover && !r.qty)) continue;
-    if (profile.volume === 'QTY' && !prices.has(skuId)) { noPrice.push(sku.name); continue; }
+    if (profile.volume === 'QTY' && !prices.has(rowId)) { noPrice.push(row.name); continue; }
     out.push(...rows);
   }
   // Нет цены — версия не сохраняется: молча считать оборот нулём нельзя (ТЗ v0.3, правило 4 справочников цен).
   if (noPrice.length) throw invalid('cells', `Нет цены в справочнике цен кампании: ${noPrice.slice(0, 5).join(', ')}${noPrice.length > 5 ? ` и ещё ${noPrice.length - 5}` : ''}. Попросите администратора добавить цены или выберите другой справочник.`, 'PRICE_MISSING');
-  if (!out.length) throw invalid('cells', 'Заполните упаковки или суммы хотя бы по одному SKU.', 'EMPTY_BREAKDOWN');
+  if (!out.length) throw invalid('cells', bySkuRows ? 'Заполните упаковки или суммы хотя бы по одному SKU.' : 'Заполните суммы хотя бы по одному бренду.', 'EMPTY_BREAKDOWN');
   return out;
 }
 

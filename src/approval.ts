@@ -97,7 +97,15 @@ async function withDeputies(q: Q, clientId: string, users: string[]) {
 async function notifyStep(q: Q, ctx: Ctx, campaignId: string, step: { title: string; candidates: string[]; due: string | null }) {
   const c = await campaignLabel(q, ctx.clientId, campaignId);
   await notify(q, ctx.clientId, { kind: 'STEP_ASSIGNED', users: await withDeputies(q, ctx.clientId, step.candidates), campaignId, actorId: ctx.principal.userId,
-    title: `Нужно ваше решение: ${c.label}`, body: `Шаг «${step.title}»${step.due ? `, срок — ${step.due.split('-').reverse().join('.')}` : ''}.` });
+    title: `Нужно ваше решение: ${c.label}`, body: `Шаг «${step.title}»${step.due ? `, срок — ${step.due.split('-').reverse().join('.')}` : ''}.${await priceListNote(q, ctx.clientId, campaignId)}` });
+}
+
+/** ТЗ v0.3: цены не из основного справочника — согласующий видит это в уведомлении. */
+async function priceListNote(q: Q, clientId: string, campaignId: string) {
+  const r = (await q.query<{ name: string }>(
+    `select p.name from kam.campaign c join kam.price_list p on p.client_id=c.client_id and p.id=c.price_list_id
+      where c.client_id=$1 and c.id=$2 and not p.is_main`, [clientId, campaignId])).rows[0];
+  return r ? ` Цены — из справочника «${r.name}», не основного.` : '';
 }
 
 /** Новая версия согласованной кампании: уведомить согласовавших. */

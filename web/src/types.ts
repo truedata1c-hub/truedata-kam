@@ -13,7 +13,14 @@ export interface Campaign {
   legal_entities: { id: string; inn: string; name: string; active: boolean; selected: boolean }[];
   events: { id: string; kind: string; from_stage: string | null; to_stage: string | null; comment: string | null; payload: any; at: string; actor_name: string | null }[];
   actions: string[];
+  /** ТЗ v0.3: профиль предложения, с которым создана кампания, и справочник цен (не основной — пометка согласующему). */
+  offer_profile?: OfferProfile;
+  price_list?: PriceListRef | null;
 }
+
+export interface OfferProfile { rows: 'BRAND' | 'SKU'; volume: 'MONEY' | 'QTY'; invest: 'MONEY' | 'PCT' }
+export interface PriceListRef { id: string; name: string; is_main: boolean }
+export const isDefaultProfile = (p: OfferProfile | undefined | null) => !p || (p.rows === 'BRAND' && p.volume === 'MONEY' && p.invest === 'MONEY');
 
 export interface Role { id: string; name: string; description: string; permissions: string[]; scope: string; archived: boolean; users: number }
 
@@ -35,7 +42,14 @@ export interface PriorView { plan_investment: number | null; fact_investment: nu
 export interface Money { investment: number; turnover: number }
 export interface VersionBrand {
   brand_id: string | null; name: string; note: string | null; cells: Record<string, Money>;
-  total: Money & { roi: number | null }; previous: Money | null; prior: PriorView | null; period_prior: Record<string, PriorView | null> | null; highlights: string[];
+  total: Money & { roi: number | null; qty?: number | null }; previous: Money | null; prior: PriorView | null; period_prior: Record<string, PriorView | null> | null; highlights: string[];
+  /** ТЗ v0.3: разбивка бренда по SKU (строки по SKU); упаковки и процент инвестиций, если введены так. */
+  skus?: VersionSku[];
+}
+export type PositionMoney = Money & { qty?: number | null; invest_pct?: number | null };
+export interface VersionSku {
+  sku_id: string; name: string; code: string | null; price: number | null; cells: Record<string, PositionMoney>;
+  total: Money & { roi: number | null; qty: number | null; invest_pct: number | null };
 }
 export interface Version {
   number: number; latest: number; created_at: string; author: string; periods: Period[]; justification: string; comment: string;
@@ -44,6 +58,7 @@ export interface Version {
   totals: Money & { roi: number | null; previous: Money | null; prior: PriorView | null; highlights: string[] };
   prior_label: string; brand_limited: boolean;
   thresholds: Thresholds;
+  profile?: OfferProfile; price_list?: PriceListRef | null;
   /** Бренды с фактом прошлого года, которых нет в версии: строка «Нет в предложении», чтобы итог факта сходился. */
   prior_missing: { count: number; names: string[]; prior: PriorView | null; period_prior: Record<string, PriorView | null> | null } | null;
 }
@@ -63,7 +78,11 @@ export interface Doc {
   sheet: boolean;
 }
 export interface Draft {
-  periods: Period[]; base_number: number | null; cells: { brand_id: string; period_key: string; investment: number; turnover: number }[];
+  periods: Period[]; base_number: number | null;
+  cells: { brand_id: string; period_key: string; investment: number; turnover: number; sku_id?: string | null; qty?: number | null; invest_pct?: number | null }[];
+  /** ТЗ v0.3: профиль кампании; SKU с ценой справочника кампании (строки по SKU); справочник цен. */
+  profile?: OfferProfile; price_list?: PriceListRef | null; price_lists?: PriceListRef[]; campaign_price_list_id?: string | null;
+  skus?: { id: string; brand_id: string; brand: string; code: string | null; name: string; price: number | null }[];
   justification: string; prior: Record<string, PriorView | null>; prior_label: string;
   thresholds: Thresholds;
   /** Бренды в архиве, которые были в текущей версии или в данных прошлого года, — в редактор не подставлены. */

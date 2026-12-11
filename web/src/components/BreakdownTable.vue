@@ -14,7 +14,8 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="b in version.brands" :key="b.brand_id ?? 'other'" :class="{ other: b.brand_id === null }">
+        <template v-for="b in version.brands" :key="b.brand_id ?? 'other'">
+        <tr :class="{ other: b.brand_id === null }">
           <td class="sticky">
             <div class="brandName">{{ b.name }}</div>
             <div v-if="b.note" class="cellSub" :title="b.note">{{ b.note }}</div>
@@ -33,6 +34,17 @@
             </div>
           </td>
         </tr>
+        <!-- ТЗ v0.3: строки SKU внутри бренда; подстрочник — упаковки (оборот) или процент инвестиций -->
+        <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="skuRow">
+          <td class="sticky"><div class="skuName">{{ k.name }}</div><div v-if="k.code || k.price !== null" class="cellSub">{{ [k.code, k.price !== null ? `цена ${fmtMoney(k.price)}` : ''].filter(Boolean).join(' · ') }}</div></td>
+          <td v-for="p in version.periods" :key="p.key" class="num">
+            <div>{{ cellText(k.cells[p.key]) }}</div>
+            <div v-if="subOf(k.cells[p.key])" class="cellSub">{{ subOf(k.cells[p.key]) }}</div>
+          </td>
+          <td class="num total"><div>{{ totalText(k.total) }}</div><div v-if="subOf(k.total)" class="cellSub">{{ subOf(k.total) }}</div></td>
+          <td colspan="3" />
+        </tr>
+        </template>
         <tr v-if="version.prior_missing" class="missing">
           <td class="sticky">
             <div>Нет в предложении</div>
@@ -67,10 +79,21 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { Money, PriorView, Version } from '../types';
+import type { Money, PositionMoney, PriorView, Version } from '../types';
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
 
 const props = defineProps<{ version: Version; metric: 'investment' | 'turnover' | 'roi' }>();
+const nfMoney = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nfInt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+const nfPct = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const fmtMoney = (v: number) => nfMoney.format(v);
+/** Подстрочник SKU: при обороте — упаковки, при инвестициях — процент от оборота; при ROI — ничего. */
+function subOf(m: PositionMoney | undefined) {
+  if (!m) return '';
+  if (props.metric === 'turnover' && typeof m.qty === 'number') return `${nfInt.format(m.qty)} уп.`;
+  if (props.metric === 'investment' && typeof m.invest_pct === 'number') return `${nfPct.format(m.invest_pct)} %`;
+  return '';
+}
 const roiOf = (m: Money | undefined) => (m ? roiOfMoney(m.investment, m.turnover) : null);
 const wrap = ref<HTMLElement | null>(null);
 const moreRight = ref(false);
@@ -141,6 +164,9 @@ function periodTotal(key: string): Money {
 .breakdown tfoot .sticky { background: var(--surface); }
 .breakdown tr.other td { color: var(--muted); }
 .brandName { font-weight: 600; color: var(--ink); }
+.breakdown tr.skuRow td { color: var(--text-2); }
+.breakdown tr.skuRow .sticky { padding-left: 22px; }
+.skuName { color: var(--text); }
 .cellSub { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
 td .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 170px; white-space: normal; }
 .warn { color: var(--amber-text); font-weight: 500; }

@@ -309,7 +309,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // Версии предложения
   app.get(`${C}/campaigns/:id/versions`, async (req) => ({ items: await versions.listVersions(await ctxOf(req), param(req, 'id')) }));
-  app.get(`${C}/campaigns/:id/versions/draft`, async (req) => versions.versionDraft(await ctxOf(req), param(req, 'id')));
+  app.get(`${C}/campaigns/:id/versions/draft`, async (req) => versions.versionDraft(await ctxOf(req), param(req, 'id'), (req.query as { price_list_id?: string }).price_list_id || undefined));
   app.get(`${C}/campaigns/:id/versions/template.xlsx`, async (req, reply) => {
     const ctx = await ctxOf(req);
     const d = await versions.versionDraft(ctx, param(req, 'id'));

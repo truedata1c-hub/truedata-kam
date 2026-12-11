@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Настройки</div>
-        <div class="note">Сравнение с прошлым годом, почтовый канал уведомлений и резервные копии — независимые разделы, у каждого своё сохранение.</div>
+        <div class="note">Разделы настроек независимы, у каждого своё сохранение. Модель предложения, SKU и справочники цен действуют для новых кампаний.</div>
       </div>
     </div>
     <div class="tdTabs" role="tablist" aria-label="Разделы настроек" style="margin-bottom: 14px">
@@ -26,6 +26,9 @@
       <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
       <div class="toolbar" style="margin-top: 14px"><button class="tdBtn primary" :disabled="busy" @click="save">Сохранить</button></div>
     </div>
+    <OfferProfileSettings v-else-if="tab === 'offer'" />
+    <SkuSettings v-else-if="tab === 'skus'" />
+    <PriceListSettings v-else-if="tab === 'prices'" />
     <MailSettings v-else-if="tab === 'mail'" />
     <BackupStatus v-else-if="tab === 'backup'" />
   </div>
@@ -42,8 +45,13 @@ import { useCommand } from '../command';
 import MailSettings from '../components/MailSettings.vue';
 import NumInput from '../components/NumInput.vue';
 import BackupStatus from '../components/BackupStatus.vue';
+import OfferProfileSettings from '../components/OfferProfileSettings.vue';
+import SkuSettings from '../components/SkuSettings.vue';
+import PriceListSettings from '../components/PriceListSettings.vue';
 
-const TABS = [{ key: 'highlights', label: 'Сравнение с прошлым годом' }, { key: 'mail', label: 'Почта' }, { key: 'backup', label: 'Резервные копии' }] as const;
+// ТЗ v0.3: модель предложения, SKU и справочники цен — настройки компании для администратора, без переписывания ядра.
+const TABS = [{ key: 'highlights', label: 'Сравнение с прошлым годом' }, { key: 'offer', label: 'Модель предложения' }, { key: 'skus', label: 'SKU' },
+  { key: 'prices', label: 'Справочники цен' }, { key: 'mail', label: 'Почта' }, { key: 'backup', label: 'Резервные копии' }] as const;
 const tab = ref<(typeof TABS)[number]['key']>('highlights');
 
 type T = Thresholds;

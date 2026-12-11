@@ -24,6 +24,8 @@
       <div class="metaTags">
         <span class="metaTag">{{ campaignNo(c.number) }}</span>
         <span class="metaTag">{{ c.type.name }}</span>
+        <!-- ТЗ v0.3: справочник цен кампании; не основной — заметно (видят КАМ и согласующие) -->
+        <span v-if="c.price_list" class="metaTag" :class="{ amber: !c.price_list.is_main }"><Icon id="tag-01" :size="12" />{{ c.price_list.name }}{{ c.price_list.is_main ? '' : ' · не основной' }}</span>
         <span class="metaTag"><Icon id="calendar" :size="12" />{{ fmtPeriod(c.period_from, c.period_to) }}</span>
         <span class="metaTag" data-focus="deadline" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
         <span class="metaTag"><Icon id="user-01" :size="12" />{{ c.owner.name }}</span>
@@ -156,7 +158,7 @@
       </div>
 
       <div class="stack">
-      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" @changed="onApprovalChanged" @new-version="editorOpen = true" />
+      <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" :price-list="c.price_list ?? null" @changed="onApprovalChanged" @new-version="editorOpen = true" />
       <CommentsPanel data-focus="comments" :campaign-id="c.id" />
       <div class="panel">
         <div class="panelHead"><div class="panelTitle">История</div></div>
@@ -188,7 +190,9 @@
       </div>
     </div>
 
-    <VersionEditor v-if="editorOpen" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" @close="editorOpen = false" @saved="afterVersion" />
+    <!-- ТЗ v0.3: «бренд в деньгах» — прежний редактор; другой профиль кампании — редактор позиций -->
+    <VersionEditor v-if="editorOpen && isDefaultProfile(c.offer_profile)" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" @close="editorOpen = false" @saved="afterVersion" />
+    <PositionEditor v-if="editorOpen && !isDefaultProfile(c.offer_profile)" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" @close="editorOpen = false" @saved="afterVersion" />
     <StageDocDialog v-if="stageDoc" :action="stageDoc" :campaign-id="c.id" :etag="etag" :documents="documents" :version="versions[0] ?? null" :approved-number="approval?.rounds.find((r) => r.status === 'APPROVED')?.version ?? null" @close="stageDoc = null" @uploaded="loadDocs" @done="afterStageDoc" />
     <EditCampaignDialog v-if="editDlg" :campaign="c" :etag="etag" @close="editDlg = false" @saved="afterSave" />
     <q-dialog v-if="cancelDlg" :model-value="true" persistent @hide="cancelDlg = false">
@@ -222,8 +226,10 @@ import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta
 import Icon from '../components/Icon.vue';
 import EditCampaignDialog from '../components/EditCampaignDialog.vue';
 import type { ApprovalView, Campaign, Doc, Version, VersionSummary } from '../types';
+import { isDefaultProfile } from '../types';
 import BreakdownTable from '../components/BreakdownTable.vue';
 import VersionEditor from '../components/VersionEditor.vue';
+import PositionEditor from '../components/PositionEditor.vue';
 import DocumentsPanel from '../components/DocumentsPanel.vue';
 import ApprovalPanel from '../components/ApprovalPanel.vue';
 import CommentsPanel from '../components/CommentsPanel.vue';
@@ -356,6 +362,7 @@ function eventTitle(e: Campaign['events'][number]) {
   if (e.kind === 'APPROVAL_WITHDRAWN') return 'Отправка отозвана с согласования';
   if (e.kind === 'DECISION_REVOKED') return `Согласование шага «${e.payload?.step}» отменено — шаг снова на решении`;
   if (e.kind === 'VERSION_WITHIN_TOLERANCE') return `Версия ${e.payload?.number} после согласования — в пределах допусков, кампания осталась согласованной`;
+  if (e.kind === 'PRICE_LIST_CHANGED') return `Справочник цен с версии ${e.payload?.number}: «${e.payload?.to}»${e.payload?.to_main ? '' : ' (не основной)'}${e.payload?.from ? `, был «${e.payload.from}»` : ''}`;
   if (e.kind === 'ACTIVITY_DONE') return `${e.payload?.kind_label ?? 'Активность'} с сетью`;
   if (e.kind === 'STAGE') return `${STAGE_LABEL[e.from_stage ?? ''] ?? ''} → ${STAGE_LABEL[e.to_stage ?? ''] ?? ''}`;
   return e.kind;
