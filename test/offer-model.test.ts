@@ -8,7 +8,11 @@ import { writeSetting } from '../src/settings.js';
 
 let env: TestEnv;
 let call: ReturnType<typeof api>;
-before(async () => { env = await setup(); call = api(env); });
+before(async () => {
+  env = await setup(); call = api(env);
+  // Тесты заводят свои SKU и справочники: демо-справочник SKU и цен (заполняется при посеве) убираем.
+  for (const t of ['price_list_item', 'price_list', 'sku']) await env.db.query(`delete from kam.${t} where client_id=$1`, [env.demo]);
+});
 after(async () => { await env.close(); });
 
 const one = async <T>(sql: string, p: unknown[] = []) => (await env.db.query(sql, p)).rows[0] as T;

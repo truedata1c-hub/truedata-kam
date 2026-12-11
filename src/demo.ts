@@ -294,6 +294,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       brandIds[b] = found?.id ?? randomUUID();
       if (!found) await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [clientId, brandIds[b], b]);
     }
+    await ensureSkus(tx, clientId, brandIds, PER_RUB[currency]);
     const typeIds = await ensureTypes(tx, clientId, TYPES);
     const keyOf = Object.fromEntries(Object.entries(m.keyRoles).map(([k, v]) => [v, k])) as Record<string, KeyRole>;
     const userIds: Record<string, string> = {};
@@ -436,6 +437,33 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
 }
 
 /** Полностью удаляет данные клиента (только для пересоздания демо-набора). Журнал обычно неизменяем — триггер временно отключается. */
+/**
+ * ТЗ v0.3: справочник SKU и основной справочник цен демо-компании — чтобы модель «SKU, упаковки, %» включалась
+ * в настройках одним переключателем. Как бренды — настройки: создаются, если их нет, и не трогаются при сбросе демо-данных.
+ * Модель предложения демо-компании не меняется: по умолчанию — бренды в деньгах.
+ */
+const DEMO_SKUS: [brand: string, name: string, code: string, price: number][] = [
+  ['Кардиовел', 'Кардиовел табл. 10 мг №30', 'KV-10-30', 158.94], ['Кардиовел', 'Кардиовел табл. 20 мг №30', 'KV-20-30', 245.1], ['Кардиовел', 'Кардиовел табл. 20 мг №90', 'KV-20-90', 640],
+  ['Нейроспан', 'Нейроспан капс. 300 мг №30', 'NS-300-30', 512.3], ['Нейроспан', 'Нейроспан капс. 300 мг №60', 'NS-300-60', 960],
+  ['Гастрофикс', 'Гастрофикс табл. 20 мг №14', 'GF-20-14', 214.5], ['Гастрофикс', 'Гастрофикс табл. 40 мг №28', 'GF-40-28', 489],
+  ['Иммунорм', 'Иммунорм капли 20 мл', 'IM-20', 389.9], ['Артросил', 'Артросил гель 5 % 50 г', 'AR-50', 427], ['Артросил', 'Артросил капс. №30', 'AR-C30', 835],
+  ['Респивент', 'Респивент сироп 100 мл', 'RV-100', 276.4], ['Дермалайт', 'Дермалайт крем 30 г', 'DL-30', 318], ['Венотон', 'Венотон табл. 500 мг №60', 'VT-500-60', 1124],
+  ['Аллергофри', 'Аллергофри табл. 5 мг №10, все вкусы', 'AF-5-10', 189.9], ['Пульмодил', 'Пульмодил аэрозоль 200 доз', 'PD-200', 598],
+];
+async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, string>, perRub: number) {
+  if ((await tx.query('select 1 from kam.sku where client_id=$1 limit 1', [clientId])).rowCount) return;
+  const ids: [string, number][] = [];
+  for (const [brand, name, code, price] of DEMO_SKUS) {
+    const id = randomUUID();
+    await tx.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [clientId, id, brandIds[brand], code, name]);
+    ids.push([id, Math.round(price * perRub * 100) / 100]);
+  }
+  if ((await tx.query('select 1 from kam.price_list where client_id=$1 limit 1', [clientId])).rowCount) return;
+  const pl = randomUUID();
+  await tx.query("insert into kam.price_list(client_id, id, name, is_main) values ($1,$2,'Учётные цены',true)", [clientId, pl]);
+  for (const [id, price] of ids) await tx.query('insert into kam.price_list_item(client_id, price_list_id, sku_id, price) values ($1,$2,$3,$4)', [clientId, pl, id, price]);
+}
+
 async function purgeClient(tx: Tx, clientId: string) {
   await tx.query('alter table kam.audit_event disable trigger audit_event_no_update');
   await tx.query("select set_config('kam.purge', 'on', true)");
