@@ -206,6 +206,15 @@ test('сценарии 2, 9 и 10: роль из конструктора в ш�
   const prev = await call(`${C(env)}/route-templates/preview`, { as: 'admin', body: { campaign_id: cid, steps: list.items.find((t: any) => t.name === 'По умолчанию').steps } });
   assert.equal(prev.status, 200, prev.body);
   assert.equal(prev.json.steps.length, 1);
+  // 11.12: предпросмотр называет шаблон, по которому кампания идёт на самом деле, и применится ли редактируемый.
+  assert.equal(prev.json.applies, false, 'шаги из формы без template_id — новый шаблон, к кампании не применится');
+  assert.equal(prev.json.current.name, 'Пересмотр с комитетом');
+  assert.equal(prev.json.current.rule, 'правило: тип «Пересмотр условий»');
+  assert.equal(prev.json.current.steps, 2);
+  const own = await call(`${C(env)}/route-templates/preview`, { as: 'admin', body: { campaign_id: cid, template_id: tpl.json.id, steps: tpl.json.steps ?? list.items.find((t: any) => t.name === 'По умолчанию').steps } });
+  assert.equal(own.json.applies, true, 'свой шаблон по правилу применяется');
+  const def = await call(`${C(env)}/route-templates/preview`, { as: 'admin', body: { campaign_id: cid, is_default: true, steps: list.items.find((t: any) => t.name === 'По умолчанию').steps } });
+  assert.equal(def.json.applies, false, 'правило важнее отметки «по умолчанию»');
   // Илья (только свои сети) до отправки кампанию Анны не видит.
   assert.equal((await call(`${C(env)}/campaigns/${cid}`, { as: 'ilya.ivanov' })).status, 404);
   assert.equal((await submit('anna.smirnova', cid)).status, 201);

@@ -452,7 +452,26 @@ export async function previewTemplate(ctx: Ctx, b: Record<string, unknown>) {
     template = { id: '', name: typeof b.name === 'string' ? b.name : 'Новый шаблон', steps: await normalizeSteps(ctx.db, ctx.clientId, b.steps), tolerance_investment_pct: 0, tolerance_turnover_pct: 0, rule: 'предпросмотр' };
   }
   const r = await computeRoute(ctx.db, ctx.clientId, b.campaign_id, v?.id ?? null, author, template);
-  return { campaign: { id: b.campaign_id, title: c.title, network: c.network }, has_version: Boolean(v), ...r };
+  // По какому шаблону кампания идёт на самом деле и применится ли к ней этот шаблон (решение Сергея 11.12.2026):
+  // без этого предпросмотр нового шаблона с одним шагом выглядит как «у кампании один согласующий».
+  const camp = await routeCampaign(ctx.db, ctx.clientId, b.campaign_id);
+  const editedId = isUuid(b.template_id) ? b.template_id : null;
+  const rule = (await ctx.db.query<{ template_id: string; type_name: string | null; group_name: string | null }>(
+    `select r.template_id, ct.name type_name, g.name group_name from kam.route_rule r
+       join kam.route_template t on t.client_id = r.client_id and t.id = r.template_id and not t.archived
+       left join kam.campaign_type ct on ct.client_id = r.client_id and ct.id = r.campaign_type_id
+       left join kam.network_group g on g.client_id = r.client_id and g.id = r.network_group_id
+      where r.client_id=$1 and (r.campaign_type_id is null or r.campaign_type_id = $2) and (r.network_group_id is null or r.network_group_id = $3)
+      order by r.priority, r.id limit 1`, [ctx.clientId, camp.type_id, camp.group_id])).rows[0];
+  const ruleText = rule ? 'правило: ' + [rule.type_name && `тип «${rule.type_name}»`, rule.group_name && `группа сетей «${rule.group_name}»`].filter(Boolean).join(', ') : 'по умолчанию — подходящего правила нет';
+  // Правило важнее «по умолчанию»: без подходящего правила применяется шаблон с отметкой «по умолчанию» (как в форме).
+  const applies = rule ? rule.template_id === editedId : b.is_default === true;
+  let current: { template_id: string; name: string; rule: string; steps: number } | null = null;
+  try {
+    const actual = await computeRoute(ctx.db, ctx.clientId, b.campaign_id, v?.id ?? null, author);
+    current = { template_id: actual.template.id, name: actual.template.name, rule: ruleText, steps: actual.steps.filter((x) => x.included).length };
+  } catch (e) { if (!(e instanceof ApiError && e.code === 'NO_DEFAULT_ROUTE')) throw e; }
+  return { campaign: { id: b.campaign_id, title: c.title, network: c.network }, has_version: Boolean(v), ...r, applies, current };
 }
 
 /** Роль нельзя убрать из согласующих, пока она стоит в шаге шаблона. */

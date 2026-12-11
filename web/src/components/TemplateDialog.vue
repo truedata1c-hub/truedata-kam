@@ -82,6 +82,13 @@
             <div v-if="selectedCaption" class="cellSub" style="margin-top: 4px">{{ selectedCaption }}</div>
             <div v-if="previewBusy" class="cellSub" style="margin-top: 8px">Считаем маршрут…</div>
             <div v-if="previewError" class="formError">{{ previewError }}</div>
+            <!-- По какому шаблону кампания идёт на самом деле (решение Сергея 11.12.2026): шаги ниже — по шаблону из этого окна. -->
+            <div v-if="preview" class="previewFit">
+              <template v-if="preview.applies">Кампания пойдёт по этому шаблону<template v-if="preview.current"> ({{ preview.current.rule }})</template>.</template>
+              <template v-else-if="preview.current">Этот шаблон к кампании не применится: сейчас она идёт по шаблону «{{ preview.current.name }}» ({{ preview.current.rule }}) — {{ preview.current.steps }} {{ plural(preview.current.steps, 'шаг', 'шага', 'шагов') }}. Чтобы применился, добавьте правило в «Правилах выбора шаблона».</template>
+              <template v-else>Этот шаблон к кампании не применится: подходящего правила нет, шаблон по умолчанию не настроен.</template>
+            </div>
+            <div v-if="preview" class="previewHead">{{ props.template ? `Шаги по шаблону «${form.name || props.template.name}»` : 'Шаги по новому шаблону' }}</div>
             <ol v-if="preview" class="routeSteps">
               <li v-for="s in preview.steps" :key="s.position" :class="{ skipped: !s.included }">
                 <span class="dot">{{ s.position }}</span>
@@ -112,7 +119,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError } from '../api';
 import { base, state } from '../store';
 import { useCommand } from '../command';
-import { fmtShort } from '../format';
+import { fmtShort, plural } from '../format';
 import Icon from './Icon.vue';
 import NumInput from './NumInput.vue';
 import TdSelect from './TdSelect.vue';
@@ -201,7 +208,7 @@ const campaigns = ref<{ label: string; caption: string; value: string }[]>([]);
 const campaignOptions = ref<{ label: string; caption: string; value: string }[]>([]);
 const previewCampaign = ref<string | null>(null);
 const selectedCaption = computed(() => campaigns.value.find((c) => c.value === previewCampaign.value)?.caption ?? '');
-const preview = ref<{ steps: RouteStepView[]; has_version: boolean } | null>(null);
+const preview = ref<{ steps: RouteStepView[]; has_version: boolean; applies: boolean; current: { template_id: string; name: string; rule: string; steps: number } | null } | null>(null);
 const previewError = ref('');
 const previewBusy = ref(false);
 function filterCampaigns(val: string, update: (fn: () => void) => void) {
@@ -212,7 +219,7 @@ function filterCampaigns(val: string, update: (fn: () => void) => void) {
 let previewSeq = 0;
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
 watch(previewCampaign, (id) => { clearTimeout(previewTimer); if (id) void runPreview(); else { preview.value = null; previewError.value = ''; } });
-watch(() => JSON.stringify([form.name, form.steps.map(toDef)]), () => {
+watch(() => JSON.stringify([form.name, form.is_default, form.steps.map(toDef)]), () => {
   if (!previewCampaign.value) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => void runPreview(), 600);
@@ -221,7 +228,7 @@ async function runPreview() {
   const seq = ++previewSeq;
   previewBusy.value = true;
   try {
-    const data = (await api.post(`${base()}/route-templates/preview`, { campaign_id: previewCampaign.value, name: form.name, steps: form.steps.map(toDef) })).data;
+    const data = (await api.post(`${base()}/route-templates/preview`, { campaign_id: previewCampaign.value, template_id: props.template?.id ?? null, is_default: form.is_default, name: form.name, steps: form.steps.map(toDef) })).data;
     if (seq !== previewSeq) return;
     preview.value = data; previewError.value = '';
   } catch (e) {
@@ -271,4 +278,6 @@ onMounted(async () => {
 .warnText { color: var(--amber-text); }
 .badText { color: var(--red); }
 @media (max-width: 900px) { .tplGrid { grid-template-columns: 1fr; } .stepRow { grid-template-columns: minmax(0, 1fr) 96px; } }
+.previewFit { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--subtle); border: 1px solid var(--line); color: var(--text); font-size: 12px; line-height: 18px; }
+.previewHead { margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--ink); }
 </style>
