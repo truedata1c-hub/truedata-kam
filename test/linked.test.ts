@@ -50,6 +50,16 @@ test('v0.8.3: дополнение и пересмотр — базовая об
   const nt = card.network_totals;
   assert.equal(Math.round(nt.after.investment - nt.before.investment), 1000000, 'дополнение складывается с базовой');
 
+  // Решение Сергея 11.12.2026: с прошлым годом сравнивается базовая вместе с дополнением.
+  const ver = (await call(`${C(env)}/campaigns/${aid}/versions/current`, { as: kam })).json;
+  const baseSum = baseCells.reduce((a, x) => a + x.investment, 0);
+  assert.equal(Math.round(ver.totals.compare.investment), Math.round(baseSum + 1000000));
+  assert.equal(ver.compare_with.number > 0, true);
+  assert.ok(!ver.totals.highlights.includes('PRIOR_UNDERPERFORMED') || ver.totals.prior.execution_pct < 100);
+  const baseVer = (await call(`${C(env)}/campaigns/${base.id}/versions/current`, { as: kam })).json;
+  assert.equal(ver.prior_label, baseVer.prior_label, 'прошлый год — за период базовой');
+  assert.equal(Math.round(ver.totals.prior.fact_investment), Math.round(baseVer.totals.prior.fact_investment));
+
   const badRf = await create(revises, { base_campaign_id: base.id, revise_from: `${year}-05-01` });
   assert.equal(badRf.status, 422); assert.equal(badRf.json.error.code, 'REVISE_FROM_REQUIRED');
   const rv = await create(revises, { base_campaign_id: base.id, revise_from: `${year}-04-01` });

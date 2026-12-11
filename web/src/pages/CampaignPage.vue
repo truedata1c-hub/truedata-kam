@@ -99,6 +99,7 @@
               <template v-if="nt.replaced"> Заменяются условия базовой на {{ fmtShort(nt.replaced.investment) }} инвестиций с {{ fmtDate(c.link!.revise_from) }}.</template>
               Пороги маршрута считаются по цифрам этой кампании.</span>
           </div>
+          <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">Факт {{ version.prior_label }} и колонка «К факту» — для {{ campaignNo(version.compare_with.number) }} вместе с этим дополнением.</div>
           <BreakdownTable :version="version" :metric="metric" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
             <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
@@ -290,7 +291,9 @@ function vsPrior(m: 'investment' | 'turnover') {
   const p = version.value?.totals.prior;
   const base = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
   if (!base) return 'нет факта прошлого периода';
-  return `${fmtDelta(deltaPct(version.value!.totals[m], base))} к факту ${version.value!.prior_label}`;
+  const cw = version.value!.compare_with;
+  const cur = version.value!.totals.compare ?? version.value!.totals;
+  return `${fmtDelta(deltaPct(cur[m], base))} к факту ${version.value!.prior_label}${cw ? ` вместе с ${campaignNo(cw.number)}` : ''}`;
 }
 async function loadVersions() {
   versions.value = (await api.get<{ items: VersionSummary[] }>(`${base()}/campaigns/${props.id}/versions`)).items;

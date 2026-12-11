@@ -69,7 +69,7 @@
           <td v-for="p in version.periods" :key="p.key" class="num"><b>{{ cellText(periodTotal(p.key)) }}</b></td>
           <td class="num total"><b>{{ totalText(version.totals) }}</b></td>
           <td class="num"><b>{{ version.totals.prior ? priorText(version.totals.prior) : '—' }}</b></td>
-          <td class="num" :class="toneOf({ total: version.totals, prior: version.totals.prior })"><b>{{ changeText({ total: version.totals, prior: version.totals.prior }) }}</b></td>
+          <td class="num" :class="toneOf({ total: version.totals, prior: version.totals.prior, compare: version.totals.compare })"><b>{{ changeText({ total: version.totals, prior: version.totals.prior, compare: version.totals.compare }) }}</b></td>
           <td />
         </tr>
       </tfoot>
@@ -116,8 +116,8 @@ const val = (m: Money) => (props.metric === 'turnover' ? m.turnover : m.investme
 const cellText = (m: Money | undefined) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(m ? val(m) : 0));
 const totalText = (m: Money) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(val(m)));
 // Подсказка к предупреждению — цифрами и порогом; для редких кодов без расчёта — общее пояснение.
-function detailOf(b: { total: Money; prior: PriorView | null }, code: string) {
-  const d = explainHighlights(b.total, b.prior, props.version.thresholds, props.version.prior_label).find((x) => x.code === code);
+function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | null }, code: string) {
+  const d = explainHighlights(b.compare ?? b.total, b.prior, props.version.thresholds, props.version.prior_label).find((x) => x.code === code);
   return d?.detail ?? HIGHLIGHT[code]?.hint ?? '';
 }
 const priorTitle = computed(() => `Факт ${props.version.prior_label || 'прошлого периода'}`);
@@ -132,19 +132,21 @@ function previousText(now: Money, before: Money) {
   const d = a - b;
   return d === 0 ? '0' : `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}`;
 }
-function change(b: { total: Money; prior: PriorView | null }) {
+// У дополнения с прошлым годом сравнивается базовая вместе с ним (compare), строки показывают свои цифры.
+function change(b: { total: Money; prior: PriorView | null; compare?: Money | null }) {
   if (!b.prior) return null;
   const base = priorFact(b.prior);
-  if (props.metric === 'roi') { const r = roiOf(b.total); return r !== null && base ? r - base : null; }
-  return deltaPct(val(b.total), base);
+  const cur = b.compare ?? b.total;
+  if (props.metric === 'roi') { const r = roiOf(cur); return r !== null && base ? r - base : null; }
+  return deltaPct(val(cur), base);
 }
-function changeText(b: { total: Money; prior: PriorView | null }) {
+function changeText(b: { total: Money; prior: PriorView | null; compare?: Money | null }) {
   const d = change(b);
   if (d === null) return '—';
   return props.metric === 'roi' ? `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}` : fmtDelta(d);
 }
 // Для инвестиций рост — повод присмотреться; для оборота и ROI тревожно падение.
-function toneOf(b: { total: Money; prior: PriorView | null }) {
+function toneOf(b: { total: Money; prior: PriorView | null; compare?: Money | null }) {
   const d = change(b);
   if (d === null) return '';
   if (props.metric === 'investment') return props.version.thresholds.investment_growth_on && d > props.version.thresholds.investment_growth_pct ? 'warn' : '';

@@ -56,6 +56,8 @@ export interface VersionBrand {
   total: Money & { roi: number | null; qty?: number | null }; previous: Money | null; prior: PriorView | null; period_prior: Record<string, PriorView | null> | null; highlights: string[];
   /** ТЗ v0.3: разбивка бренда по SKU (строки по SKU); упаковки и процент инвестиций, если введены так. */
   skus?: VersionSku[];
+  /** Дополнение: базовая вместе с дополнением — с ней сравнивается прошлый год. */
+  compare?: Money | null;
 }
 export type PriorSkuView = PriorView & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null };
 export type PositionMoney = Money & { qty?: number | null; invest_pct?: number | null };
@@ -68,7 +70,9 @@ export interface Version {
   number: number; latest: number; created_at: string; author: string; periods: Period[]; justification: string; comment: string; side?: 'OUR' | 'NETWORK';
   documents: { id: string; kind: string; file_name: string; archived_at: string | null }[];
   brands: VersionBrand[];
-  totals: Money & { roi: number | null; previous: Money | null; prior: PriorView | null; highlights: string[] };
+  totals: Money & { roi: number | null; previous: Money | null; prior: PriorView | null; highlights: string[]; compare?: Money | null };
+  /** Дополнение: номер базовой, вместе с которой идёт сравнение с прошлым годом. */
+  compare_with?: { number: number } | null;
   prior_label: string; brand_limited: boolean;
   thresholds: Thresholds;
   profile?: OfferProfile; price_list?: PriceListRef | null;

@@ -319,11 +319,24 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   const { rows: documents } = await ctx.db.query(
     `select d.id, d.kind, d.file_name, d.archived_at from kam.offer_version_document vd join kam.document d on d.client_id = vd.client_id and d.id = vd.document_id
       where vd.client_id=$1 and vd.version_id=$2 order by d.file_name`, [ctx.clientId, v.id]);
-  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to);
-  const priorSku = cells.some((x) => x.sku_id) ? await priorSkuFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, PriorSkuView>();
+  // Дополнение (ТЗ v0.3, этап 4; решение Сергея 11.12.2026): с прошлым годом сравнивается базовая вместе с дополнением —
+  // за период базовой. Строки показывают цифры дополнения, сравнение и предупреждения — по сумме.
+  const addsTo = (await ctx.db.query<{ id: string; number: number; period_from: string; period_to: string }>(
+    `select b.id, b.number, b.period_from::text period_from, b.period_to::text period_to from kam.campaign x
+       join kam.campaign_type t on t.client_id = x.client_id and t.id = x.type_id and t.link_mode = 'ADDS'
+       join kam.campaign b on b.client_id = x.client_id and b.id = x.base_campaign_id
+      where x.client_id=$1 and x.id=$2`, [ctx.clientId, campaignId])).rows[0] ?? null;
+  const baseCells = addsTo ? await (async () => {
+    const bv = (await ctx.db.query<{ id: string }>('select id from kam.offer_version where client_id=$1 and campaign_id=$2 order by number desc limit 1', [ctx.clientId, addsTo.id])).rows[0];
+    return bv ? cellsOf(bv.id) : [];
+  })() : [];
+  const priorFrom = addsTo && addsTo.period_from < c.period_from ? addsTo.period_from : c.period_from;
+  const priorTo = addsTo && addsTo.period_to > c.period_to ? addsTo.period_to : c.period_to;
+  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, priorFrom, priorTo);
+  const priorSku = cells.some((x) => x.sku_id) && !addsTo ? await priorSkuFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, PriorSkuView>();
   const t = await thresholds(ctx.db, ctx.clientId);
   const limit = await brandLimit(ctx.db, ctx, c.owner_id);
-  const quarterly = v.periods.every((p) => /-Q[1-4]$/.test(p.key));
+  const quarterly = v.periods.every((p) => /-Q[1-4]$/.test(p.key)) && !addsTo;
 
   // Строки брендов; при ограничении по брендам чужие бренды сворачиваются в одну строку «Прочие бренды».
   type SkuRow = { sku_id: string; name: string; code: string | null; price: number | null; cells: Record<string, { investment: number; turnover: number; qty: number | null; invest_pct: number | null }> };
@@ -359,6 +372,12 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     const cur = prevByKey.get(k) ?? { investment: 0, turnover: 0 };
     prevByKey.set(k, { investment: money(cur.investment + x.investment), turnover: money(cur.turnover + x.turnover) });
   }
+  const baseByKey = new Map<string, { investment: number; turnover: number }>();
+  for (const x of baseCells) {
+    const k = keyOf(x.brand_id);
+    const a = baseByKey.get(k) ?? { investment: 0, turnover: 0 };
+    baseByKey.set(k, { investment: money(a.investment + x.investment), turnover: money(a.turnover + x.turnover) });
+  }
   const brandRows = [...rows.entries()].map(([k, r]) => {
     const inv = money(Object.values(r.cells).reduce((a, x) => a + x.investment, 0));
     const turn = money(Object.values(r.cells).reduce((a, x) => a + x.turnover, 0));
@@ -366,8 +385,10 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     const periodPrior = quarterly && k !== '__other'
       ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(prior.byBrandQuarter.get(`${k}|${p.key}`))]))
       : null;
+    const baseAmt = addsTo ? baseByKey.get(k) ?? { investment: 0, turnover: 0 } : null;
+    const cmp = baseAmt ? { investment: money(inv + baseAmt.investment), turnover: money(turn + baseAmt.turnover) } : null;
     return {
-      brand_id: r.brand_id, name: r.name, note: r.note, cells: r.cells,
+      brand_id: r.brand_id, name: r.name, note: r.note, cells: r.cells, compare: cmp,
       total: { investment: inv, turnover: turn, roi: roi(inv, turn), qty: qtySum(Object.values(r.cells)) },
       skus: [...r.skus.values()].map((x) => {
         const si = money(Object.values(x.cells).reduce((a, c) => a + c.investment, 0)), st = money(Object.values(x.cells).reduce((a, c) => a + c.turnover, 0));
@@ -376,7 +397,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
       }),
       previous: prevByKey.get(k) ?? null,
       prior: pv, period_prior: periodPrior,
-      highlights: k === '__other' ? [] : highlightsFor(t, { investment: inv, turnover: turn }, pv),
+      highlights: k === '__other' ? [] : highlightsFor(t, cmp ?? { investment: inv, turnover: turn }, pv),
     };
   }).sort((a, b) => (a.brand_id === null ? 1 : b.brand_id === null ? -1 : b.total.investment - a.total.investment));
   const inv = money(cells.reduce((a, x) => a + x.investment, 0));
@@ -402,6 +423,12 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
       period_prior: quarterly ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(sum(missingIds.map((k) => prior.byBrandQuarter.get(`${k}|${p.key}`))))])) : null,
     };
   }
+  const totalCmp = addsTo ? { investment: money(inv + baseCells.reduce((a, x) => a + x.investment, 0)), turnover: money(turn + baseCells.reduce((a, x) => a + x.turnover, 0)) } : null;
+  if (missing && addsTo) {
+    const ids = new Set(missingIds);
+    const m = baseCells.filter((x) => ids.has(x.brand_id));
+    (missing as Record<string, unknown>).compare = { investment: money(m.reduce((a, x) => a + x.investment, 0)), turnover: money(m.reduce((a, x) => a + x.turnover, 0)) };
+  }
   const prevTotal = prev ? { investment: money(prevCells.reduce((a, x) => a + x.investment, 0)), turnover: money(prevCells.reduce((a, x) => a + x.turnover, 0)) } : null;
   // Профиль кампании и справочник цен версии (ТЗ v0.3): что вводилось и по каким ценам посчитано.
   const meta = (await ctx.db.query<{ offer_profile: unknown; price_list_id: string | null; price_list: string | null; is_main: boolean | null }>(
@@ -415,8 +442,9 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     number: v.number, latest, created_at: v.created_at, author: v.author, periods: v.periods, side: v.side,
     justification: v.justification, comment: v.comment, documents,
     brands: brandRows,
-    totals: { investment: inv, turnover: turn, roi: roi(inv, turn), qty: qtySum(cells), previous: prevTotal, prior: totalPrior,
-      highlights: highlightsFor(t, { investment: inv, turnover: turn }, totalPrior) },
+    totals: { investment: inv, turnover: turn, roi: roi(inv, turn), qty: qtySum(cells), previous: prevTotal, prior: totalPrior, compare: totalCmp,
+      highlights: highlightsFor(t, totalCmp ?? { investment: inv, turnover: turn }, totalPrior) },
+    compare_with: addsTo ? { number: addsTo.number } : null,
     prior_missing: missing,
     prior_label: prior.label, thresholds: t, brand_limited: Boolean(limit),
   };
