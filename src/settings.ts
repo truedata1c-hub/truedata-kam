@@ -53,6 +53,9 @@ export function normalizeOfferProfile(v: unknown): OfferProfile {
   };
 }
 
+/** «Бренд в деньгах» — прежняя модель: прежние редактор, шаблон и расчёт. */
+export const isDefaultProfile = (p: OfferProfile) => p.rows === 'BRAND' && p.volume === 'MONEY' && p.invest === 'MONEY';
+
 export async function offerProfile(q: Q, clientId: string): Promise<OfferProfile> {
   return normalizeOfferProfile((await readSettings(q, clientId)).offer_profile ?? DEFAULT_OFFER_PROFILE);
 }

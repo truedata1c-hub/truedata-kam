@@ -192,6 +192,131 @@ export async function parseVersion(buf: Buffer, periods: Period[], brands: { id:
   return { cells: [...cells.values()], issues };
 }
 
+// Позиции версии по профилю (ТЗ v0.3) ----------------------------------------
+
+export interface PositionProfile { rows: 'BRAND' | 'SKU'; volume: 'MONEY' | 'QTY'; invest: 'MONEY' | 'PCT' }
+export interface PositionRowIn { id: string; brand: string; name?: string; code?: string | null; price?: number | null }
+export interface PositionCellOut { row_id: string; period_key: string; volume: number; investment: number | null; invest_pct: number | null }
+const POS_SHEET = 'Позиции';
+
+/**
+ * Лист «Позиции»: строка 1 — служебные ключи (скрыта), строка 2 — заголовки; столбец A — служебный id строки (скрыт).
+ * Строки — SKU (бренд, SKU, код, цена справочника только для сведения) или бренды. По периоду — объём (упаковки или оборот)
+ * и, если инвестиции в деньгах, инвестиции; если в процентах — один столбец процента на строку.
+ */
+export async function positionTemplate(o: { title: string; periods: Period[]; profile: PositionProfile; rows: PositionRowIn[]; cells: PositionCellOut[]; priceList?: string | null; currency?: Currency }): Promise<Buffer> {
+  const cur = o.currency ?? 'RUB';
+  const sign = CURRENCY_SIGN[cur];
+  const sku = o.profile.rows === 'SKU', qty = o.profile.volume === 'QTY', pct = o.profile.invest === 'PCT';
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'Переговоры';
+  const lead = sku ? ['', 'Бренд', 'SKU', 'Код', ...(qty ? [`Цена, ${sign}`] : [])] : ['', 'Бренд'];
+  const ws = wb.addWorksheet(POS_SHEET, { views: [{ state: 'frozen', xSplit: lead.length, ySplit: 2 }] });
+  const leadKeys = [`profile:${o.profile.rows}:${o.profile.volume}:${o.profile.invest}`, 'brand', ...(sku ? ['sku', 'code', ...(qty ? ['price'] : [])] : [])];
+  const perKeys = o.periods.flatMap((p) => [`vol:${p.key}`, ...(pct ? [] : [`inv:${p.key}`])]);
+  const keys = [...leadKeys, ...perKeys, ...(pct ? ['pct'] : [])];
+  ws.addRow(keys);
+  const volHead = qty ? 'упаковки' : `оборот, ${sign}`;
+  ws.addRow([...lead, ...o.periods.flatMap((p) => [`${p.label} · ${volHead}`, ...(pct ? [] : [`${p.label} · инвестиции, ${sign}`])]), ...(pct ? ['Инвестиции, % от оборота'] : [])]);
+  ws.getRow(1).hidden = true;
+  ws.getRow(2).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
+  ws.getRow(2).height = 32;
+  ws.getColumn(1).hidden = true;
+  ws.getColumn(2).width = 22;
+  if (sku) { ws.getColumn(3).width = 36; ws.getColumn(4).width = 14; if (qty) { ws.getColumn(5).width = 14; ws.getColumn(5).numFmt = MONEY; } }
+  for (let i = lead.length + 1; i <= keys.length; i++) {
+    ws.getColumn(i).width = 16;
+    const k = keys[i - 1]!;
+    ws.getColumn(i).numFmt = k === 'pct' ? '0.00' : k.startsWith('vol:') && qty ? '#,##0' : MONEY;
+  }
+  const byKey = new Map(o.cells.map((c) => [`${c.row_id}|${c.period_key}`, c]));
+  for (const r of o.rows) {
+    const cells = o.periods.map((p) => byKey.get(`${r.id}|${p.key}`));
+    const rowPct = cells.find((c) => c?.invest_pct !== null && c?.invest_pct !== undefined)?.invest_pct ?? null;
+    ws.addRow([r.id, r.brand, ...(sku ? [r.name ?? '', r.code ?? '', ...(qty ? [r.price ?? null] : [])] : []),
+      ...cells.flatMap((c) => [c?.volume || null, ...(pct ? [] : [c?.investment || null])]), ...(pct ? [rowPct] : [])]);
+  }
+  const info = wb.addWorksheet('Как заполнять');
+  info.getColumn(1).width = 100;
+  for (const line of [
+    o.title,
+    '',
+    qty ? `Укажите упаковки по периодам — целые числа. Оборот посчитает система: упаковки × цена справочника${o.priceList ? ` «${o.priceList}»` : ''}. Столбец цены — для сведения, его изменение не учитывается.`
+      : `Укажите ожидаемый оборот ${CURRENCY_IN[cur]} по периодам.`,
+    pct ? 'Инвестиции — процент от оборота строки, от 0 до 100; сумму посчитает система.' : `Инвестиции — суммы ${CURRENCY_IN[cur]} по периодам.`,
+    'Пустая ячейка — ноль. Строки без значений в версию не попадут. Не меняйте скрытые строку 1 и столбец A, не переставляйте столбцы.',
+    'Загрузите файл в окне новой версии кнопкой «Загрузить из Excel» — проверьте значения и сохраните версию.',
+  ]) info.addRow([line]);
+  info.getRow(1).font = { bold: true };
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+export async function parsePositions(buf: Buffer, periods: Period[], profile: PositionProfile, rows: PositionRowIn[], currency: Currency = 'RUB'): Promise<{ cells: PositionCellOut[]; issues: ParseIssue[] }> {
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { cells: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
+  const ws = wb.getWorksheet(POS_SHEET) ?? wb.worksheets[0];
+  if (!ws) return { cells: [], issues: [{ row: 0, column: '', message: `В файле нет листа «${POS_SHEET}».` }] };
+  const sku = profile.rows === 'SKU', qty = profile.volume === 'QTY', pct = profile.invest === 'PCT';
+  const marker = text(ws.getRow(1).getCell(1).value);
+  if (marker !== `profile:${profile.rows}:${profile.volume}:${profile.invest}`) {
+    return { cells: [], issues: [{ row: 1, column: '', message: marker.startsWith('profile:') ? 'Шаблон другой модели предложения. Скачайте шаблон этой кампании заново.' : 'Это не шаблон позиций этой кампании. Скачайте шаблон заново.' }] };
+  }
+  const known = new Set(periods.map((p) => p.key));
+  const cols = new Map<number, { kind: 'volume' | 'investment' | 'pct'; period: string | null }>();
+  ws.getRow(1).eachCell((c, col) => {
+    const k = text(c.value);
+    if (k === 'pct' && pct) { cols.set(col, { kind: 'pct', period: null }); return; }
+    const m = /^(vol|inv):(.+)$/.exec(k);
+    if (m && known.has(m[2]!) && (m[1] === 'vol' || !pct)) cols.set(col, { kind: m[1] === 'vol' ? 'volume' : 'investment', period: m[2]! });
+  });
+  const missing = periods.filter((p) => ![...cols.values()].some((c) => c.period === p.key));
+  const issues: ParseIssue[] = [];
+  if (missing.length) issues.push({ row: 1, column: '', message: `В файле нет периодов: ${missing.map((p) => p.label).join(', ')}. Шаблон устарел — скачайте его заново.` });
+  const moneyCols = [...cols].filter(([, m]) => m.kind === 'investment' || (m.kind === 'volume' && !qty)).map(([c]) => c);
+  const wrong = currencyIssue(ws, currency, moneyCols, 3);
+  if (wrong) return { cells: [], issues: [wrong] };
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const byName = new Map(rows.map((r) => [(sku ? `${r.brand}|${r.name}` : r.brand).toLowerCase(), r]));
+  const byCode = new Map(rows.filter((r) => r.code).map((r) => [r.code!.toLowerCase(), r]));
+  const out = new Map<string, PositionCellOut>();
+  const seen = new Map<string, number>();
+  ws.eachRow((row, r) => {
+    if (r < 3) return;
+    const id = text(row.getCell(1).value), brand = text(row.getCell(2).value);
+    const name = sku ? text(row.getCell(3).value) : '', code = sku ? text(row.getCell(4).value) : '';
+    if (!id && !brand && !name) return;
+    const vals: { kind: 'volume' | 'investment' | 'pct'; period: string | null; v: number }[] = [];
+    for (const [col, meta] of cols) {
+      const cell = row.getCell(col);
+      const v = num(cell.value);
+      const at = cell.address.replace(/\d+$/, '');
+      if (v === 'formula') { issues.push({ row: r, column: at, message: FORMULA_MESSAGE }); continue; }
+      const max = meta.kind === 'pct' ? 100 : 1e12;
+      if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > max))) {
+        issues.push({ row: r, column: at, message: meta.kind === 'pct' ? `Процент — число от 0 до 100: «${text(cell.value)}».` : `Не число или отрицательное значение: «${text(cell.value)}».` });
+        continue;
+      }
+      if (typeof v === 'number' && meta.kind === 'volume' && qty && !Number.isInteger(v)) { issues.push({ row: r, column: at, message: `Упаковки — целое число: «${text(cell.value)}».` }); continue; }
+      if (v) vals.push({ ...meta, v });
+    }
+    if (!vals.some((x) => x.kind !== 'pct')) return;
+    const hit = byId.get(id) ?? (code ? byCode.get(code.toLowerCase()) : undefined) ?? byName.get((sku ? `${brand}|${name}` : brand).toLowerCase());
+    if (!hit) { issues.push({ row: r, column: sku ? 'C' : 'B', message: sku ? `SKU «${name || code}» не найден в справочнике SKU.` : `Бренд «${brand}» не найден в справочнике.` }); return; }
+    const first = seen.get(hit.id);
+    if (first !== undefined) { issues.push({ row: r, column: sku ? 'C' : 'B', message: `«${sku ? hit.name : hit.brand}» уже указан в строке ${first} — оставьте одну строку.` }); return; }
+    seen.set(hit.id, r);
+    const rowPct = vals.find((x) => x.kind === 'pct')?.v ?? 0;
+    for (const p of periods) {
+      const vol = vals.find((x) => x.kind === 'volume' && x.period === p.key)?.v ?? 0;
+      const inv = vals.find((x) => x.kind === 'investment' && x.period === p.key)?.v ?? 0;
+      if (!vol && !inv) continue;
+      out.set(`${hit.id}|${p.key}`, { row_id: hit.id, period_key: p.key, volume: qty ? vol : Math.round(vol * 100) / 100,
+        investment: pct ? null : Math.round(inv * 100) / 100, invest_pct: pct ? Math.round(rowPct * 10000) / 10000 : null });
+    }
+  });
+  return { cells: [...out.values()], issues };
+}
+
 // Данные прошлого года ------------------------------------------------------
 export const PRIOR_SHEET = 'Данные прошлого года';
 

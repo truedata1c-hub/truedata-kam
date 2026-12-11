@@ -31,6 +31,9 @@
           </div>
           <TdSelect v-model="addPick" :options="addOptions" :placeholder="bySku ? 'Добавить SKU' : 'Добавить бренд'" :aria-label="bySku ? 'Добавить SKU' : 'Добавить бренд'" style="width: 280px" @update:model-value="onAdd" />
           <div class="spacer" />
+          <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel</span></a>
+          <button class="tdBtn" :disabled="parsing" @click="fileInput?.click()"><q-spinner v-if="parsing" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить из Excel</span></button>
+          <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
           <template v-if="isQty">
             <span class="note">Справочник цен</span>
             <TdSelect v-model="priceListId" :options="priceListOptions" aria-label="Справочник цен" style="width: 240px" @update:model-value="onPriceList" />
@@ -41,6 +44,12 @@
           <template v-if="isQty">Оборот = упаковки × цена справочника. </template>
           <template v-if="isPct">Инвестиции = процент × оборот строки. </template>
           Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку — значения разложатся вправо и вниз.
+        </div>
+        <div v-if="issues.length" class="banner error" style="margin-bottom: 10px">
+          <Icon id="alert-triangle" :size="15" />
+          <div><b>В файле есть ошибки — значения из этих ячеек не загружены:</b>
+            <div v-for="(i, n) in issues.slice(0, 8)" :key="n">{{ i.row ? `строка ${i.row}${i.column ? `, столбец ${i.column}` : ''}: ` : '' }}{{ i.message }}</div>
+            <div v-if="issues.length > 8">…и ещё {{ issues.length - 8 }}</div></div>
         </div>
         <div v-if="priceListChanged" class="banner info" style="margin-bottom: 10px">
           <Icon id="info-circle" :size="15" />
@@ -358,6 +367,43 @@ function onPaste(e: ClipboardEvent, rowId: string, ci: number) {
     if (!row) return;
     cols.forEach((v, dc) => { const p = periods[ci + dc]; if (p) { setCell(row.id, p.key, groupNumberText(v.trim(), cellDecimals.value)); tidy(row.id, p.key); } });
   });
+}
+
+// Excel: шаблон по профилю кампании; загрузка заменяет разбивку целиком.
+const templateUrl = computed(() => api.url(`${base()}/campaigns/${props.campaignId}/versions/template.xlsx`));
+const issues = ref<{ row: number; column: string; message: string }[]>([]);
+const parsing = ref(false);
+const fileInput = ref<HTMLInputElement | null>(null);
+async function onFile(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  (e.target as HTMLInputElement).value = '';
+  if (!f) return;
+  parsing.value = true;
+  issues.value = [];
+  try {
+    const form = new FormData();
+    form.append('file', f);
+    const r = await api.upload<{ cells: { row_id: string; period_key: string; volume: number; investment: number | null; invest_pct: number | null }[]; issues: typeof issues.value }>(
+      `${base()}/campaigns/${props.campaignId}/versions/parse`, form);
+    issues.value = r.data.issues;
+    if (r.data.cells.length) {
+      rows.value = [];
+      for (const k of Object.keys(values)) delete values[k];
+      for (const k of Object.keys(pct)) delete pct[k];
+      for (const c of r.data.cells) {
+        if (!ensureRow(c.row_id)) continue;
+        values[key(c.row_id, c.period_key)] = {
+          volume: isQty.value ? (c.volume ? groupNumberText(String(c.volume), 0) : '') : moneyText(c.volume),
+          investment: c.investment ? moneyText(c.investment) : '',
+        };
+        if (isPct.value && c.invest_pct !== null && pct[c.row_id] === undefined) pct[c.row_id] = groupNumberText(String(c.invest_pct).replace('.', ','), 4);
+      }
+    }
+  } catch (x) {
+    issues.value = [{ row: 0, column: '', message: (x as Error).message }];
+  } finally {
+    parsing.value = false;
+  }
 }
 
 // Сохранение ------------------------------------------------------------------------------

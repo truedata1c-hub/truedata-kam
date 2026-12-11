@@ -12,6 +12,7 @@ import { type Ctx, requirePermission } from './access.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
 import { type OfferProfile, normalizeOfferProfile, offerProfile, writeSetting } from './settings.js';
 import type { Period } from './periods.js';
+import type { PositionCellOut, PositionRowIn } from './excel.js';
 
 type Q = Pick<Tx, 'query'>;
 const MAX_QTY = 1e11;
@@ -374,4 +375,27 @@ export async function offerSetup(ctx: Ctx) {
                             where s.client_id=$1 and not s.archived and not b.archived order by b.name, s.name`, [ctx.clientId])).rows
     : [];
   return { profile, price_lists: priceLists, skus };
+}
+
+// Шаблон Excel позиций ------------------------------------------------------------
+
+type DraftLike = {
+  profile: OfferProfile;
+  skus: { id: string; brand_id: string; brand: string; code: string | null; name: string; price: number | null }[];
+  cells: { brand_id: string; period_key: string; investment: number; turnover: number; sku_id: string | null; qty: number | null; invest_pct: number | null }[];
+};
+/** Строки шаблона: все действующие SKU (строки по SKU) или бренды. */
+export function positionRows(d: DraftLike, brands: { id: string; name: string }[]): PositionRowIn[] {
+  return d.profile.rows === 'SKU'
+    ? d.skus.map((x) => ({ id: x.id, brand: x.brand, name: x.name, code: x.code, price: x.price }))
+    : brands.map((b) => ({ id: b.id, brand: b.name }));
+}
+/** Значения прошлой версии для шаблона: объём в единицах ввода профиля. */
+export function positionCells(d: DraftLike): PositionCellOut[] {
+  const sku = d.profile.rows === 'SKU';
+  return d.cells.filter((c) => (sku ? c.sku_id : c.brand_id)).map((c) => ({
+    row_id: (sku ? c.sku_id : c.brand_id)!, period_key: c.period_key,
+    volume: d.profile.volume === 'QTY' ? c.qty ?? 0 : c.turnover,
+    investment: d.profile.invest === 'PCT' ? null : c.investment, invest_pct: d.profile.invest === 'PCT' ? c.invest_pct : null,
+  }));
 }

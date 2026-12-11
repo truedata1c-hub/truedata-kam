@@ -2,7 +2,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { setup, api, C, type TestEnv } from './helpers.js';
+import ExcelJS from 'exceljs';
+import { setup, api, C, multipart, type TestEnv } from './helpers.js';
 import { writeSetting } from '../src/settings.js';
 
 let env: TestEnv;
@@ -185,6 +186,47 @@ test('v0.8.1: справочник цен меняется только ново
     const ev = card.events.find((e: { kind: string }) => e.kind === 'PRICE_LIST_CHANGED');
     assert.ok(ev, 'смена справочника в истории'); assert.equal(ev.payload.to, 'Цены для сетей-партнёров'); assert.equal(ev.payload.to_main, false);
     assert.equal((await one<{ t: string }>(`select c.turnover::text t from kam.offer_version_cell c join kam.offer_version v on v.client_id=c.client_id and v.id=c.version_id where v.campaign_id=$1`, [cid])).t, '1000.00');
+  } finally {
+    await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
+  }
+});
+
+test('v0.8.1: шаблон Excel по профилю — упаковки и процент по SKU; цена для сведения; шаблон другой модели отклоняется', async () => {
+  await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
+  try {
+    const cid = await newCampaign(2047);
+    const auth = { authorization: `Bearer ${env.tokens['anna.smirnova']}` };
+    const tpl = await env.app.inject({ method: 'GET', url: `${C(env)}/campaigns/${cid}/versions/template.xlsx`, headers: auth });
+    assert.equal(tpl.statusCode, 200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(tpl.rawPayload as unknown as ArrayBuffer);
+    const ws = wb.getWorksheet('Позиции')!;
+    assert.equal(ws.getRow(1).getCell(1).value, 'profile:SKU:QTY:PCT');
+    const keys = (ws.getRow(1).values as unknown[]).slice(1);
+    const volCol = keys.indexOf('vol:2047-M03') + 1, pctCol = keys.indexOf('pct') + 1;
+    assert.ok(volCol > 0 && pctCol > 0, String(keys));
+    let target = 0;
+    ws.eachRow((row, r) => { if (r > 2 && row.getCell(4).value === 'KV-10') target = r; });
+    assert.ok(target, 'строка SKU по коду');
+    assert.equal(ws.getRow(target).getCell(5).value, 200, 'цена основного справочника для сведения');
+    ws.getRow(target).getCell(volCol).value = 50;
+    ws.getRow(target).getCell(pctCol).value = 10;
+    const mp = multipart({}, { name: 't.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+    const parsed = await env.app.inject({ method: 'POST', url: `${C(env)}/campaigns/${cid}/versions/parse`, headers: { ...mp.headers, ...auth }, payload: mp.payload });
+    assert.equal(parsed.statusCode, 200, parsed.body);
+    assert.deepEqual(parsed.json().issues, []);
+    const sku = (await one<{ id: string }>("select id from kam.sku where client_id=$1 and code='KV-10'", [env.demo])).id;
+    assert.deepEqual(parsed.json().cells, [{ row_id: sku, period_key: '2047-M03', volume: 50, investment: null, invest_pct: 10 }]);
+    // Дробные упаковки — ошибка по ячейке.
+    ws.getRow(target).getCell(volCol).value = 5.5;
+    const mp2 = multipart({}, { name: 't.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+    const bad = (await env.app.inject({ method: 'POST', url: `${C(env)}/campaigns/${cid}/versions/parse`, headers: { ...mp2.headers, ...auth }, payload: mp2.payload })).json();
+    assert.match(bad.issues[0].message, /целое число/);
+    // Шаблон, скачанный при другой модели, не принимается.
+    ws.getRow(1).getCell(1).value = 'profile:BRAND:MONEY:PCT';
+    const mp3 = multipart({}, { name: 't.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+    const other = (await env.app.inject({ method: 'POST', url: `${C(env)}/campaigns/${cid}/versions/parse`, headers: { ...mp3.headers, ...auth }, payload: mp3.payload })).json();
+    assert.match(other.issues[0].message, /другой модели/);
   } finally {
     await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
   }

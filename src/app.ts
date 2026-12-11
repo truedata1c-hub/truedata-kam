@@ -29,7 +29,7 @@ import * as companies from './companies.js';
 import * as integration from './integration.js';
 import { currencyOf } from './money.js';
 import { BRANDS, brandForHost, type BrandCode } from './brand.js';
-import { parseVersion, versionTemplate } from './excel.js';
+import { parsePositions, parseVersion, positionTemplate, versionTemplate } from './excel.js';
 import { MAX_FILE_BYTES } from './files.js';
 
 export interface AppOptions {
@@ -315,7 +315,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const d = await versions.versionDraft(ctx, param(req, 'id'));
     const card = await campaigns.getCampaign(ctx, param(req, 'id'));
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived order by name', [ctx.clientId])).rows;
-    const buf = await versionTemplate({ title: `${card.data.network.name} — ${card.data.title}`, periods: d.periods, brands, cells: d.cells, currency: await currencyOf(ctx.db, ctx.clientId) });
+    const title = `${card.data.network.name} — ${card.data.title}`;
+    const currency = await currencyOf(ctx.db, ctx.clientId);
+    // ТЗ v0.3: профиль не «бренд в деньгах» — шаблон позиций (SKU или бренды, упаковки, %).
+    const buf = settings.isDefaultProfile(d.profile)
+      ? await versionTemplate({ title, periods: d.periods, brands, cells: d.cells, currency })
+      : await positionTemplate({ title, periods: d.periods, profile: d.profile, rows: offer.positionRows(d, brands), cells: offer.positionCells(d), priceList: d.price_list?.name ?? null, currency });
     const name = `Разбивка ${card.data.network.name} ${card.data.title}.xlsx`.replace(/[\\/:*?"<>|]/g, ' ');
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     reply.header('content-disposition', `attachment; filename="template.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`);
@@ -330,6 +335,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const buf = await part.toBuffer();
     if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 5 МБ. Выберите файл меньшего размера.', {}, 'file');
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [ctx.clientId])).rows;
+    if (!settings.isDefaultProfile(d.profile)) return parsePositions(buf, d.periods, d.profile, offer.positionRows(d, brands), await currencyOf(ctx.db, ctx.clientId));
     return parseVersion(buf, d.periods, brands, await currencyOf(ctx.db, ctx.clientId));
   });
   app.get(`${C}/campaigns/:id/versions/:number`, async (req) => versions.getVersion(await ctxOf(req), param(req, 'id'), param(req, 'number')));
