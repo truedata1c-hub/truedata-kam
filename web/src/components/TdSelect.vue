@@ -7,6 +7,9 @@
     :display-value="isEmpty ? placeholder : undefined"
     :class="['selectCtl', { hasValue: !isEmpty }]"
     popup-content-class="tdSelectMenu"
+    @popup-show="onShow"
+    @keydown="onKey"
+    @popup-hide="onHide"
     @update:model-value="(v: unknown) => emit('update:modelValue', v)"
   >
     <!-- Вариант с числом (фильтры портфеля): число справа серым; в поле — только название. -->
@@ -26,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-// Селект в виде контрола портала: серая рамка без фиолетовой подсветки, стрелка chevron-down с отступом справа.
+// Селект в виде контрола портала: серая рамка, фиолетовая — только пока открыт список; стрелка chevron-down с отступом справа.
 import { computed } from 'vue';
 import Icon from './Icon.vue';
 
@@ -35,6 +38,20 @@ const props = defineProps<{ modelValue: unknown; clearable?: boolean; placeholde
 const withCounts = computed(() => (props.options ?? []).some((o) => o.count !== undefined));
 const isEmpty = computed(() => props.modelValue === null || props.modelValue === undefined || props.modelValue === '');
 const emit = defineEmits<{ 'update:modelValue': [value: unknown] }>();
+
+// Фиолетовая рамка — пока список открыт. Выбрали мышью — фокус снимаем, иначе рамка висит до клика в другом месте
+// и поле выглядит «выделенным» (замечание Сергея 11.12.2026). Выбрали с клавиатуры — фокус остаётся, чтобы Tab шёл дальше.
+let byKey = false;
+function onShow() { byKey = false; }
+function onKey() { byKey = true; }
+function onHide() {
+  if (byKey) return;
+  // Quasar возвращает фокус в поле после закрытия списка — снимаем на следующем такте, после него.
+  setTimeout(() => {
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el.closest('.selectCtl')) el.blur();
+  }, 0);
+}
 </script>
 
 <style>

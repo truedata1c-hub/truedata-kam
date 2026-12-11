@@ -88,11 +88,14 @@ function onBlur() {
   if (text.value.replace(/\D/g, '') && !parse(text.value)) text.value = toText(props.modelValue);
 }
 
+const field = ref<{ blur: () => void } | null>(null);
 function choose(v: string | null) {
   if (!v) return;
   text.value = toText(v);
   if (v !== props.modelValue) emit('update:modelValue', v);
   open.value = false;
+  // Дату выбрали в календаре — рамка фокуса у поля не нужна, как у TdSelect (замечание Сергея 11.12.2026).
+  setTimeout(() => field.value?.blur(), 0);
 }
 </script>
 
