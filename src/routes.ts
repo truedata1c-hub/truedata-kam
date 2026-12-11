@@ -32,6 +32,8 @@ export interface Dir {
   roles: Map<string, { name: string; approve: boolean; archived: boolean }>;
   users: Map<string, Approver>;
   managerOf: Map<string, string>;
+  /** Имена всех сотрудников компании, в том числе отключённых: для подсказок «Передан выше: …». */
+  names: Map<string, string>;
   types: Map<string, string>; networks: Map<string, string>; groups: Map<string, string>; brands: Map<string, string>;
   /** Знак валюты компании для подписей сумм. */
   sign: string;
@@ -64,6 +66,7 @@ export async function directory(q: Q, clientId: string): Promise<Dir> {
   const named = async (sql: string) => new Map((await q.query<{ id: string; name: string }>(sql, [clientId])).rows.map((r) => [r.id, r.name]));
   return {
     roles, users, managerOf,
+    names: await named('select id, display_name name from kam.employee_profile where client_id=$1'),
     types: await named('select id, name from kam.campaign_type where client_id=$1'),
     networks: await named('select id, name from kam.network where client_id=$1'),
     groups: await named('select id, name from kam.network_group where client_id=$1'),
@@ -213,6 +216,20 @@ export function canSee(u: Approver, camp: Pick<RouteCampaign, 'owner_id' | 'last
 }
 
 export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMetrics | null, submitterId: string, d: Dir): ResolvedStep[] {
+  // Шаг, засчитанный отправкой, допустим только если дальше остаётся живой согласующий. Пропуск шага уровня
+  // («верх оргструктуры уже согласует») таким согласующим не считается: если после него никого нет,
+  // считаем заново без зачёта отправкой — шаг уходит выше или становится «Некому согласовать».
+  const noAtSubmit = new Set<number>();
+  for (;;) {
+    const r = resolveOnce(steps, camp, m, submitterId, d, noAtSubmit);
+    const bad = r.findIndex((x, i) => x.at_submit && !noAtSubmit.has(i)
+      && !r.slice(i + 1).some((y) => y.included && !y.error && !y.at_submit && y.candidates.length));
+    if (bad < 0) return r;
+    noAtSubmit.add(bad);
+  }
+}
+
+function resolveOnce(steps: StepDef[], camp: RouteCampaign, m: VersionMetrics | null, submitterId: string, d: Dir, noAtSubmit: Set<number>): ResolvedStep[] {
   const excluded = new Set([submitterId, camp.owner_id]);
   const eligible = (id: string | undefined) => (id ? d.users.get(id) : undefined);
   const chainOf = (start: string) => {
@@ -230,13 +247,14 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
   // Короткие тексты для людей (решение Сергея 10.12.2026): передача выше — спокойная строка «Передан выше: …»,
   // проблема — «Некому согласовать: …». Без «сам/сама»: род неизвестен.
   const reason = (id: string) => id === submitterId ? 'отправитель' : id === camp.owner_id ? 'ответственный КАМ'
-    : used.has(id) ? `уже на шаге ${used.get(id)}` : 'без права согласования';
+    : used.has(id) ? `уже на шаге ${used.get(id)}` : !d.users.has(id) ? 'отключён' : 'без права согласования';
+  const nameOf = (id: string) => d.users.get(id)?.name ?? d.names.get(id) ?? 'Руководитель';
   const NOBODY_ABOVE = 'выше по оргструктуре никого';
   // Отправитель — не ответственный КАМ (заместитель-руководитель или руководитель свободной сети) и сам исполнитель шага:
   // шаг засчитывается отправкой, если дальше в маршруте есть другой согласующий; иначе — выше по цепочке,
   // чтобы у кампании оставались вторые глаза (решение Сергея 11.12.2026).
   const included = steps.map((st) => !st.conditions.some((c) => evaluate(c, m, camp, d)));
-  const selfAtSubmit = (i: number) => submitterId !== camp.owner_id && included.slice(i + 1).some(Boolean);
+  const selfAtSubmit = (i: number) => !noAtSubmit.has(i) && submitterId !== camp.owner_id && included.slice(i + 1).some(Boolean);
   const SUBMIT_NOTE = (name: string) => `Засчитывается отправкой: кампанию отправляет ${name}.`;
   return steps.map((s, i) => {
     const base = {
@@ -255,15 +273,27 @@ export function resolveSteps(steps: StepDef[], camp: RouteCampaign, m: VersionMe
       const chainStart = camp.owner_id ?? camp.last_owner_id ?? null;
       const chain = chainStart ? chainOf(chainStart) : [];
       const target = chain[a.level - 1];
-      if (!target) error = a.level === 1 ? 'Некому согласовать: у ответственного КАМа не указан руководитель.' : `Некому согласовать: у ответственного КАМа нет руководителя ${a.level}-го уровня.`;
-      else {
+      // Верх оргструктуры над КАМом, кто может согласовать (решение Сергея 11.12.2026): если цепочка короче уровня шага
+      // (КАМ подчиняется сразу национальному руководителю, руководитель уволен и отключён) и этот человек уже согласует
+      // на предыдущем шаге, шаг уровня не требуется — по существу ничего не теряется. Иначе — как раньше.
+      const top = [...chain].reverse().map(eligible).find((u) => u && u.approve);
+      const covered = () => (top && used.has(top.id) && !excluded.has(top.id)
+        ? `Не требуется: ${top.name} — верх оргструктуры, согласует на шаге ${used.get(top.id)}.` : null);
+      if (!target) {
+        const c = a.level > 1 ? covered() : null;
+        if (c) return { ...base, included: false, skip_reason: c, candidates: [], assign_note: null, error: null, at_submit: false };
+        error = a.level === 1 ? 'Некому согласовать: у ответственного КАМа не указан руководитель.'
+          : `Некому согласовать: у ответственного КАМа нет руководителя ${a.level}-го уровня${chain.length ? ` (выше ${nameOf(chain[chain.length - 1]!)} никого)` : ''}.`;
+      } else {
         const t = eligible(target);
         if (t && t.approve && target === submitterId && selfAtSubmit(i)) { candidates = [t]; atSubmit = true; note = SUBMIT_NOTE(t.name); }
         else if (t && t.approve && !taken(t.id)) candidates = [t];
         else {
           const up = escalate(chain.slice(a.level));
-          const who = `${d.users.get(target)?.name ?? 'Руководитель'} — ${reason(target)}`;
+          const who = `${nameOf(target)} — ${reason(target)}`;
+          const c = up ? null : covered();
           if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
+          else if (c) return { ...base, included: false, skip_reason: c, candidates: [], assign_note: null, error: null, at_submit: false };
           else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
         }
       }

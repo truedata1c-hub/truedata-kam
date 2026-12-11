@@ -623,3 +623,57 @@ test('11.12: отсутствующий видит, кто его замещае
   assert.deepEqual((await meOf('anna.smirnova')).covered_by, [], 'после завершения плашка исчезает');
   assert.deepEqual((await meOf('dmitry.petrov')).covering.filter((x: any) => x.user_id === anna), [], 'доступ заместителя закрыт с сегодняшнего дня');
 });
+
+/** Временно меняет руководителя сотрудника (строка, действующая сегодня) и возвращает прежнего. */
+async function withManager(user: string, manager: string, fn: () => Promise<void>) {
+  const u = await userId(user), mgr = await userId(manager);
+  const row = await one<{ manager_id: string }>('select manager_id from kam.user_manager where client_id=$1 and user_id=$2 and valid @> current_date', [env.demo, u]);
+  await env.db.query('update kam.user_manager set manager_id=$3 where client_id=$1 and user_id=$2 and valid @> current_date', [env.demo, u, mgr]);
+  try { await fn(); } finally {
+    await env.db.query('update kam.user_manager set manager_id=$3 where client_id=$1 and user_id=$2 and valid @> current_date', [env.demo, u, row.manager_id]);
+  }
+}
+
+test('11.12: КАМ подчиняется сразу верху оргструктуры — шаг 2-го уровня не требуется, кампания согласуется', async () => {
+  await withManager('anna.smirnova', 'olga.morozova', async () => {
+    const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Годовые условия', 500_000, { from: '2037-01-01', to: '2037-12-31' });
+    const pre = (await approvalOf('anna.smirnova', cid)).preview;
+    assert.deepEqual(pre.steps.map((s: any) => [s.included, s.candidates.map((c: any) => c.name), s.error]),
+      [[true, ['Ольга Морозова'], null], [false, [], null], [false, [], null]]);
+    assert.equal(pre.steps[1].skip_reason, 'Не требуется: Ольга Морозова — верх оргструктуры, согласует на шаге 1.');
+    assert.equal((await submit('anna.smirnova', cid)).status, 201);
+    assert.equal((await decide('olga.morozova', cid, 'APPROVE')).json.stage, 'APPROVED');
+  });
+});
+
+test('11.12: руководитель КАМа отключён — шаг 1 передан выше с именем, шаг 2-го уровня не требуется', async () => {
+  const sok = await userId('elena.sokolova');
+  await env.db.query('update kam.membership set active=false where client_id=$1 and user_id=$2', [env.demo, sok]);
+  try {
+    const cid = await campaignWithVersion('anna.smirnova', 'Ригла', 'Годовые условия', 500_000, { from: '2038-01-01', to: '2038-12-31' });
+    const pre = (await approvalOf('anna.smirnova', cid)).preview;
+    assert.deepEqual(pre.steps[0].candidates.map((c: any) => c.name), ['Ольга Морозова']);
+    assert.equal(pre.steps[0].assign_note, 'Передан выше: Елена Соколова — отключён.');
+    assert.equal(pre.steps[1].included, false);
+    assert.match(pre.steps[1].skip_reason, /верх оргструктуры, согласует на шаге 1/);
+    assert.equal((await submit('anna.smirnova', cid)).status, 201);
+  } finally {
+    await env.db.query('update kam.membership set active=true where client_id=$1 and user_id=$2', [env.demo, sok]);
+  }
+});
+
+test('11.12: верх оргструктуры замещает КАМа и сам отправляет — без второго согласующего отправить нельзя', async () => {
+  await withManager('anna.smirnova', 'olga.morozova', async () => {
+    const today = (await one<{ d: string }>('select current_date::text d')).d;
+    const sub = await call(`${C(env)}/substitutions`, { as: 'anna.smirnova', body: { deputy_id: await userId('olga.morozova'), from: today, to: today, comment: 'Отпуск' } });
+    assert.equal(sub.status, 201, sub.body);
+    try {
+      const cid = await campaignWithVersion('olga.morozova', 'Ригла', 'Годовые условия', 500_000, { from: '2039-01-01', to: '2039-12-31' });
+      const pre = (await approvalOf('olga.morozova', cid)).preview;
+      assert.equal(pre.steps[0].at_submit, false, 'зачёт отправкой не допускается: дальше живого согласующего нет');
+      assert.match(pre.steps[0].error, /Некому согласовать: Ольга Морозова — отправитель/);
+    } finally {
+      await call(`${C(env)}/substitutions/${sub.json.id}/end`, { as: 'anna.smirnova', body: {} });
+    }
+  });
+});
