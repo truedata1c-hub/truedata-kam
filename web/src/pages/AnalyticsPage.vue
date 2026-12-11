@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Аналитика переговоров</div>
-        <div class="note">Кампании {{ year }} года в вашей области видимости. Суммы — доля текущих версий предложений, приходящаяся на {{ year }} год, без отменённых кампаний; прошлый период — факт {{ Number(year) - 1 }} года по тем же сетям в тех же кварталах.</div>
+        <div class="note">Кампании {{ year }} года в вашей области видимости. Суммы — доля текущих версий предложений, приходящаяся на {{ year }} год, {{ statusScope }}; прошлый период — факт {{ Number(year) - 1 }} года по тем же сетям в тех же кварталах.</div>
       </div>
     </div>
     <div class="toolbar filters">
@@ -11,6 +11,7 @@
       <TdSelect v-model="type" :options="typeOptions" clearable placeholder="Все типы" aria-label="Тип кампании" style="width: 200px" />
       <TdSelect v-model="group" :options="groupOptions" clearable placeholder="Все группы сетей" aria-label="Группа сетей" style="width: 200px" />
       <TdSelect v-model="network" :options="networkOptions" clearable placeholder="Все сети" aria-label="Сеть" style="width: 200px" />
+      <TdSelect v-model="status" :options="statusOptions" clearable placeholder="Все статусы" aria-label="Статус кампаний" style="width: 200px" />
       <TdSelect v-if="ownerOptions.length > 1" v-model="owner" :options="ownerOptions" clearable placeholder="Все КАМ" aria-label="КАМ" style="width: 200px" />
       <q-spinner v-if="loading" size="18px" color="primary" />
     </div>
@@ -219,6 +220,12 @@ const loading = ref(false);
 const thisYear = new Date().getFullYear();
 const year = ref(String(thisYear + 1));
 const type = ref<string | null>(null);
+const status = ref<string | null>(null);
+const statusOptions = [{ label: 'Согласованные', value: 'APPROVED' }, { label: 'В работе', value: 'IN_WORK' }];
+// Что сложено в суммах — в подписи под заголовком (вопрос клиента 11.12.2026).
+const statusScope = computed(() => status.value === 'APPROVED' ? 'только согласованные кампании (от «Согласовано внутри» и дальше)'
+  : status.value === 'IN_WORK' ? 'только кампании в работе (переговоры с сетью и внутреннее согласование)'
+  : 'согласованные и в работе вместе, без отменённых');
 const group = ref<string | null>(null);
 const network = ref<string | null>(null);
 const owner = ref<string | null>(null);
@@ -258,10 +265,10 @@ function openOwner(id: string) { owner.value = id; }
 async function load() {
   loading.value = true;
   try {
-    d.value = await api.get(`${base()}/analytics`, { year: year.value, type: type.value ?? '', group: group.value ?? '', network: network.value ?? '', owner: owner.value ?? '' });
+    d.value = await api.get(`${base()}/analytics`, { year: year.value, type: type.value ?? '', group: group.value ?? '', network: network.value ?? '', owner: owner.value ?? '', status: status.value ?? '' });
   } finally { loading.value = false; }
 }
-watch([year, type, group, network, owner], load);
+watch([year, type, group, network, owner, status], load);
 onMounted(() => { announceTitle('Аналитика'); void load(); });
 </script>
 

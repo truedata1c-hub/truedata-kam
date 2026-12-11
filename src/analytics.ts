@@ -11,7 +11,13 @@ import { STAGES } from './campaigns.js';
 
 type Q = Pick<Tx, 'query'>;
 
-export interface AnalyticsQuery { year?: string; type?: string; group?: string; network?: string; owner?: string }
+export interface AnalyticsQuery { year?: string; type?: string; group?: string; network?: string; owner?: string; status?: string }
+
+/** Фильтр «Статус» (вопрос клиента 11.12.2026: что входит в суммы): согласованные — от «Согласовано внутри» и дальше, в работе — переговоры и согласование. */
+export const STATUS_STAGES: Record<string, string[]> = {
+  APPROVED: ['APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'],
+  IN_WORK: ['NEGOTIATION', 'APPROVAL'],
+};
 
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const roi = roiOf;
@@ -64,6 +70,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
   if (q.network && isUuid(q.network)) where.push(`c.network_id = ${push(q.network)}`);
   if (q.owner && isUuid(q.owner)) where.push(`c.owner_id = ${push(q.owner)}`);
   if (q.group && isUuid(q.group)) where.push(`n.group_id = ${push(q.group)}`);
+  if (q.status && STATUS_STAGES[q.status]) where.push(`c.stage = any(${push(STATUS_STAGES[q.status])}::text[])`);
   const W = where.join(' and ');
 
   const { rows: camps } = await ctx.db.query<{

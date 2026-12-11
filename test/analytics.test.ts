@@ -117,3 +117,17 @@ test('аналитика: переходящая кампания учитыва
   const negotiation = after27.funnel.find((f: any) => f.stage === 'NEGOTIATION');
   assert.ok(negotiation.investment >= 100000);
 });
+
+test('11.12: фильтр «Статус» — согласованные и в работе вместе дают все, воронка — только свои этапы', async () => {
+  const all = (await get('olga.morozova')).json;
+  const ok = (await get('olga.morozova', { status: 'APPROVED' })).json;
+  const work = (await get('olga.morozova', { status: 'IN_WORK' })).json;
+  assert.ok(ok.kpi.investment > 0 && work.kpi.investment > 0);
+  assert.ok(near(ok.kpi.investment + work.kpi.investment, all.kpi.investment), `${ok.kpi.investment} + ${work.kpi.investment} vs ${all.kpi.investment}`);
+  const brands = (d: any) => d.by_brand.reduce((a: number, b: any) => a + b.investment, 0);
+  assert.ok(near(brands(ok) + brands(work), brands(all)));
+  assert.ok(work.funnel.filter((f: any) => f.count > 0).every((f: any) => ['NEGOTIATION', 'APPROVAL'].includes(f.stage)));
+  assert.ok(ok.funnel.filter((f: any) => f.count > 0).every((f: any) => ['APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'].includes(f.stage)));
+  const junk = (await get('olga.morozova', { status: 'DROP TABLE' })).json;
+  assert.ok(near(junk.kpi.investment, all.kpi.investment), 'неизвестное значение фильтра игнорируется');
+});
