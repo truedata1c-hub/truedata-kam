@@ -18,6 +18,7 @@ import * as versions from './versions.js';
 import * as documents from './documents.js';
 import * as prior from './prior.js';
 import * as settings from './settings.js';
+import * as offer from './offer.js';
 import * as routeTemplates from './routes.js';
 import * as approval from './approval.js';
 import * as notifications from './notify.js';
@@ -402,6 +403,18 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/prior-periods/import`, async (req, reply) => send(reply, await prior.importFile(await ctxOf(req), req)));
   app.get(`${C}/settings`, async (req) => settings.getSettings(await ctxOf(req)));
   app.put(`${C}/settings/thresholds`, command((tx, ctx, req) => settings.saveThresholds(tx, ctx, body(req))));
+  // ТЗ v0.3: модель предложения — профиль, SKU, справочники цен.
+  app.get(`${C}/offer-setup`, async (req) => offer.offerSetup(await ctxOf(req)));
+  app.put(`${C}/settings/offer-profile`, command((tx, ctx, req) => offer.saveOfferProfile(tx, ctx, body(req))));
+  app.get(`${C}/skus`, async (req) => offer.listSkus(await ctxOf(req)));
+  app.post(`${C}/skus`, command((tx, ctx, req) => offer.saveSku(tx, ctx, null, body(req))));
+  app.put(`${C}/skus/:id`, command((tx, ctx, req) => offer.saveSku(tx, ctx, param(req, 'id'), body(req))));
+  app.post(`${C}/skus/import`, async (req, reply) => send(reply, await offer.importSkus(await ctxOf(req), req)));
+  app.get(`${C}/price-lists`, async (req) => offer.listPriceLists(await ctxOf(req)));
+  app.get(`${C}/price-lists/:id/items`, async (req) => offer.priceListItems(await ctxOf(req), param(req, 'id')));
+  app.post(`${C}/price-lists`, command((tx, ctx, req) => offer.savePriceList(tx, ctx, null, body(req))));
+  app.put(`${C}/price-lists/:id`, command((tx, ctx, req) => offer.savePriceList(tx, ctx, param(req, 'id'), body(req))));
+  app.post(`${C}/price-lists/:id/import`, async (req, reply) => send(reply, await offer.importPriceList(await ctxOf(req), req, param(req, 'id'))));
 
   app.get(`${C}/roles`, async (req) => admin.listRoles(await ctxOf(req)));
   app.post(`${C}/roles`, command((tx, ctx, req) => admin.createRole(tx, ctx, body(req))));

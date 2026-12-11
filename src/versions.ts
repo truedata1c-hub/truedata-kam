@@ -1,5 +1,7 @@
 // Версии предложения (ТЗ §6.2–6.3): разбивка бренд × период, ROI, обоснование, сравнение с прошлым периодом и подсветки.
 
+import { normalizePositions, type PositionCell } from './offer.js';
+import { normalizeOfferProfile } from './settings.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, malformed, notFound, required, tooLong } from './errors.js';
@@ -80,7 +82,16 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
   if (!VERSION_STAGES.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Новую версию можно добавить на этапах «Переговоры с сетью» и «Согласовано внутри». На согласовании сначала отзовите отправку.');
   const periods = campaignPeriods(c);
-  const cells = await normalizeCells(tx, ctx.clientId, periods, b.cells);
+  // Профиль, с которым создана кампания (ТЗ v0.3): бренд-в-деньгах — прежний путь без изменений,
+  // иначе — позиции SKU, упаковки по цене справочника кампании, инвестиции в % от планового оборота.
+  const prof = (await tx.query<{ offer_profile: unknown; price_list_id: string | null }>(
+    'select offer_profile, price_list_id from kam.campaign where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]!;
+  const profile = normalizeOfferProfile(prof.offer_profile);
+  const isDefault = profile.rows === 'BRAND' && profile.volume === 'MONEY' && profile.invest === 'MONEY';
+  const cells: PositionCell[] = isDefault
+    ? (await normalizeCells(tx, ctx.clientId, periods, b.cells)).map((x) => ({ ...x, sku_id: null, qty: null, price: null, invest_pct: null, volume_input: 'MONEY' as const, invest_input: 'MONEY' as const }))
+    : await normalizePositions(tx, ctx.clientId, periods, b.cells, profile, prof.price_list_id);
+  const versionPriceList = profile.volume === 'QTY' ? prof.price_list_id : null;
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   // Обоснование обязательно в каждой версии: цифры версии менять нельзя, поэтому «почему такие цифры» пишется вместе с ними
@@ -112,14 +123,15 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   const number = ((await tx.query<{ n: number }>('select coalesce(max(number),0)::int n from kam.offer_version where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n) + 1;
   const id = randomUUID();
   await tx.query(
-    `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [ctx.clientId, id, campaignId, number, JSON.stringify(periods), totalInv, totalTurn, justification, comment, ctx.principal.userId]);
+    `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by, price_list_id)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [ctx.clientId, id, campaignId, number, JSON.stringify(periods), totalInv, totalTurn, justification, comment, ctx.principal.userId, versionPriceList]);
   // Одной вставкой: разбивка 10 брендов × 12 месяцев — 120 строк.
   await tx.query(
-    `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover)
-     select $1, $2, x.brand_id, x.period_key, x.investment, x.turnover
-       from jsonb_to_recordset($3::jsonb) as x(brand_id uuid, period_key text, investment numeric, turnover numeric)`,
+    `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover, sku_id, qty, price, invest_pct, volume_input, invest_input)
+     select $1, $2, x.brand_id, x.period_key, x.investment, x.turnover, x.sku_id, x.qty, x.price, x.invest_pct, x.volume_input, x.invest_input
+       from jsonb_to_recordset($3::jsonb) as x(brand_id uuid, period_key text, investment numeric, turnover numeric,
+            sku_id uuid, qty numeric, price numeric, invest_pct numeric, volume_input text, invest_input text)`,
     [ctx.clientId, id, JSON.stringify(cells)]);
   for (const [brand, note] of notes) await tx.query('insert into kam.offer_version_brand_note(client_id, version_id, brand_id, note) values ($1,$2,$3,$4)', [ctx.clientId, id, brand, note]);
   for (const d of docs) await tx.query('insert into kam.offer_version_document(client_id, version_id, document_id) values ($1,$2,$3)', [ctx.clientId, id, d]);
