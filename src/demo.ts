@@ -443,13 +443,21 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
  * Модель предложения демо-компании не меняется: по умолчанию — бренды в деньгах.
  */
 const DEMO_SKUS: [brand: string, name: string, code: string, price: number][] = [
-  ['Кардиовел', 'Кардиовел табл. 10 мг №30', 'KV-10-30', 158.94], ['Кардиовел', 'Кардиовел табл. 20 мг №30', 'KV-20-30', 245.1], ['Кардиовел', 'Кардиовел табл. 20 мг №90', 'KV-20-90', 640],
-  ['Нейроспан', 'Нейроспан капс. 300 мг №30', 'NS-300-30', 512.3], ['Нейроспан', 'Нейроспан капс. 300 мг №60', 'NS-300-60', 960],
-  ['Гастрофикс', 'Гастрофикс табл. 20 мг №14', 'GF-20-14', 214.5], ['Гастрофикс', 'Гастрофикс табл. 40 мг №28', 'GF-40-28', 489],
-  ['Иммунорм', 'Иммунорм капли 20 мл', 'IM-20', 389.9], ['Артросил', 'Артросил гель 5 % 50 г', 'AR-50', 427], ['Артросил', 'Артросил капс. №30', 'AR-C30', 835],
-  ['Респивент', 'Респивент сироп 100 мл', 'RV-100', 276.4], ['Дермалайт', 'Дермалайт крем 30 г', 'DL-30', 318], ['Венотон', 'Венотон табл. 500 мг №60', 'VT-500-60', 1124],
-  ['Аллергофри', 'Аллергофри табл. 5 мг №10, все вкусы', 'AF-5-10', 189.9], ['Пульмодил', 'Пульмодил аэрозоль 200 доз', 'PD-200', 598],
+  // Те же SKU и коды ERP, что у демо-клиента DEMO в MDM (truedata-mdm src/demo.ts, KAM_DEMO_BRANDS) — буква в букву:
+  // по коду «Переговоры» сопоставят свои SKU с MDM при подключении. Цены — вымышленные учётные.
+  ['Кардиовел', 'Кардиовел таблетки 5 мг №30', 'KAM-1001', 158.94], ['Кардиовел', 'Кардиовел таблетки 10 мг №30', 'KAM-1002', 245.1],
+  ['Нейроспан', 'Нейроспан капсулы 150 мг №56', 'KAM-1003', 512.3],
+  ['Гастрофикс', 'Гастрофикс таблетки 20 мг №28', 'KAM-1004', 214.5], ['Гастрофикс', 'Гастрофикс суспензия 10 мг/мл 150 мл', 'KAM-1005', 389],
+  ['Иммунорм', 'Иммунорм капсулы 250 мг №20', 'KAM-1006', 436.8], ['Иммунорм', 'Иммунорм капли 25 мг/мл 30 мл', 'KAM-1007', 389.9],
+  ['Артросил', 'Артросил гель 5% 50 г', 'KAM-1008', 427], ['Артросил', 'Артросил капсулы 500 мг №60', 'KAM-1009', 835],
+  ['Респивент', 'Респивент сироп 3 мг/мл 100 мл', 'KAM-1010', 276.4], ['Респивент', 'Респивент спрей назальный 50 мкг/доза 120 доз', 'KAM-1011', 498],
+  ['Дермалайт', 'Дермалайт крем 1% 30 г', 'KAM-1012', 318], ['Дермалайт', 'Дермалайт мазь 1% 30 г', 'KAM-1013', 324],
+  ['Венотон', 'Венотон гель 1000 ЕД/г 40 г', 'KAM-1014', 412], ['Венотон', 'Венотон таблетки 500 мг №60', 'KAM-1015', 1124],
+  ['Аллергофри', 'Аллергофри таблетки 10 мг №10', 'KAM-1016', 189.9], ['Аллергофри', 'Аллергофри капли 10 мг/мл 20 мл', 'KAM-1017', 296],
+  ['Пульмодил', 'Пульмодил аэрозоль 100 мкг/доза 200 доз', 'KAM-1018', 598],
 ];
+/** Коды первого демо-набора v0.8.1 (свои названия, не совпадавшие с MDM) — заменяются набором MDM, если не использованы. */
+const OLD_DEMO_SKU_CODES = ['KV-10-30', 'KV-20-30', 'KV-20-90', 'NS-300-30', 'NS-300-60', 'GF-20-14', 'GF-40-28', 'IM-20', 'AR-50', 'AR-C30', 'RV-100', 'DL-30', 'VT-500-60', 'AF-5-10', 'PD-200'];
 async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, string>, perRub: number) {
   if ((await tx.query('select 1 from kam.sku where client_id=$1 limit 1', [clientId])).rowCount) return;
   const ids: [string, number][] = [];
@@ -459,9 +467,13 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
     await tx.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [clientId, id, brandIds[brand], code, name]);
     ids.push([id, Math.round(price * perRub * 100) / 100]);
   }
-  if ((await tx.query('select 1 from kam.price_list where client_id=$1 limit 1', [clientId])).rowCount) return;
-  const pl = randomUUID();
-  await tx.query("insert into kam.price_list(client_id, id, name, is_main) values ($1,$2,'Учётные цены',true)", [clientId, pl]);
+  // Цены — в основной справочник; если справочников нет, заводится «Учётные цены».
+  let pl = (await tx.query<{ id: string }>('select id from kam.price_list where client_id=$1 and is_main limit 1', [clientId])).rows[0]?.id;
+  if (!pl) {
+    if ((await tx.query('select 1 from kam.price_list where client_id=$1 limit 1', [clientId])).rowCount) return;
+    pl = randomUUID();
+    await tx.query("insert into kam.price_list(client_id, id, name, is_main) values ($1,$2,'Учётные цены',true)", [clientId, pl]);
+  }
   for (const [id, price] of ids) await tx.query('insert into kam.price_list_item(client_id, price_list_id, sku_id, price) values ($1,$2,$3,$4)', [clientId, pl, id, price]);
 }
 
@@ -470,6 +482,14 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
  * без повторного наполнения и без сброса данных. Модель предложения не меняется. Повторный запуск ничего не делает.
  */
 export async function ensureDemoSkusAll(db: Db): Promise<number> {
+  // Демо с первым набором SKU (v0.8.1, не совпадал с MDM): набор заменяется, если его SKU нигде не использованы.
+  const { rows: old } = await db.query<{ id: string }>(
+    `select c.id from kam.client c where c.demo
+        and exists (select 1 from kam.sku s where s.client_id = c.id)
+        and not exists (select 1 from kam.sku s where s.client_id = c.id and (s.code is null or not s.code = any($1::text[])))
+        and not exists (select 1 from kam.offer_version_cell x where x.client_id = c.id and x.sku_id is not null)
+        and not exists (select 1 from kam.prior_period_sku x where x.client_id = c.id)`, [OLD_DEMO_SKU_CODES]);
+  for (const c of old) await withTx(db, async (tx) => { await tx.query('delete from kam.sku where client_id=$1', [c.id]); });
   const { rows } = await db.query<{ id: string; currency: Currency }>(
     'select c.id, c.currency from kam.client c where c.demo and not exists (select 1 from kam.sku s where s.client_id = c.id)');
   for (const c of rows) {

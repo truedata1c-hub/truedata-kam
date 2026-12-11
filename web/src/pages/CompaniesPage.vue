@@ -102,6 +102,31 @@
             <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || !member.email.trim()" @click="addMember">Подключить</button></div>
           </div>
 
+          <div v-else-if="tab === 'mdm'">
+            <!-- Подключение к MDM (решение Сергея 11.12.2026): ключ API клиента MDM, только чтение одного клиента. -->
+            <div v-if="card.mdm_status" class="banner" :class="{ warn: !card.mdm_status.ok }" style="margin-bottom: 12px">
+              <template v-if="card.mdm_status.ok">Подключение проверено {{ fmtTime(card.mdm_status.at) }}: клиент MDM «{{ card.mdm_status.client?.name }}» ({{ card.mdm_status.client?.code }}),
+                {{ card.mdm_status.catalog?.state === 'PUBLISHED' ? `опубликован справочник №${card.mdm_status.catalog?.number ?? '—'}` : 'справочник ещё не опубликован' }},
+                регионов: {{ card.mdm_status.regions ?? '—' }}.</template>
+              <template v-else>Проверка {{ fmtTime(card.mdm_status.at) }} не прошла: {{ card.mdm_status.error }}</template>
+            </div>
+            <div class="note" style="margin-bottom: 10px">Из MDM модуль будет брать регионы, бренды, SKU и сети компании. Ключ выпускается в MDM на странице «Проверка и выпуск» → «Внешние системы» для клиента этой компании. Ключ только читает справочник; хранится зашифрованным, после сохранения виден только его начало.</div>
+            <div class="formGrid">
+              <div class="full"><label class="fieldLabel" for="md-url">Адрес MDM<span class="req">*</span></label>
+                <q-input for="md-url" v-model="mdmForm.url" outlined dense hide-bottom-space autocomplete="off" aria-label="Адрес MDM" placeholder="https://mdm-app.demo.truedata.tech" :error="err.field === 'url'" /></div>
+              <div class="full"><label class="fieldLabel" for="md-key">Ключ API<span v-if="!card.mdm_key_prefix" class="req">*</span></label>
+                <q-input for="md-key" v-model="mdmForm.key" type="password" outlined dense hide-bottom-space autocomplete="new-password" aria-label="Ключ API MDM"
+                  :placeholder="card.mdm_key_prefix ? `Сохранён ${card.mdm_key_prefix} — вставьте новый, чтобы заменить` : 'mdmk_…'" :error="err.field === 'key'" /></div>
+            </div>
+            <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+            <div class="row items-center" style="margin-top: 12px; gap: 8px">
+              <button v-if="card.mdm_key_prefix" class="tdBtn danger" :disabled="busy" @click="mdmOff">Отключить</button>
+              <div class="spacer" />
+              <button v-if="card.mdm_key_prefix" class="tdBtn" :disabled="busy || !!mdmForm.key" @click="mdmCheck">Проверить подключение</button>
+              <button class="tdBtn primary" :disabled="busy || !mdmForm.url.trim() || (!mdmForm.key.trim() && (!card.mdm_key_prefix || mdmForm.url.trim() === card.mdm_url))" @click="mdmSave">Сохранить и проверить</button>
+            </div>
+          </div>
+
           <div v-else-if="tab === 'demo'">
             <div v-if="card.demo_data" class="banner" style="margin-bottom: 12px">Демо-данные наполнены {{ fmtDate(card.demo_data.filled_on) }}{{ card.demo_data.shifted_days ? `, даты сдвинуты на ${card.demo_data.shifted_days} дн.` : '' }}.</div>
             <template v-if="!card.campaigns">
@@ -174,7 +199,9 @@ interface CompanyRow {
   id: string; code: string; name: string; country: Country; currency: Currency; seller_entity: string | null; brand: BrandCode;
   demo: boolean; login_mode: LoginMode; disabled: boolean; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
   demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
+  mdm_url: string | null; mdm_key_prefix: string | null; mdm_status: MdmStatus | null;
 }
+interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: string; name: string }; catalog?: { state: string; number?: number }; regions?: number }
 interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; name: string; disabled?: boolean }
 interface PlatformEvent { id: string; action: string; recorded_at: string; actor_name: string; after: Record<string, unknown> | null }
 
@@ -189,6 +216,7 @@ const KEY_ROLES = [
 const EVENT_LABEL: Record<string, string> = {
   'company.create': 'Компания создана', 'company.update': 'Карточка изменена', 'company.admin': 'Назначен администратор',
   'company.member': 'Подключена учётная запись', 'demo.fill': 'Наполнены демо-данные', 'demo.reset': 'Сброшены демо-данные', 'demo.shift': 'Сдвинуты даты',
+  'company.mdm': 'Изменено подключение к MDM', 'company.mdm_check': 'Проверено подключение к MDM',
 };
 
 // Общие поля карточки и формы создания: страна, валюта, бренд, юрлицо-продавец, способ входа, демо.
@@ -267,15 +295,16 @@ async function create() {
 
 // Карточка
 const card = ref<CompanyRow | null>(null);
-const tab = ref<'main' | 'admins' | 'demo' | 'log'>('main');
+const tab = ref<'main' | 'admins' | 'mdm' | 'demo' | 'log'>('main');
 const cardTabs = computed(() => [
-  { key: 'main' as const, label: 'Карточка' }, { key: 'admins' as const, label: 'Администраторы' },
+  { key: 'main' as const, label: 'Карточка' }, { key: 'admins' as const, label: 'Администраторы' }, { key: 'mdm' as const, label: 'MDM' },
   ...(card.value?.demo ? [{ key: 'demo' as const, label: 'Демо-данные' }] : []), { key: 'log' as const, label: 'Журнал' },
 ]);
 const form = reactive<Form>({ name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', disabled: false });
 const member = reactive({ email: '', display_name: '', admin: true, temporary_password: false });
 const keyEmails = reactive<Record<string, string>>({});
 const confirmCode = ref('');
+const mdmForm = reactive({ url: '', key: '' });
 const events = ref<PlatformEvent[]>([]);
 async function openCard(c: CompanyRow) {
   resetErr();
@@ -285,10 +314,11 @@ async function openCard(c: CompanyRow) {
   Object.assign(member, { email: '', display_name: '', admin: true, temporary_password: false });
   for (const k of KEY_ROLES) keyEmails[k.key] = '';
   confirmCode.value = '';
+  Object.assign(mdmForm, { url: c.mdm_url ?? 'https://mdm-app.demo.truedata.tech', key: '' });
   events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: c.id })).items;
 }
-async function after(message: string) {
-  $q.notify({ type: 'positive', message });
+async function after(message: string, type: 'positive' | 'warning' = 'positive') {
+  $q.notify({ type, message });
   await load();
   if (card.value) events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: card.value.id })).items;
 }
@@ -319,8 +349,26 @@ async function reset() {
   const r = await run(() => api.post(`/platform/companies/${card.value!.id}/demo/reset`, { confirm_code: confirmCode.value }));
   if (r) { confirmCode.value = ''; await after('Демо-данные сброшены'); }
 }
+// Подключение к MDM: сохранить адрес и ключ, сразу проверить; ключ из поля стирается после сохранения.
+async function mdmSave() {
+  const c = card.value!;
+  const r = await run(() => api.put(`/platform/companies/${c.id}/mdm`, { url: mdmForm.url.trim(), ...(mdmForm.key.trim() ? { key: mdmForm.key.trim() } : {}) }));
+  if (!r) return;
+  mdmForm.key = '';
+  await mdmCheck();
+}
+async function mdmCheck() {
+  const r = await run(() => api.post<MdmStatus>(`/platform/companies/${card.value!.id}/mdm/check`, {}));
+  if (r) await after(r.data.ok ? 'Подключение к MDM работает' : 'Подключение к MDM не прошло проверку', r.data.ok ? 'positive' : 'warning');
+}
+async function mdmOff() {
+  const r = await run(() => api.put(`/platform/companies/${card.value!.id}/mdm`, { key: null }));
+  if (r) { mdmForm.key = ''; await after('MDM отключён'); }
+}
 function eventNote(e: PlatformEvent) {
   const a = e.after ?? {};
+  if (e.action === 'company.mdm_check') return a.ok ? ': работает' : `: ${String(a.error ?? 'ошибка')}`;
+  if (e.action === 'company.mdm') return a.url ? `: ${String(a.url)}, ключ ${String(a.key)}` : ': отключено';
   if (typeof a.email === 'string') return `: ${a.email}`;
   if (typeof a.days === 'number') return `: на ${a.days} дн.`;
   if (typeof a.campaigns === 'number') return `: ${a.campaigns} кампаний`;

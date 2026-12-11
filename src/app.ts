@@ -21,6 +21,7 @@ import * as settings from './settings.js';
 import * as offer from './offer.js';
 import * as linked from './linked.js';
 import * as offboarding from './offboarding.js';
+import * as mdm from './mdm.js';
 import * as routeTemplates from './routes.js';
 import * as approval from './approval.js';
 import * as notifications from './notify.js';
@@ -265,6 +266,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${P}/companies`, platform((tx, p, req) => companies.createCompany(tx, p, req.id, pbody(req))));
   app.patch(`${P}/companies/:companyId`, platform((tx, p, req) => companies.updateCompany(tx, p, req.id, pparam(req), pbody(req))));
   app.post(`${P}/companies/:companyId/members`, platform((tx, p, req) => companies.addMember(tx, p, req.id, pparam(req), pbody(req))));
+  // Подключение к MDM (решение Сергея 11.12.2026): адрес и ключ API клиента MDM, проверка подключения.
+  app.put(`${P}/companies/:companyId/mdm`, platform((tx, p, req) => mdm.saveMdm(tx, p, req.id, pparam(req), pbody(req))));
+  app.post(`${P}/companies/:companyId/mdm/check`, platform((tx, p, req) => mdm.checkMdm(tx, p, req.id, pparam(req))));
   app.post(`${P}/companies/:companyId/demo/fill`, platform((tx, p, req) => companies.fillDemoCommand(tx, p, req.id, pparam(req), pbody(req))));
   app.post(`${P}/companies/:companyId/demo/reset`, platform((tx, p, req) => companies.resetDemoCommand(tx, p, req.id, pparam(req), pbody(req))));
   app.post(`${P}/companies/:companyId/demo/shift-dates`, platform((tx, p, req) => companies.shiftDemoCommand(tx, p, req.id, pparam(req))));

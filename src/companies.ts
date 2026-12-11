@@ -94,7 +94,7 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
   return out;
 }
 
-async function platformEvent(tx: Pick<Tx, 'query'>, p: Principal, requestId: string, clientId: string | null, action: string, before: unknown, after: unknown) {
+export async function platformEvent(tx: Pick<Tx, 'query'>, p: Principal, requestId: string, clientId: string | null, action: string, before: unknown, after: unknown) {
   await tx.query('insert into kam.platform_event(id, client_id, action, before, after, actor, request_id) values ($1,$2,$3,$4,$5,$6,$7)',
     [randomUUID(), clientId, action, before === null || before === undefined ? null : JSON.stringify(before), after === undefined ? null : JSON.stringify(after), p.userId, requestId]);
 }
@@ -135,7 +135,7 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
   return result;
 }
 
-const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.disabled, c.created_at`;
+const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.disabled, c.created_at, c.mdm_url, c.mdm_key_prefix, c.mdm_status`;
 
 export async function listCompanies(db: Db, p: Principal | null) {
   requirePlatformAdmin(p);
