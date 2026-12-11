@@ -26,8 +26,8 @@ export interface Reference {
   assignable: { id: string; name: string; network_ids: string[] }[];
 }
 
-export type Page = 'companies' | 'portfolio' | 'campaign' | 'decisions' | 'analytics' | 'users' | 'roles' | 'networks' | 'brands' | 'types' | 'routes' | 'substitutions' | 'prior' | 'settings' | 'audit';
-const ADMIN_PAGES = ['users', 'roles', 'networks', 'brands', 'types', 'routes', 'substitutions', 'prior', 'settings', 'audit'];
+export type Page = 'companies' | 'portfolio' | 'campaign' | 'decisions' | 'analytics' | 'users' | 'roles' | 'networks' | 'brands' | 'types' | 'routes' | 'substitutions' | 'prior' | 'prices' | 'settings' | 'audit';
+const ADMIN_PAGES = ['users', 'roles', 'networks', 'brands', 'types', 'routes', 'substitutions', 'prior', 'prices', 'settings', 'audit'];
 
 const params = new URLSearchParams(location.search);
 export const embedded = params.get('embed') === '1';

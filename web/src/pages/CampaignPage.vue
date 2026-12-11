@@ -33,8 +33,8 @@
         <!-- Своя кампания, пока сотрудника замещают: напоминание, что с ней работает и заместитель (решение Сергея 11.12.2026). -->
         <span v-for="x in coveredMe" :key="x.id" class="metaTag purple"><Icon id="users-01" :size="12" />замещает {{ x.name }} до {{ fmtDate(x.to) }}</span>
         <!-- ТЗ v0.3, этап 4: связь дополнения или пересмотра с базовой — в обеих карточках -->
-        <button v-if="c.link?.base" type="button" class="metaTag linkTag" @click="go('campaign', c.link.base.id)"><Icon id="link-03" :size="12" />{{ c.link.link_mode === 'ADDS' ? 'Дополняет' : 'Пересматривает' }} {{ campaignNo(c.link.base.number) }}, {{ c.link.base.title }}{{ c.link.revise_from ? ` с ${fmtDate(c.link.revise_from)}` : '' }}</button>
-        <button v-for="l in c.link?.linked ?? []" :key="l.id" type="button" class="metaTag linkTag" @click="go('campaign', l.id)"><Icon id="link-03" :size="12" />{{ l.mode === 'ADDS' ? 'Дополнительные условия' : 'Пересмотр' }}: {{ campaignNo(l.number) }} ({{ l.stage_label }})</button>
+        <button v-if="c.link?.base" type="button" class="metaTag link" @click="go('campaign', c.link.base.id)"><Icon id="link-03" :size="12" />{{ c.link.link_mode === 'ADDS' ? 'Дополняет' : 'Пересматривает' }} {{ campaignNo(c.link.base.number) }}, {{ c.link.base.title }}{{ c.link.revise_from ? ` с ${fmtDate(c.link.revise_from)}` : '' }}</button>
+        <button v-for="l in c.link?.linked ?? []" :key="l.id" type="button" class="metaTag link" @click="go('campaign', l.id)"><Icon id="link-03" :size="12" />{{ l.mode === 'ADDS' ? 'Дополнительные условия' : 'Пересмотр' }}: {{ campaignNo(l.number) }} ({{ l.stage_label }})</button>
         <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
       </div>
       <div class="steps" data-focus="stage" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">

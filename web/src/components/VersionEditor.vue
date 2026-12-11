@@ -92,7 +92,7 @@
           <!-- ТЗ v0.3: чьё предложение — признак версии; ответ сети тоже можно отправить на согласование -->
           <div class="full">
             <label class="fieldLabel">Чьё предложение<span class="req" aria-hidden="true">*</span></label>
-            <div class="sideLine">
+            <div class="radioGroup">
               <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>Наше предложение</span></label>
               <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>Ответ сети<small>Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»</small></span></label>
             </div>
@@ -447,13 +447,9 @@ onMounted(async () => {
 .noteIn input { width: 200px; text-align: left; }
 .cellIn input:focus, .noteIn input:focus { outline: none; border-color: var(--purple); }
 .warnText { color: var(--amber-text); }
-.radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; }
-.radioLine input { margin-top: 1px; }
-.radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
 .hl { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .hl:focus-visible { outline: none; background: var(--amber-soft); border-radius: 3px; }
 .dlgFoot { border-top: 1px solid var(--line); }
 .prevJust { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 12px; line-height: 18px; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
 .prevJustLabel { color: var(--text); font-weight: 500; }
-.sideLine { display: flex; gap: 24px; flex-wrap: wrap; }
 </style>

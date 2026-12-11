@@ -148,6 +148,7 @@ import BrandsPage from './pages/BrandsPage.vue';
 import TypesPage from './pages/TypesPage.vue';
 import AuditPage from './pages/AuditPage.vue';
 import PriorPage from './pages/PriorPage.vue';
+import PriceListsPage from './pages/PriceListsPage.vue';
 import SettingsPage from './pages/SettingsPage.vue';
 import MyDecisionsPage from './pages/MyDecisionsPage.vue';
 import AnalyticsPage from './pages/AnalyticsPage.vue';
@@ -175,11 +176,12 @@ const adminNav: { page: Page; label: string; icon: string }[] = [
   { page: 'users', label: 'Пользователи', icon: 'users-01' },
   { page: 'roles', label: 'Роли', icon: 'shield-tick' },
   { page: 'networks', label: 'Сети и юрлица', icon: 'building-07' },
-  { page: 'brands', label: 'Бренды', icon: 'tag-01' },
+  { page: 'brands', label: 'Бренды и SKU', icon: 'tag-01' },
   { page: 'types', label: 'Типы кампаний', icon: 'calendar' },
   { page: 'routes', label: 'Маршруты согласования', icon: 'git-merge' },
   { page: 'substitutions', label: 'Замещения', icon: 'users-01' },
   { page: 'prior', label: 'Данные прошлого года', icon: 'clock-rewind' },
+  { page: 'prices', label: 'Справочники цен', icon: 'database-01' },
   { page: 'settings', label: 'Настройки', icon: 'grid-01' },
   { page: 'audit', label: 'Журнал изменений', icon: 'file-05' },
 ];
@@ -203,7 +205,7 @@ const PageBody = defineComponent({
       if (!company.value && state.me?.platform_admin) return h(CompaniesPage, { key: 'companies' });
       if (!company.value) return h('div', { class: 'panel emptyState' }, 'У вашей учётной записи нет доступа ни к одной компании. Обратитесь к администратору.');
       const key = `${state.companyId}:${state.page}:${state.campaignId ?? ''}`;
-      const map: Partial<Record<Page, unknown>> = { portfolio: PortfolioPage, campaign: CampaignPage, users: UsersPage, roles: RolesPage, networks: NetworksPage, brands: BrandsPage, types: TypesPage, routes: RoutesPage, substitutions: SubstitutionsPage, decisions: MyDecisionsPage, analytics: AnalyticsPage, prior: PriorPage, settings: SettingsPage, audit: AuditPage };
+      const map: Partial<Record<Page, unknown>> = { portfolio: PortfolioPage, campaign: CampaignPage, users: UsersPage, roles: RolesPage, networks: NetworksPage, brands: BrandsPage, types: TypesPage, routes: RoutesPage, substitutions: SubstitutionsPage, decisions: MyDecisionsPage, analytics: AnalyticsPage, prior: PriorPage, prices: PriceListsPage, settings: SettingsPage, audit: AuditPage };
       const comp = map[state.page] ?? PortfolioPage;
       if (adminPage.value && !isAdmin.value) return h('div', { class: 'panel emptyState' }, 'Раздел доступен администратору.');
       return h(comp as any, { key, ...(state.page === 'campaign' ? { id: state.campaignId } : {}) });

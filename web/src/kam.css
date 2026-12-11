@@ -88,9 +88,6 @@ button.kpi:focus-visible { background: var(--hover); }
 .metaTag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--head); color: var(--text-2); font-size: 11px; white-space: nowrap; }
 .metaTag.red { background: var(--red-soft); color: var(--red); }
 .metaTag.purple { background: var(--purple-soft); color: var(--purple); }
-.metaTag.amber { background: var(--amber-soft); color: var(--amber-text); }
-.metaTag.linkTag { border: 0; cursor: pointer; font: inherit; font-size: 11px; }
-.metaTag.linkTag:hover { background: var(--hover); color: var(--ink); }
 .coverBanner { margin-bottom: 12px; }
 .coverLine { display: flex; align-items: flex-start; gap: 4px; font-size: 11px; line-height: 15px; font-weight: 500; color: var(--purple); }
 .coverLine .tdIcon { flex: none; margin-top: 1.5px; }
@@ -178,7 +175,6 @@ button.kpi:focus-visible { background: var(--hover); }
 .cellSub.clip { max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tdTabs.small button { height: 26px; padding: 0 9px; font-size: 11px; }
-.banner.warn { background: var(--amber-soft); color: var(--amber-text); border-color: var(--amber-line); }
 .miniTable .num, .miniTable th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .miniTable tr.current td { background: var(--purple-soft); }
 /* Карточка кампании: блок «Предложение» на всю ширину; шапка переносит переключатель, а не сжимает заголовок. */

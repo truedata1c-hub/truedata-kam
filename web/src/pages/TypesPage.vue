@@ -124,8 +124,4 @@ onMounted(() => { announceTitle('Типы кампаний'); void load(); });
 </script>
 
 <style scoped>
-.radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 12px; }
-.radioLine input { margin-top: 1px; }
-.radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
-.radioLine.off { color: var(--muted); cursor: default; }
 </style>

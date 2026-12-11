@@ -79,7 +79,7 @@
             </thead>
             <tbody>
               <template v-for="g in groups" :key="g.brand_id">
-                <tr v-if="bySku" class="brandRow">
+                <tr v-if="bySku" class="groupRow">
                   <td class="sticky"><b>{{ g.name }}</b>
                     <div v-if="highlightsOf(g.brand_id).length" class="cellSub warnText">
                       <template v-for="(h, hi) in highlightsOf(g.brand_id)" :key="h.code"><span v-if="hi"> · </span><span class="hl" tabindex="0">{{ h.label }}<q-tooltip max-width="320px">{{ h.detail }}</q-tooltip></span></template>
@@ -94,7 +94,7 @@
                   <td class="noteIn"><input v-model="notes[g.brand_id]" maxlength="1000" placeholder="—" :aria-label="`Комментарий: ${g.name}`" /></td>
                   <td />
                 </tr>
-                <tr v-for="r in g.rows" :key="r.id" :class="{ skuRow: bySku }">
+                <tr v-for="r in g.rows" :key="r.id" :class="{ childRow: bySku }">
                   <td class="sticky">
                     <template v-if="bySku"><span class="skuName">{{ r.name }}</span><div v-if="r.code" class="cellSub muted">{{ r.code }}</div></template>
                     <template v-else><b>{{ r.name }}</b>
@@ -140,7 +140,7 @@
           <!-- ТЗ v0.3: чьё предложение — признак версии; ответ сети тоже можно отправить на согласование -->
           <div class="full">
             <label class="fieldLabel">Чьё предложение<span class="req" aria-hidden="true">*</span></label>
-            <div class="sideLine">
+            <div class="radioGroup">
               <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>Наше предложение</span></label>
               <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>Ответ сети<small>Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»</small></span></label>
             </div>
@@ -490,8 +490,7 @@ onMounted(async () => {
 .grid .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 200px; max-width: 280px; white-space: normal; }
 .grid thead .sticky { background: var(--subtle); }
 .grid tfoot td { background: var(--surface); border-top: 1px solid var(--line); }
-.brandRow td, .brandRow .sticky { background: var(--surface); }
-.skuRow .sticky { padding-left: 22px; }
+.groupRow .sticky { background: var(--surface); }
 .skuName { color: var(--text); }
 .cellIn input, .noteIn input { width: 104px; height: 28px; border: 1px solid var(--control); border-radius: 6px; padding: 0 8px; font: inherit; text-align: right; font-variant-numeric: tabular-nums; }
 .pctIn input { width: 72px; }
@@ -504,8 +503,4 @@ onMounted(async () => {
 .dlgFoot { border-top: 1px solid var(--line); }
 .prevJust { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: var(--subtle); color: var(--muted); font-size: 12px; line-height: 18px; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
 .prevJustLabel { color: var(--text); font-weight: 500; }
-.sideLine { display: flex; gap: 24px; flex-wrap: wrap; }
-.radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; }
-.radioLine input { margin-top: 1px; }
-.radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
 </style>

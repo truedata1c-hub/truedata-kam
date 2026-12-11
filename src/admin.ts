@@ -401,7 +401,8 @@ export async function listBrands(ctx: Ctx) {
   const { rows } = await ctx.db.query(
     `select b.id, b.name, b.archived,
             count(distinct v.campaign_id)::int campaigns,
-            count(distinct v.campaign_id) filter (where c.stage <> all(array['CANCELLED','CLOSED']))::int active
+            count(distinct v.campaign_id) filter (where c.stage <> all(array['CANCELLED','CLOSED']))::int active,
+            (select count(*)::int from kam.sku s where s.client_id = b.client_id and s.brand_id = b.id and not s.archived) skus
        from kam.brand b
        left join kam.offer_version_cell x on x.client_id = b.client_id and x.brand_id = b.id
        left join kam.offer_version v on v.client_id = x.client_id and v.id = x.version_id

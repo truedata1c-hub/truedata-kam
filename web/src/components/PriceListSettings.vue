@@ -3,7 +3,7 @@
        другой КАМ выбирает сам — согласующий видит пометку. Загрузка из Excel заменяет цены справочника целиком. -->
   <div>
     <div class="toolbar" style="margin-bottom: 10px">
-      <div class="note" style="flex: 1">Цены SKU для расчёта оборота из упаковок. В версии предложения цена фиксируется — изменение справочника сохранённые версии не меняет.</div>
+      <div class="note" style="flex: 1">Цена фиксируется в каждой версии предложения — изменение справочника сохранённые версии не меняет.</div>
       <button class="tdBtn primary" @click="open(null)"><Icon id="plus" :size="15" /><span>Новый справочник</span></button>
     </div>
     <q-table class="tdTable" flat row-key="id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination no-data-label="Справочников цен нет. Создайте справочник и загрузите в него цены из Excel."

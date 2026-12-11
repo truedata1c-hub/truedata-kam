@@ -362,3 +362,22 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .tdCalendar .q-date__months-item .q-btn, .tdCalendar .q-date__years-item .q-btn { font-size: 12px; border-radius: 8px; text-transform: none; }
 .tdCalendarFoot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
 .tdDate .q-field__append, .tdTime .q-field__append { padding-left: 6px; }
+
+/* --- Решения Сергея 11.12.2026 («Переговоры» v0.8.x) ------------------------------------------- */
+/* Плашка «обратите внимание» (не черновик): ответ сети на согласовании, не основной справочник, нет нужных данных. */
+.banner.warn { background: var(--amber-soft); color: var(--amber-text); border: 1px solid var(--amber-line); }
+/* Выбор одного из 2–4 вариантов с пояснением под названием; недоступный — бледный, пояснение говорит почему. */
+.radioGroup { display: flex; gap: 8px 24px; flex-wrap: wrap; }
+.radioLine { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; cursor: pointer; font-size: 12px; line-height: 18px; color: var(--text); }
+.radioLine input { margin-top: 1px; }
+.radioLine small { display: block; color: var(--muted); font-size: 11px; line-height: 15px; }
+.radioLine.off { color: var(--muted); cursor: default; }
+/* Реквизиты в шапке карточки: «внимание» и переход к связанному объекту (кнопка, не ссылка). */
+.metaTag.amber { background: var(--amber-soft); color: var(--amber-text); }
+button.metaTag.link { border: 0; cursor: pointer; font: inherit; font-size: 11px; }
+button.metaTag.link:hover, button.metaTag.link:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+/* Строки-группы без разворота (бренд → SKU): группа с итогом на --surface, строки внутри с отступом 30 px, как уровень разворота. */
+.miniTable tr.groupRow > td { background: var(--surface); }
+.miniTable tr.childRow > td:first-child { padding-left: 30px; }
+/* Отклонение к предыдущей колонке (сравнение версий): фон ячейки, не цвет текста. */
+.miniTable td.deltaWarn, .miniTable tr.groupRow > td.deltaWarn { background: var(--amber-soft); }

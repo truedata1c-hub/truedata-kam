@@ -24,7 +24,7 @@
             </thead>
             <tbody>
               <template v-for="b in data.brands" :key="b.brand_id ?? 'other'">
-                <tr class="brandRow">
+                <tr class="groupRow">
                   <td class="sticky"><b>{{ b.name }}</b></td>
                   <td v-if="qty" />
                   <td class="num muted">{{ priorText(b.prior) }}</td>
@@ -33,7 +33,7 @@
                     <span v-else class="muted">—</span>
                   </td>
                 </tr>
-                <tr v-for="s in b.skus" :key="s.sku_id" class="skuRow">
+                <tr v-for="s in b.skus" :key="s.sku_id" class="childRow">
                   <td class="sticky">{{ s.name }}<div v-if="s.code" class="cellSub">{{ s.code }}</div></td>
                   <td v-if="qty" class="num">{{ s.price === null ? '—' : fmtMoney(s.price) }}</td>
                   <td class="num muted">{{ priorText(s.prior) }}<div v-if="s.prior?.execution_qty_pct != null && qty" class="cellSub">выполнение {{ fmtPct(s.prior.execution_qty_pct) }}</div></td>
@@ -110,7 +110,7 @@ function tone(vs: Record<string, M | null>, i: number) {
   if (!cur || !prev) return '';
   const volNow = qty.value ? cur.qty ?? 0 : cur.turnover, volWas = qty.value ? prev.qty ?? 0 : prev.turnover;
   const invUp = pct.value ? (cur.invest_pct ?? 0) > (prev.invest_pct ?? 0) + 1e-9 : cur.investment > prev.investment + 0.005;
-  return invUp || volNow < volWas ? 'warn' : '';
+  return invUp || volNow < volWas ? 'deltaWarn' : '';
 }
 async function load() { data.value = await api.get<Compare>(`${base()}/campaigns/${props.campaignId}/versions/compare`); }
 onMounted(load);
@@ -126,10 +126,8 @@ watch(() => props.reloadKey, load);
 .cmp thead .sticky { background: var(--head); }
 .cmp tfoot td, .cmp tfoot .sticky { background: var(--surface); }
 .cmp tfoot tr:first-child td { border-top: 1px solid var(--line); }
-.cmp .brandRow td, .cmp .brandRow .sticky { background: var(--surface); }
-.cmp .skuRow .sticky { padding-left: 22px; }
+.cmp .groupRow .sticky { background: var(--surface); }
 .verHead .cellSub { font-weight: 400; }
 .sideNet { color: var(--amber-text); }
-.cmp td.warn, .cmp .brandRow td.warn { background: var(--amber-soft); }
 .placeholder { display: flex; justify-content: center; padding: 20px; }
 </style>

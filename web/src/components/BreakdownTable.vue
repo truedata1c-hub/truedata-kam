@@ -35,7 +35,7 @@
           </td>
         </tr>
         <!-- ТЗ v0.3: строки SKU внутри бренда; подстрочник — упаковки (оборот) или процент инвестиций -->
-        <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="skuRow">
+        <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="childRow">
           <td class="sticky"><div class="skuName">{{ k.name }}</div><div v-if="k.code || k.price !== null" class="cellSub">{{ [k.code, k.price !== null ? `цена ${fmtMoney(k.price)}` : ''].filter(Boolean).join(' · ') }}</div></td>
           <td v-for="p in version.periods" :key="p.key" class="num">
             <div>{{ cellText(k.cells[p.key]) }}</div>
@@ -173,8 +173,7 @@ function periodTotal(key: string): Money {
 .breakdown tfoot .sticky { background: var(--surface); }
 .breakdown tr.other td { color: var(--muted); }
 .brandName { font-weight: 600; color: var(--ink); }
-.breakdown tr.skuRow td { color: var(--text-2); }
-.breakdown tr.skuRow .sticky { padding-left: 22px; }
+.breakdown tr.childRow td { color: var(--text-2); }
 .skuName { color: var(--text); }
 .cellSub { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
 td .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 170px; white-space: normal; }
