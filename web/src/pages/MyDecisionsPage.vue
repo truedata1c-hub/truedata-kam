@@ -4,6 +4,8 @@
       <div style="flex: 1">
         <div class="pageTitle">Согласование</div>
         <div class="note">{{ subtitle }}</div>
+        <!-- Пока сотрудника замещают, его шаги решает и заместитель (решение Сергея 11.12.2026). -->
+        <div v-for="x in coveredBy()" :key="x.id" class="coverLine coveredNote"><Icon id="users-01" :size="12" />Ваши шаги согласования решает и заместитель — {{ x.name }}, по {{ fmtDate(x.to) }}</div>
       </div>
     </div>
     <!-- Вкладки — по фактам, а не по названию роли: согласующему — «Ждут решения» и «Рассмотренные»,
@@ -94,7 +96,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api';
-import { base, goFocus, announceTitle } from '../store';
+import { base, coveredBy, goFocus, announceTitle } from '../store';
+import Icon from '../components/Icon.vue';
 import { campaignNo, fmtDate, fmtRoi, fmtShort, fmtTime } from '../format';
 import SubstitutionsPanel from '../components/SubstitutionsPanel.vue';
 

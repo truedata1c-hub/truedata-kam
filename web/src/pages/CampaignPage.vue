@@ -28,6 +28,8 @@
         <span class="metaTag" data-focus="deadline" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
         <span class="metaTag"><Icon id="user-01" :size="12" />{{ c.owner.name }}</span>
         <span v-if="covering" class="metaTag purple"><Icon id="users-01" :size="12" />замещаю до {{ fmtDate(covering.to) }}</span>
+        <!-- Своя кампания, пока сотрудника замещают: напоминание, что с ней работает и заместитель (решение Сергея 11.12.2026). -->
+        <span v-for="x in coveredMe" :key="x.id" class="metaTag purple"><Icon id="users-01" :size="12" />замещает {{ x.name }} до {{ fmtDate(x.to) }}</span>
         <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
       </div>
       <div class="steps" data-focus="stage" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
@@ -214,7 +216,7 @@ import { cur } from '../store';
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
-import { base, coveringOf, go, announceTitle, refreshPending, openInPlatform, state } from '../store';
+import { base, coveredBy, coveringOf, go, announceTitle, refreshPending, openInPlatform, state } from '../store';
 import { useCommand } from '../command';
 import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from '../components/Icon.vue';
@@ -287,6 +289,7 @@ async function afterVersion(n: number, info?: { stage: string; tolerance: { with
 const has = (a: string) => c.value?.actions.includes(a) ?? false;
 // Ответственный КАМ (или ведущий кампанию, пока сеть без КАМа) — для него «Отменить кампанию» на виду.
 const covering = computed(() => coveringOf(c.value?.owner.id));
+const coveredMe = computed(() => (c.value && c.value.owner.id === state.me?.user_id ? coveredBy() : []));
 
 /** «Что изменилось» к предыдущей версии: суммы, ROI и бренды — считает сервер, здесь только текст. */
 const signedPct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %`;

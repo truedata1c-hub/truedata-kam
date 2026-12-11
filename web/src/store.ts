@@ -7,6 +7,8 @@ export interface Company {
   id: string; code: string; name: string; display_name: string; roles: string[]; permissions: string[]; scopes: string[];
   /** Кого пользователь замещает сегодня (ТЗ §9.5). */
   covering?: { user_id: string; name: string; to: string }[];
+  /** Кто замещает самого пользователя сегодня (решение Сергея 11.12.2026): плашка в портфеле, строки в карточке и «Согласовании». */
+  covered_by?: { id: string; deputy_id: string; name: string; to: string }[];
   country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 }
 export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string; embed_origins?: string[] }
@@ -47,6 +49,8 @@ export const company = computed(() => state.me?.companies.find((c) => c.id === s
 export const can = (p: string) => Boolean(company.value?.permissions.includes(p));
 export const isAdmin = computed(() => can('ADMIN'));
 /** Замещение сотрудника на сегодня: пользователь ведёт его кампании. */
+/** Кто замещает пользователя сегодня: «Ольга Морозова до 18.12.2026» (одно или несколько замещений). */
+export const coveredBy = () => company.value?.covered_by ?? [];
 export const coveringOf = (userId: string | null | undefined) => (userId ? company.value?.covering?.find((x) => x.user_id === userId) ?? null : null);
 export const base = () => `/clients/${state.companyId}`;
 const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' } as const;

@@ -213,7 +213,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
         `select s.user_id, u.display_name name, (upper(s.valid) - 1)::text "to" from kam.substitution s
            join kam.employee_profile u on u.client_id = s.client_id and u.id = s.user_id
           where s.client_id=$1 and s.deputy_id=$2 and s.valid @> current_date order by u.display_name`, [c.id, p.userId])).rows;
-      list.push({ ...c, tax_id_label: companies.TAX_ID[c.country].label, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort(), covering });
+      // Кто замещает самого пользователя сегодня: плашка «Вас замещает…» с кнопкой «Завершить замещение» (решение Сергея 11.12.2026).
+      const coveredBy = (await opts.db.query<{ id: string; deputy_id: string; name: string; to: string }>(
+        `select s.id, s.deputy_id, d.display_name name, (upper(s.valid) - 1)::text "to" from kam.substitution s
+           join kam.employee_profile d on d.client_id = s.client_id and d.id = s.deputy_id
+          where s.client_id=$1 and s.user_id=$2 and s.valid @> current_date order by d.display_name`, [c.id, p.userId])).rows;
+      list.push({ ...c, tax_id_label: companies.TAX_ID[c.country].label, roles: a.roleNames, permissions: [...a.permissions].sort(), scopes: [...a.scopes].sort(), covering, covered_by: coveredBy });
     }
     return { user_id: p.userId, email: p.email, display_name: p.displayName, must_change_password: p.mustChangePassword, via: p.via,
       platform_admin: p.platformAdmin, brand: brandOf(req), companies: list,

@@ -91,6 +91,7 @@ button.kpi:focus-visible { background: var(--hover); }
 .coverBanner { margin-bottom: 12px; }
 .coverLine { display: flex; align-items: flex-start; gap: 4px; font-size: 11px; line-height: 15px; font-weight: 500; color: var(--purple); }
 .coverLine .tdIcon { flex: none; margin-top: 1.5px; }
+.coveredNote { margin-top: 4px; }
 .headActions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 
 .steps { display: grid; grid-template-columns: repeat(5, auto); gap: 6px; margin-top: 14px; }

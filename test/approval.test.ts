@@ -596,3 +596,21 @@ test('ROI без оборота — прочерк, а не 0,0×: портфе�
   const pending = (await call(`${C(env)}/my-decisions`, { as: 'elena.sokolova' })).json.items.find((x: { campaign_id: string }) => x.campaign_id === cid);
   assert.equal(pending.roi, null);
 });
+
+test('11.12: отсутствующий видит, кто его замещает, и сам завершает замещение, назначенное руководителем', async () => {
+  const anna = await userId('anna.smirnova'), dmitry = await userId('dmitry.petrov');
+  const { d: today, e: till } = await one<{ d: string; e: string }>("select current_date::text d, (current_date + 3)::text e");
+  await env.db.query('delete from kam.substitution where client_id=$1 and user_id=$2', [env.demo, anna]);
+  const sub = await call(`${C(env)}/substitutions`, { as: 'elena.sokolova', body: { user_id: anna, deputy_id: dmitry, from: today, to: till } });
+  assert.equal(sub.status, 201, sub.body);
+  const meOf = async (who: string) => (await call('/api/kam/v1/me', { as: who })).json.companies.find((c: any) => c.id === env.demo);
+  const absent = await meOf('anna.smirnova');
+  assert.equal(absent.covered_by.length, 1);
+  assert.equal(absent.covered_by[0].name, 'Дмитрий Петров');
+  assert.equal(absent.covered_by[0].to, till);
+  assert.deepEqual((await meOf('dmitry.petrov')).covered_by, [], 'у заместителя плашки «Вас замещает» нет');
+  const end = await call(`${C(env)}/substitutions/${absent.covered_by[0].id}/end`, { as: 'anna.smirnova', body: {} });
+  assert.equal(end.status, 200, end.body);
+  assert.deepEqual((await meOf('anna.smirnova')).covered_by, [], 'после завершения плашка исчезает');
+  assert.deepEqual((await meOf('dmitry.petrov')).covering.filter((x: any) => x.user_id === anna), [], 'доступ заместителя закрыт с сегодняшнего дня');
+});

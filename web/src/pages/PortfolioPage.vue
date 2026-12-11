@@ -7,6 +7,7 @@
       </div>
       <button v-if="canCreate" class="tdBtn primary" @click="createDlg = true"><Icon id="plus" :size="15" /><span>Создать кампанию</span></button>
     </div>
+    <CoveredByBanner />
     <div v-for="x in company?.covering ?? []" :key="x.user_id" class="banner info coverBanner">
       <Icon id="users-01" :size="15" />
       <div><b>Замещение: {{ x.name }}</b>, по {{ fmtDate(x.to) }} включительно. Кампании этого сотрудника — в списке с пометкой «замещаю»: вы ведёте их и отправляете на согласование, а в истории кампании ваши действия отмечены «за» и именем отсутствующего.</div>
@@ -159,6 +160,7 @@ import { STAGES, STAGE_LABEL, STAGE_TONE, campaignNo, fmtDate, fmtRoi, fmtShort,
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
 import NewCampaignDialog from '../components/NewCampaignDialog.vue';
+import CoveredByBanner from '../components/CoveredByBanner.vue';
 
 interface Row {
   version: number | null; investment: number | null; turnover: number | null; roi: number | null;
