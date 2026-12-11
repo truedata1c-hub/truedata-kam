@@ -1,8 +1,8 @@
 <template>
   <!-- ТЗ v0.3: модель предложения задаётся на компанию; новая кампания запоминает её снимок, созданные кампании не меняются. -->
   <div v-if="form" class="panel settingsPanel">
-    <div class="panelTitle">Модель предложения</div>
-    <div class="note" style="margin: 4px 0 14px">Как КАМ вводит условия в версии предложения и как система считает оборот и инвестиции. Действует для новых кампаний; созданные кампании сохраняют модель, с которой их завели.</div>
+    <div class="panelTitle">Структура условий</div>
+    <div class="note" style="margin: 4px 0 14px">Как КАМ заполняет версию предложения: по брендам или по SKU, в рублях или в упаковках, инвестиции суммой или процентом. Действует для новых кампаний; созданные кампании сохраняют структуру, с которой их завели.</div>
 
     <div class="optGrid">
       <div>
@@ -59,7 +59,7 @@ async function load() {
 async function save() {
   if (await run(() => api.put(`${base()}/settings/offer-profile`, form.value))) {
     saved.value = JSON.stringify(form.value);
-    $q.notify({ type: 'positive', message: 'Сохранено. Модель применится к новым кампаниям.' });
+    $q.notify({ type: 'positive', message: 'Сохранено. Структура применится к новым кампаниям.' });
   }
 }
 onMounted(load);

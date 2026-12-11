@@ -259,7 +259,7 @@ export async function parsePositions(buf: Buffer, periods: Period[], profile: Po
   const sku = profile.rows === 'SKU', qty = profile.volume === 'QTY', pct = profile.invest === 'PCT';
   const marker = text(ws.getRow(1).getCell(1).value);
   if (marker !== `profile:${profile.rows}:${profile.volume}:${profile.invest}`) {
-    return { cells: [], issues: [{ row: 1, column: '', message: marker.startsWith('profile:') ? 'Шаблон другой модели предложения. Скачайте шаблон этой кампании заново.' : 'Это не шаблон позиций этой кампании. Скачайте шаблон заново.' }] };
+    return { cells: [], issues: [{ row: 1, column: '', message: marker.startsWith('profile:') ? 'Шаблон скачан при другой структуре условий. Скачайте шаблон этой кампании заново.' : 'Это не шаблон позиций этой кампании. Скачайте шаблон заново.' }] };
   }
   const known = new Set(periods.map((p) => p.key));
   const cols = new Map<number, { kind: 'volume' | 'investment' | 'pct'; period: string | null }>();

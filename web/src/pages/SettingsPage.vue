@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">Настройки</div>
-        <div class="note">Разделы настроек независимы, у каждого своё сохранение. Модель предложения, SKU и справочники цен действуют для новых кампаний.</div>
+        <div class="note">Разделы настроек независимы, у каждого своё сохранение. Структура условий, SKU и справочники цен действуют для новых кампаний.</div>
       </div>
     </div>
     <div class="tdTabs" role="tablist" aria-label="Разделы настроек" style="margin-bottom: 14px">
@@ -50,7 +50,7 @@ import SkuSettings from '../components/SkuSettings.vue';
 import PriceListSettings from '../components/PriceListSettings.vue';
 
 // ТЗ v0.3: модель предложения, SKU и справочники цен — настройки компании для администратора, без переписывания ядра.
-const TABS = [{ key: 'highlights', label: 'Сравнение с прошлым годом' }, { key: 'offer', label: 'Модель предложения' }, { key: 'skus', label: 'SKU' },
+const TABS = [{ key: 'highlights', label: 'Сравнение с прошлым годом' }, { key: 'offer', label: 'Структура условий' }, { key: 'skus', label: 'SKU' },
   { key: 'prices', label: 'Справочники цен' }, { key: 'mail', label: 'Почта' }, { key: 'backup', label: 'Резервные копии' }] as const;
 const tab = ref<(typeof TABS)[number]['key']>('highlights');
 

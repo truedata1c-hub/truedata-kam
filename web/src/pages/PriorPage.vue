@@ -11,7 +11,7 @@
       <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel {{ year }}</span></a>
       <button class="tdBtn primary" :disabled="uploading" @click="fileInput?.click()"><q-spinner v-if="uploading" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить {{ year }}</span></button>
       <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
-      <span class="note">Загрузка заменяет все данные выбранного года; при ошибках ничего не меняется. При модели «строки по SKU» шаблон — по SKU с упаковками, бренды считаются суммой.</span>
+      <span class="note">Загрузка заменяет все данные выбранного года; при ошибках ничего не меняется. При структуре условий «строки по SKU» шаблон — по SKU с упаковками, бренды считаются суммой.</span>
     </div>
     <div v-if="issues.length" class="banner error" style="margin-bottom: 12px">
       <Icon id="alert-triangle" :size="15" />

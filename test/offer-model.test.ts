@@ -195,7 +195,7 @@ test('v0.8.1: справочник цен меняется только ново
   }
 });
 
-test('v0.8.1: шаблон Excel по профилю — упаковки и процент по SKU; цена для сведения; шаблон другой модели отклоняется', async () => {
+test('v0.8.1: шаблон Excel по профилю — упаковки и процент по SKU; цена для сведения; шаблон при другой структуре условий отклоняется', async () => {
   await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
   try {
     const cid = await newCampaign(2047);
@@ -226,11 +226,11 @@ test('v0.8.1: шаблон Excel по профилю — упаковки и п�
     const mp2 = multipart({}, { name: 't.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
     const bad = (await env.app.inject({ method: 'POST', url: `${C(env)}/campaigns/${cid}/versions/parse`, headers: { ...mp2.headers, ...auth }, payload: mp2.payload })).json();
     assert.match(bad.issues[0].message, /целое число/);
-    // Шаблон, скачанный при другой модели, не принимается.
+    // Шаблон, скачанный при другой структуре условий, не принимается.
     ws.getRow(1).getCell(1).value = 'profile:BRAND:MONEY:PCT';
     const mp3 = multipart({}, { name: 't.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
     const other = (await env.app.inject({ method: 'POST', url: `${C(env)}/campaigns/${cid}/versions/parse`, headers: { ...mp3.headers, ...auth }, payload: mp3.payload })).json();
-    assert.match(other.issues[0].message, /другой модели/);
+    assert.match(other.issues[0].message, /другой структуре условий/);
   } finally {
     await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
   }
