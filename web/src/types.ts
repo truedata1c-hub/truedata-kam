@@ -46,10 +46,12 @@ export interface VersionBrand {
   /** ТЗ v0.3: разбивка бренда по SKU (строки по SKU); упаковки и процент инвестиций, если введены так. */
   skus?: VersionSku[];
 }
+export type PriorSkuView = PriorView & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null };
 export type PositionMoney = Money & { qty?: number | null; invest_pct?: number | null };
 export interface VersionSku {
   sku_id: string; name: string; code: string | null; price: number | null; cells: Record<string, PositionMoney>;
   total: Money & { roi: number | null; qty: number | null; invest_pct: number | null };
+  prior?: PriorSkuView | null;
 }
 export interface Version {
   number: number; latest: number; created_at: string; author: string; periods: Period[]; justification: string; comment: string;
@@ -81,7 +83,7 @@ export interface Draft {
   periods: Period[]; base_number: number | null;
   cells: { brand_id: string; period_key: string; investment: number; turnover: number; sku_id?: string | null; qty?: number | null; invest_pct?: number | null }[];
   /** ТЗ v0.3: профиль кампании; SKU с ценой справочника кампании (строки по SKU); справочник цен. */
-  profile?: OfferProfile; price_list?: PriceListRef | null; price_lists?: PriceListRef[]; campaign_price_list_id?: string | null;
+  profile?: OfferProfile; price_list?: PriceListRef | null; price_lists?: PriceListRef[]; campaign_price_list_id?: string | null; prior_sku?: Record<string, PriorSkuView>;
   skus?: { id: string; brand_id: string; brand: string; code: string | null; name: string; price: number | null }[];
   justification: string; prior: Record<string, PriorView | null>; prior_label: string;
   thresholds: Thresholds;

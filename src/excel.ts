@@ -387,3 +387,85 @@ export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promi
   });
   return { rows, issues };
 }
+
+// Прошлый год по SKU (ТЗ v0.3) ------------------------------------------------
+export const PRIOR_SKU_SHEET = 'Прошлый год по SKU';
+export const priorSkuColumns = (sign = '₽') => ['Сеть', 'Бренд', 'SKU', 'Код', 'Год', 'Квартал', 'План, уп.', 'Факт, уп.',
+  `План инвестиций, ${sign}`, `Факт инвестиций, ${sign}`, `План оборота, ${sign}`, `Факт оборота, ${sign}`];
+const SKU_VALS = ['plan_qty', 'fact_qty', 'plan_investment', 'fact_investment', 'plan_turnover', 'fact_turnover'] as const;
+export interface PriorSkuRowOut {
+  network: string; brand: string; sku: string; code: string; year: number; quarter: number; row: number;
+  plan_qty: number | null; fact_qty: number | null; plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null;
+}
+
+export async function priorSkuTemplate(o: { year: number; rows: Omit<PriorSkuRowOut, 'row'>[]; networks: string[]; skus: { brand: string; name: string; code: string | null }[]; currency?: Currency }): Promise<Buffer> {
+  const cur = o.currency ?? 'RUB';
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(PRIOR_SKU_SHEET, { views: [{ state: 'frozen', ySplit: 1 }] });
+  ws.addRow(priorSkuColumns(CURRENCY_SIGN[cur]));
+  ws.getRow(1).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
+  ws.getRow(1).height = 32;
+  [24, 20, 34, 12, 8, 9, 12, 12, 18, 18, 18, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; if (i >= 6) ws.getColumn(i + 1).numFmt = i < 8 ? '#,##0' : MONEY; });
+  for (const r of o.rows) ws.addRow([r.network, r.brand, r.sku, r.code || null, r.year, r.quarter, ...SKU_VALS.map((k) => r[k])]);
+  const ref = wb.addWorksheet('Справочники');
+  ref.addRow(['Сети', 'Бренд', 'SKU', 'Код']);
+  ref.getRow(1).font = { bold: true };
+  for (let i = 0; i < Math.max(o.networks.length, o.skus.length); i++) ref.addRow([o.networks[i] ?? null, o.skus[i]?.brand ?? null, o.skus[i]?.name ?? null, o.skus[i]?.code ?? null]);
+  [30, 22, 36, 14].forEach((w, i) => { ref.getColumn(i + 1).width = w; });
+  const info = wb.addWorksheet('Как заполнять');
+  info.getColumn(1).width = 100;
+  for (const line of [
+    `План и факт ${o.year} года по сети, SKU и кварталу`,
+    '',
+    'Одна строка — сеть × SKU × квартал. SKU ищется по коду, если он указан, иначе по бренду и названию — как на листе «Справочники».',
+    `Упаковки — целые числа; суммы ${CURRENCY_IN[cur]}; пустая ячейка — данных нет.`,
+    'Строки по брендам система посчитает суммой SKU. Загрузка заменяет все данные выбранного года.',
+  ]) info.addRow([line]);
+  info.getRow(1).font = { bold: true };
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+/** Есть ли в книге лист прошлого года по SKU — тогда загрузка идёт по SKU. */
+export async function hasPriorSkuSheet(buf: Buffer): Promise<boolean> {
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return false; }
+  return Boolean(wb.getWorksheet(PRIOR_SKU_SHEET));
+}
+
+export async function parsePriorSku(buf: Buffer, currency: Currency = 'RUB'): Promise<{ rows: PriorSkuRowOut[]; issues: ParseIssue[] }> {
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
+  const ws = wb.getWorksheet(PRIOR_SKU_SHEET);
+  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: `В файле нет листа «${PRIOR_SKU_SHEET}».` }] };
+  const head = [1, 2, 3, 5, 6].map((i) => text(ws.getRow(1).getCell(i).value).toLowerCase());
+  if (head.join('|') !== 'сеть|бренд|sku|год|квартал') {
+    return { rows: [], issues: [{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: ' + priorSkuColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };
+  }
+  const wrong = currencyIssue(ws, currency, [9, 10, 11, 12], 2);
+  if (wrong) return { rows: [], issues: [wrong] };
+  const rows: PriorSkuRowOut[] = [];
+  const issues: ParseIssue[] = [];
+  ws.eachRow((row, r) => {
+    if (r < 2) return;
+    const network = text(row.getCell(1).value), brand = text(row.getCell(2).value), sku = text(row.getCell(3).value), code = text(row.getCell(4).value);
+    if (!network && !brand && !sku && !code) return;
+    const year = num(row.getCell(5).value), quarter = num(row.getCell(6).value);
+    if (!network) issues.push({ row: r, column: 'A', message: 'Не указана сеть.' });
+    if (!sku && !code) issues.push({ row: r, column: 'C', message: 'Не указан SKU или код.' });
+    if (typeof year !== 'number' || !Number.isInteger(year)) issues.push({ row: r, column: 'E', message: 'Год — целое число.' });
+    if (typeof quarter !== 'number' || ![1, 2, 3, 4].includes(quarter)) issues.push({ row: r, column: 'F', message: 'Квартал — 1, 2, 3 или 4.' });
+    const vals: (number | null)[] = [];
+    SKU_VALS.forEach((k, i) => {
+      const col = String.fromCharCode(71 + i);
+      const v = num(row.getCell(7 + i).value);
+      const isQty = k.endsWith('_qty');
+      if (v === 'formula') { issues.push({ row: r, column: col, message: FORMULA_MESSAGE }); vals.push(null); }
+      else if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > 1e12))) { issues.push({ row: r, column: col, message: isQty ? 'Упаковки — неотрицательное целое число.' : 'Сумма — неотрицательное число не больше триллиона.' }); vals.push(null); }
+      else if (typeof v === 'number' && isQty && !Number.isInteger(v)) { issues.push({ row: r, column: col, message: 'Упаковки — целое число.' }); vals.push(null); }
+      else vals.push(v === null ? null : isQty ? v : Math.round(v * 100) / 100);
+    });
+    rows.push({ network, brand, sku, code, year: Number(year), quarter: Number(quarter), row: r,
+      plan_qty: vals[0]!, fact_qty: vals[1]!, plan_investment: vals[2]!, fact_investment: vals[3]!, plan_turnover: vals[4]!, fact_turnover: vals[5]! });
+  });
+  return { rows, issues };
+}

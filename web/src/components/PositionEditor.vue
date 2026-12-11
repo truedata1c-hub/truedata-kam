@@ -113,7 +113,7 @@
                   <td v-if="isPct" class="cellIn pctIn"><input :value="pct[r.id] ?? ''" inputmode="decimal" :aria-label="`${r.name}, инвестиции в процентах`"
                          @input="(e) => (pct[r.id] = groupNumberText((e.target as HTMLInputElement).value, 4))" /></td>
                   <td v-if="isPct" class="num">{{ fmtNum(rowTotal(r).investment) }}</td>
-                  <td class="num muted">{{ bySku ? '' : fmtNum(priorOf(r.brand_id)) }}</td>
+                  <td class="num muted">{{ bySku ? skuPriorText(r.id) : fmtNum(priorOf(r.brand_id)) }}</td>
                   <td :class="{ noteIn: !bySku }"><input v-if="!bySku" v-model="notes[r.brand_id]" maxlength="1000" placeholder="—" :aria-label="`Комментарий: ${r.name}`" /></td>
                   <td class="actionCell"><button class="iconBtn" :aria-label="`Убрать ${r.name}`" @click="removeRow(r.id)"><Icon id="trash-01" :size="15" /></button></td>
                 </tr>
@@ -282,6 +282,13 @@ const groups = computed(() => {
 });
 
 const prior = (b: string): PriorView | null => draft.value?.prior[b] ?? null;
+// Факт прошлого года по SKU: в упаковках, когда ячейки — упаковки; иначе в деньгах.
+function skuPriorText(id: string) {
+  const p = draft.value?.prior_sku?.[id];
+  if (!p) return '—';
+  if (editing.value === 'qty') return p.fact_qty === null ? '—' : `${fmtInt(p.fact_qty)} уп.`;
+  return fmtNum(shownMoney.value === 'investment' ? p.fact_investment : p.fact_turnover);
+}
 const priorOf = (b: string) => { const p = prior(b); return p ? (shownMoney.value === 'investment' ? p.fact_investment : p.fact_turnover) : null; };
 const priorTotal = computed<PriorView | null>(() => {
   const ps = [...new Set(rows.value.map((r) => r.brand_id))].map(prior).filter((p): p is PriorView => Boolean(p));

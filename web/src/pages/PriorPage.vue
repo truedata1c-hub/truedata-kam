@@ -11,7 +11,7 @@
       <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel {{ year }}</span></a>
       <button class="tdBtn primary" :disabled="uploading" @click="fileInput?.click()"><q-spinner v-if="uploading" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить {{ year }}</span></button>
       <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
-      <span class="note">Загрузка заменяет все данные выбранного года; при ошибках ничего не меняется.</span>
+      <span class="note">Загрузка заменяет все данные выбранного года; при ошибках ничего не меняется. При модели «строки по SKU» шаблон — по SKU с упаковками, бренды считаются суммой.</span>
     </div>
     <div v-if="issues.length" class="banner error" style="margin-bottom: 12px">
       <Icon id="alert-triangle" :size="15" />
@@ -118,7 +118,7 @@ import TdSelect from '../components/TdSelect.vue';
 interface Sums { plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null }
 type Metric = keyof Sums;
 interface Change { network_id: string; brand_id: string; network: string; brand: string; quarter: number; kind: 'changed' | 'added' | 'removed'; metric: Metric | null; before: number | null; after: number | null }
-interface Report { year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number; changes: Change[]; changes_total: number; touched: ([string, string] | [string, string, number])[]; at?: string; by?: string }
+interface Report { year: number; rows: number; replaced: number; changed_rows: number; added: number; removed: number; changes: Change[]; changes_total: number; touched: ([string, string] | [string, string, number])[]; at?: string; by?: string; sku_rows?: number }
 interface Summary {
   year: number; years: { year: number; rows: number }[];
   networks: ({ network_id: string; network: string; brands: number } & Sums)[];
@@ -200,7 +200,8 @@ async function onFile(e: Event) {
     form.append('year', year.value);
     form.append('file', f);
     const r = await api.upload<Report>(`${base()}/prior-periods/import`, form);
-    $q.notify({ type: 'positive', message: `Загружено строк: ${r.data.rows}` });
+    // Загрузка по SKU (ТЗ v0.3): строки брендов посчитаны суммой SKU.
+    $q.notify({ type: 'positive', message: r.data.sku_rows ? `Загружено строк SKU: ${r.data.sku_rows}; по брендам — ${r.data.rows}` : `Загружено строк: ${r.data.rows}` });
     await load();
     // Сразу после загрузки — список изменений открыт, затронутые сети развёрнуты.
     showChanges.value = r.data.changes_total > 0;

@@ -228,6 +228,26 @@ async function priorFor(q: Q, clientId: string, networkId: string, from: string,
   return { byBrand, byBrandQuarter, label: years.length === 1 ? `${years[0]}` : `${years[0]}–${years[years.length - 1]}` };
 }
 
+/** Прошлый год по SKU (ТЗ v0.3): деньги и упаковки за те же кварталы годом раньше; выполнение — в упаковках, если есть план и факт в упаковках. */
+type PriorSkuView = ReturnType<typeof priorView> & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null };
+async function priorSkuFor(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<Map<string, PriorSkuView>> {
+  const qs = quartersOf(yearBack(from), yearBack(to));
+  const out = new Map<string, PriorSkuView>();
+  if (!qs.length) return out;
+  const { rows } = await q.query<{ sku_id: string; plan_qty: number | null; fact_qty: number | null } & PriorAgg>(
+    `select sku_id, sum(plan_qty)::float8 plan_qty, sum(fact_qty)::float8 fact_qty,
+            sum(plan_investment)::float8 plan_investment, sum(fact_investment)::float8 fact_investment,
+            sum(plan_turnover)::float8 plan_turnover, sum(fact_turnover)::float8 fact_turnover
+       from kam.prior_period_sku where client_id=$1 and network_id=$2 and (year, quarter) in (select * from unnest($3::int[], $4::int[]))
+      group by sku_id`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
+  for (const r of rows) {
+    const view = priorView(r)!;
+    out.set(r.sku_id, { ...view, plan_qty: r.plan_qty, fact_qty: r.fact_qty,
+      execution_qty_pct: r.plan_qty && r.fact_qty !== null ? Math.round((r.fact_qty / r.plan_qty) * 1000) / 10 : null });
+  }
+  return out;
+}
+
 /** Бренд-менеджер (область «свои бренды», без права вести кампанию) видит свои бренды подробно, остальные — итогом. */
 async function brandLimit(q: Q, ctx: Ctx, ownerId: string | null): Promise<Set<string> | null> {
   const s = ctx.access.scopes;
@@ -297,6 +317,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     `select d.id, d.kind, d.file_name, d.archived_at from kam.offer_version_document vd join kam.document d on d.client_id = vd.client_id and d.id = vd.document_id
       where vd.client_id=$1 and vd.version_id=$2 order by d.file_name`, [ctx.clientId, v.id]);
   const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to);
+  const priorSku = cells.some((x) => x.sku_id) ? await priorSkuFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, PriorSkuView>();
   const t = await thresholds(ctx.db, ctx.clientId);
   const limit = await brandLimit(ctx.db, ctx, c.owner_id);
   const quarterly = v.periods.every((p) => /-Q[1-4]$/.test(p.key));
@@ -347,7 +368,8 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
       total: { investment: inv, turnover: turn, roi: roi(inv, turn), qty: qtySum(Object.values(r.cells)) },
       skus: [...r.skus.values()].map((x) => {
         const si = money(Object.values(x.cells).reduce((a, c) => a + c.investment, 0)), st = money(Object.values(x.cells).reduce((a, c) => a + c.turnover, 0));
-        return { ...x, total: { investment: si, turnover: st, roi: roi(si, st), qty: qtySum(Object.values(x.cells)), invest_pct: st ? Math.round(si / st * 10000) / 100 : null } };
+        return { ...x, prior: priorSku.get(x.sku_id) ?? null,
+          total: { investment: si, turnover: st, roi: roi(si, st), qty: qtySum(Object.values(x.cells)), invest_pct: st ? Math.round(si / st * 10000) / 100 : null } };
       }),
       previous: prevByKey.get(k) ?? null,
       prior: pv, period_prior: periodPrior,
@@ -435,8 +457,9 @@ export async function versionDraft(ctx: Ctx, campaignId: string, priceListId?: s
        from kam.sku s join kam.brand b on b.client_id = s.client_id and b.id = s.brand_id
        left join kam.price_list_item i on i.client_id = s.client_id and i.price_list_id = $2 and i.sku_id = s.id
       where s.client_id=$1 and not s.archived and not b.archived order by b.name, s.name`, [ctx.clientId, list?.id ?? null])).rows : [];
+  const priorSku = profile.rows === 'SKU' ? Object.fromEntries(await priorSkuFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to)) : {};
   return {
-    profile, skus, price_list: list, price_lists: priceLists, campaign_price_list_id: meta?.price_list_id ?? null,
+    profile, skus, price_list: list, price_lists: priceLists, campaign_price_list_id: meta?.price_list_id ?? null, prior_sku: priorSku,
     periods, base_number: latest?.number ?? null, cells: cells.filter((x) => !skip.has(x.brand_id)), justification: latest?.justification ?? '',
     prior: Object.fromEntries(Object.entries(priorBrands).filter(([k]) => !skip.has(k))), prior_label: prior.label,
     archived_brands: archived, thresholds: await thresholds(ctx.db, ctx.clientId),

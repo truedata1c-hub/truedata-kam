@@ -231,3 +231,36 @@ test('v0.8.1: шаблон Excel по профилю — упаковки и п�
     await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
   }
 });
+
+test('v0.8.1: прошлый год по SKU — упаковки и деньги; строки брендов — сумма SKU; факт SKU в черновике', async () => {
+  const sku = await one<{ id: string; brand_id: string }>("select id, brand_id from kam.sku where client_id=$1 and code='KV-10'", [env.demo]);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Прошлый год по SKU');
+  ws.addRow(['Сеть', 'Бренд', 'SKU', 'Код', 'Год', 'Квартал', 'План, уп.', 'Факт, уп.', 'План инвестиций, ₽', 'Факт инвестиций, ₽', 'План оборота, ₽', 'Факт оборота, ₽']);
+  ws.addRow(['Ригла', 'Кардиовел', '', 'KV-10', 2047, 1, 1000, 900, 10000, 9000, 200000, 180000]);
+  ws.addRow(['Ригла', 'Кардиовел', 'Кардиовел табл. 20 мг №30', '', 2047, 1, null, null, 5000, 5000, 100000, 90000]);
+  const mp = multipart({ year: '2047' }, { name: 'p.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+  const r = await env.app.inject({ method: 'POST', url: `${C(env)}/prior-periods/import`, headers: { ...mp.headers, authorization: `Bearer ${env.tokens.admin}` }, payload: mp.payload });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().sku_rows, 2);
+  const brand = await one<{ fi: string; ft: string }>(
+    `select fact_investment::text fi, fact_turnover::text ft from kam.prior_period where client_id=$1 and brand_id=$2 and year=2047 and quarter=1`, [env.demo, sku.brand_id]);
+  assert.equal(brand.fi, '14000.00'); assert.equal(brand.ft, '270000.00');
+  await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
+  try {
+    const cid = await newCampaign(2048);
+    const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'anna.smirnova' })).json;
+    const p = draft.prior_sku[sku.id];
+    assert.equal(p.fact_qty, 900); assert.equal(p.execution_qty_pct, 90); assert.equal(p.fact_turnover, 180000);
+    // Загрузка по брендам заменяет и строки SKU года.
+    const wb2 = new ExcelJS.Workbook();
+    const w2 = wb2.addWorksheet('Данные прошлого года');
+    w2.addRow(['Сеть', 'Бренд', 'Год', 'Квартал', 'План инвестиций, ₽', 'Факт инвестиций, ₽', 'План оборота, ₽', 'Факт оборота, ₽']);
+    w2.addRow(['Ригла', 'Кардиовел', 2047, 1, 1, 1, 1, 1]);
+    const mp2 = multipart({ year: '2047' }, { name: 'p.xlsx', content: Buffer.from(await wb2.xlsx.writeBuffer()) });
+    assert.equal((await env.app.inject({ method: 'POST', url: `${C(env)}/prior-periods/import`, headers: { ...mp2.headers, authorization: `Bearer ${env.tokens.admin}` }, payload: mp2.payload })).statusCode, 200);
+    assert.equal((await one<{ n: number }>('select count(*)::int n from kam.prior_period_sku where client_id=$1 and year=2047', [env.demo])).n, 0);
+  } finally {
+    await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
+  }
+});

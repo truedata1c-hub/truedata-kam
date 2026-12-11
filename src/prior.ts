@@ -9,7 +9,8 @@ import { withTx } from './db.js';
 import { ApiError, invalid, required } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
 import { type CommandResult, audit } from './commands.js';
-import { parsePrior, priorTemplate, type ParseIssue } from './excel.js';
+import { hasPriorSkuSheet, parsePrior, parsePriorSku, priorSkuTemplate, priorTemplate, type ParseIssue } from './excel.js';
+import { offerProfile } from './settings.js';
 
 const yearOf = (v: unknown) => {
   const y = Number(v);
@@ -33,6 +34,8 @@ export interface ImportReport {
   /** Затронутые загрузкой ячейки «сеть · бренд · квартал»; в отчётах до v0.7.12 — только «сеть · бренд». */
   touched: [string, string, number][];
   at?: string; by?: string;
+  /** Загрузка по SKU: сколько строк SKU сохранено (строки брендов — их сумма). */
+  sku_rows?: number;
 }
 const CHANGES_SHOWN = 50;
 const same = (a: number | null, b: number | null) => (a === null || b === null ? a === b : Math.abs(a - b) < 0.005);
@@ -109,6 +112,20 @@ export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {
        join kam.brand b on b.client_id = p.client_id and b.id = p.brand_id
       where p.client_id=$1 and p.year=$2 order by n.name, b.name, p.quarter`, [ctx.clientId, y]);
   const networks = (await ctx.db.query<{ name: string }>('select name from kam.network where client_id=$1 and not archived order by name', [ctx.clientId])).rows.map((r) => r.name);
+  // ТЗ v0.3: модель «строки по SKU» — шаблон по SKU с упаковками; строки брендов посчитаются суммой.
+  if ((await offerProfile(ctx.db, ctx.clientId)).rows === 'SKU') {
+    const skuRows = (await ctx.db.query(
+      `select n.name network, b.name brand, s.name sku, coalesce(s.code, '') code, p.year, p.quarter,
+              p.plan_qty::float8 plan_qty, p.fact_qty::float8 fact_qty, p.plan_investment::float8 plan_investment, p.fact_investment::float8 fact_investment,
+              p.plan_turnover::float8 plan_turnover, p.fact_turnover::float8 fact_turnover
+         from kam.prior_period_sku p join kam.network n on n.client_id = p.client_id and n.id = p.network_id
+         join kam.sku s on s.client_id = p.client_id and s.id = p.sku_id join kam.brand b on b.client_id = p.client_id and b.id = p.brand_id
+        where p.client_id=$1 and p.year=$2 order by n.name, b.name, s.name, p.quarter`, [ctx.clientId, y])).rows;
+    const skus = (await ctx.db.query<{ brand: string; name: string; code: string | null }>(
+      `select b.name brand, s.name, s.code from kam.sku s join kam.brand b on b.client_id=s.client_id and b.id=s.brand_id
+        where s.client_id=$1 and not s.archived and not b.archived order by b.name, s.name`, [ctx.clientId])).rows;
+    return priorSkuTemplate({ year: y, rows: skuRows, networks, skus, currency: await currencyOf(ctx.db, ctx.clientId) });
+  }
   const brands = (await ctx.db.query<{ name: string }>('select name from kam.brand where client_id=$1 and not archived order by name', [ctx.clientId])).rows.map((r) => r.name);
   return priorTemplate({ year: y, rows, networks, brands, currency: await currencyOf(ctx.db, ctx.clientId) });
 }
@@ -122,8 +139,11 @@ export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<Command
   const year = yearOf((part.fields.year as { value?: unknown } | undefined)?.value);
   const buf = await part.toBuffer();
   if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ. Выберите файл меньшего размера.', {}, 'file');
-  const { rows, issues } = await parsePrior(buf, await currencyOf(ctx.db, ctx.clientId));
+  const currency = await currencyOf(ctx.db, ctx.clientId);
+  const bySku = await hasPriorSkuSheet(buf);
   const nets = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.network where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
+  if (bySku) return importSku(ctx, buf, year, currency, nets);
+  const { rows, issues } = await parsePrior(buf, currency);
   const brands = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
   const seen = new Set<string>();
   const ready: { network_id: string; brand_id: string; quarter: number; vals: (number | null)[] }[] = [];
@@ -139,8 +159,52 @@ export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<Command
     seen.add(k);
     ready.push({ network_id: n, brand_id: b, quarter: r.quarter, vals: [r.plan_investment, r.fact_investment, r.plan_turnover, r.fact_turnover] });
   }
-  if (issues.length) return { status: 422, body: { error: { code: 'IMPORT_ERRORS', message: `Найдено ошибок: ${issues.length}. Данные не изменены.`, field: 'file', details: { issues: issues.slice(0, 200) as ParseIssue[] } } } };
+  if (issues.length) return importErrors(issues);
   if (!ready.length) throw invalid('file', 'В файле нет строк с данными.', 'EMPTY_IMPORT');
+  return replaceYear(ctx, year, ready, null);
+}
+
+const importErrors = (issues: ParseIssue[]): CommandResult =>
+  ({ status: 422, body: { error: { code: 'IMPORT_ERRORS', message: `Найдено ошибок: ${issues.length}. Данные не изменены.`, field: 'file', details: { issues: issues.slice(0, 200) } } } });
+
+type SkuReady = { network_id: string; brand_id: string; sku_id: string; quarter: number; vals: (number | null)[] };
+
+/** Загрузка по SKU (ТЗ v0.3): строки SKU сохраняются, строки брендов — их сумма; отчёт об изменениях — по брендам, как раньше. */
+async function importSku(ctx: Ctx, buf: Buffer, year: number, currency: Parameters<typeof parsePriorSku>[1], nets: Map<string, string>): Promise<CommandResult> {
+  const { rows, issues } = await parsePriorSku(buf, currency);
+  const skus = (await ctx.db.query<{ id: string; brand_id: string; brand: string; name: string; code: string | null }>(
+    'select s.id, s.brand_id, b.name brand, s.name, s.code from kam.sku s join kam.brand b on b.client_id=s.client_id and b.id=s.brand_id where s.client_id=$1', [ctx.clientId])).rows;
+  const byCode = new Map(skus.filter((x) => x.code).map((x) => [x.code!.toLowerCase(), x]));
+  const byName = new Map(skus.map((x) => [`${x.brand.toLowerCase()}|${x.name.toLowerCase()}`, x]));
+  const seen = new Set<string>();
+  const skuReady: SkuReady[] = [];
+  for (const r of rows) {
+    const n = nets.get(r.network.toLowerCase());
+    const sku = (r.code ? byCode.get(r.code.toLowerCase()) : undefined) ?? byName.get(`${r.brand.toLowerCase()}|${r.sku.toLowerCase()}`);
+    if (r.network && !n) issues.push({ row: r.row, column: 'A', message: `Сеть «${r.network}» не найдена.` });
+    if ((r.sku || r.code) && !sku) issues.push({ row: r.row, column: r.code ? 'D' : 'C', message: `SKU «${r.code || r.sku}» не найден в справочнике SKU.` });
+    if (Number.isInteger(r.year) && r.year !== year) issues.push({ row: r.row, column: 'E', message: `Год ${r.year} не совпадает с выбранным (${year}).` });
+    if (!n || !sku) continue;
+    const k = `${n}|${sku.id}|${r.quarter}`;
+    if (seen.has(k)) issues.push({ row: r.row, column: '', message: 'Повтор: эта сеть, SKU и квартал уже есть выше.' });
+    seen.add(k);
+    skuReady.push({ network_id: n, brand_id: sku.brand_id, sku_id: sku.id, quarter: r.quarter,
+      vals: [r.plan_qty, r.fact_qty, r.plan_investment, r.fact_investment, r.plan_turnover, r.fact_turnover] });
+  }
+  if (issues.length) return importErrors(issues);
+  if (!skuReady.length) throw invalid('file', 'В файле нет строк с данными.', 'EMPTY_IMPORT');
+  // Бренд = сумма SKU по сети и кварталу; пустое у всех SKU — пусто у бренда.
+  const agg = new Map<string, { network_id: string; brand_id: string; quarter: number; vals: (number | null)[] }>();
+  for (const r of skuReady) {
+    const k = `${r.network_id}|${r.brand_id}|${r.quarter}`;
+    const a = agg.get(k) ?? { network_id: r.network_id, brand_id: r.brand_id, quarter: r.quarter, vals: [null, null, null, null] };
+    r.vals.slice(2).forEach((v, i) => { if (v !== null) a.vals[i] = Math.round(((a.vals[i] ?? 0) + v) * 100) / 100; });
+    agg.set(k, a);
+  }
+  return replaceYear(ctx, year, [...agg.values()], skuReady);
+}
+
+async function replaceYear(ctx: Ctx, year: number, ready: { network_id: string; brand_id: string; quarter: number; vals: (number | null)[] }[], skuReady: SkuReady[] | null): Promise<CommandResult> {
   return withTx(ctx.db, async (tx: Tx) => {
     const old = (await tx.query<{ network_id: string; brand_id: string; quarter: number } & Record<Metric, string | null>>(
       `select network_id, brand_id, quarter, ${METRICS.join(', ')} from kam.prior_period where client_id=$1 and year=$2`, [ctx.clientId, year])).rows;
@@ -158,6 +222,16 @@ export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<Command
        select $1, x.network_id, x.brand_id, $2, x.quarter, x.v[1], x.v[2], x.v[3], x.v[4], $3
          from jsonb_to_recordset($4::jsonb) as x(network_id uuid, brand_id uuid, quarter int, v numeric[])`,
       [ctx.clientId, year, ctx.principal.userId, JSON.stringify(ready.map((r) => ({ network_id: r.network_id, brand_id: r.brand_id, quarter: r.quarter, v: r.vals })))]);
+    // Загрузка по брендам заменяет и строки SKU года: иначе SKU расходились бы с брендами.
+    await tx.query('delete from kam.prior_period_sku where client_id=$1 and year=$2', [ctx.clientId, year]);
+    if (skuReady) {
+      await tx.query(
+        `insert into kam.prior_period_sku(client_id, network_id, brand_id, sku_id, year, quarter, plan_qty, fact_qty, plan_investment, fact_investment, plan_turnover, fact_turnover, loaded_by)
+         select $1, x.network_id, x.brand_id, x.sku_id, $2, x.quarter, x.v[1], x.v[2], x.v[3], x.v[4], x.v[5], x.v[6], $3
+           from jsonb_to_recordset($4::jsonb) as x(network_id uuid, brand_id uuid, sku_id uuid, quarter int, v numeric[])`,
+        [ctx.clientId, year, ctx.principal.userId, JSON.stringify(skuReady.map((r) => ({ network_id: r.network_id, brand_id: r.brand_id, sku_id: r.sku_id, quarter: r.quarter, v: r.vals })))]);
+      report.sku_rows = skuReady.length;
+    }
     await audit(tx, ctx, { entityType: 'prior_period', action: 'IMPORT', before: { year, rows: before.size }, after: report });
     return { status: 200, body: report };
   });

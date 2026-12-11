@@ -42,7 +42,9 @@
             <div v-if="subOf(k.cells[p.key])" class="cellSub">{{ subOf(k.cells[p.key]) }}</div>
           </td>
           <td class="num total"><div>{{ totalText(k.total) }}</div><div v-if="subOf(k.total)" class="cellSub">{{ subOf(k.total) }}</div></td>
-          <td colspan="3" />
+          <td class="num">{{ k.prior ? priorText(k.prior) : '—' }}<div v-if="k.prior && skuPriorSub(k.prior)" class="cellSub">{{ skuPriorSub(k.prior) }}</div></td>
+          <td class="num">{{ k.prior ? changeText({ total: k.total, prior: k.prior }) : '—' }}</td>
+          <td />
         </tr>
         </template>
         <tr v-if="version.prior_missing" class="missing">
@@ -79,7 +81,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { Money, PositionMoney, PriorView, Version } from '../types';
+import type { Money, PositionMoney, PriorSkuView, PriorView, Version } from '../types';
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
 
 const props = defineProps<{ version: Version; metric: 'investment' | 'turnover' | 'roi' }>();
@@ -93,6 +95,11 @@ function subOf(m: PositionMoney | undefined) {
   if (props.metric === 'turnover' && typeof m.qty === 'number') return `${nfInt.format(m.qty)} уп.`;
   if (props.metric === 'investment' && typeof m.invest_pct === 'number') return `${nfPct.format(m.invest_pct)} %`;
   return '';
+}
+/** Подстрочник прошлого года по SKU: упаковки и выполнение в упаковках (ТЗ v0.3: в единицах ввода). */
+function skuPriorSub(p: PriorSkuView) {
+  if (props.metric !== 'turnover' || p.fact_qty === null) return '';
+  return `${nfInt.format(p.fact_qty)} уп.${p.execution_qty_pct !== null ? ` · выполнение ${fmtPct(p.execution_qty_pct)}` : ''}`;
 }
 const roiOf = (m: Money | undefined) => (m ? roiOfMoney(m.investment, m.turnover) : null);
 const wrap = ref<HTMLElement | null>(null);
