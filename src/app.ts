@@ -20,6 +20,7 @@ import * as prior from './prior.js';
 import * as settings from './settings.js';
 import * as offer from './offer.js';
 import * as linked from './linked.js';
+import * as offboarding from './offboarding.js';
 import * as routeTemplates from './routes.js';
 import * as approval from './approval.js';
 import * as notifications from './notify.js';
@@ -476,6 +477,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return { ok: true, client_id: ctx.clientId, display_name: t.name };
   });
   app.post(`${C}/users/:id/password-reset`, command((tx, ctx, req) => admin.resetPassword(tx, ctx, param(req, 'id'))));
+  // Отключение сотрудника с передачей подчинённых, сетей и шагов (решение Сергея 11.12.2026).
+  app.get(`${C}/users/:id/offboarding`, async (req) => offboarding.offboardingInfo(await ctxOf(req), param(req, 'id')));
+  app.post(`${C}/users/:id/offboard`, command((tx, ctx, req) => offboarding.offboard(tx, ctx, param(req, 'id'), body(req))));
   app.put(`${C}/users/:id/manager`, command((tx, ctx, req) => admin.setManager(tx, ctx, param(req, 'id'), body(req))));
   app.post(`${C}/users/:id/assignments`, command((tx, ctx, req) => admin.addAssignment(tx, ctx, param(req, 'id'), body(req))));
   app.post(`${C}/assignments/:id/end`, command((tx, ctx, req) => admin.endAssignment(tx, ctx, param(req, 'id'), body(req))));

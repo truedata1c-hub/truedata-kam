@@ -94,7 +94,7 @@
         <template v-else>
           <div class="stack">
             <label class="choice" :class="{ on: active }"><input v-model="active" type="checkbox" :disabled="user.me" />
-              <span><b>Доступ к модулю включён</b><small>Отключённый сотрудник не может войти ни из платформы, ни по паролю.</small></span></label>
+              <span><b>Доступ к модулю включён</b><small>Отключённый сотрудник не может войти ни из платформы, ни по паролю. Перед отключением откроется окно передачи подчинённых, сетей и шагов согласования.</small></span></label>
             <div v-if="!user.me && !user.sso" class="toolbar">
               <button class="tdBtn" :disabled="busy" @click="resetPassword"><Icon id="lock-01" :size="15" /><span>Выдать временный пароль</span></button>
               <span v-if="tempPassword" class="mono panel" style="padding: 6px 10px">{{ tempPassword }}</span>
@@ -107,10 +107,11 @@
       <div class="dlgFoot">
         <button v-close-popup class="tdBtn">Закрыть</button>
         <button v-if="tab === 'profile'" form="employee-profile" type="submit" class="tdBtn primary" :disabled="busy || !nameChanged">Сохранить</button>
-        <button v-if="tab === 'roles' || tab === 'access'" class="tdBtn primary" :disabled="busy" @click="saveMain">Сохранить</button>
+        <button v-if="tab === 'roles' || tab === 'access'" class="tdBtn primary" :class="{ danger: user.active && !active }" :disabled="busy" @click="saveMain">{{ user.active && !active ? 'Отключить…' : 'Сохранить' }}</button>
         <button v-if="tab === 'manager'" class="tdBtn primary" :disabled="busy" @click="saveManager">Назначить</button>
       </div>
     </div>
+    <OffboardDialog v-if="offboarding" :user="user" :users="users" @close="offboarding = false" @done="offboarded" />
   </q-dialog>
 </template>
 
@@ -125,6 +126,7 @@ import type { Role, User } from '../types';
 import Icon from './Icon.vue';
 import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';
+import OffboardDialog from './OffboardDialog.vue';
 
 const props = defineProps<{ user: User; users: User[]; roles: Role[] }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -179,10 +181,16 @@ async function saveProfile() {
   done('ФИО сохранено');
   if (props.user.me) await loadMe(state.companyId);
 }
+// Отключение — через окно передачи: подчинённые, сети, открытые шаги и шаблоны не должны повиснуть (решение Сергея 11.12.2026).
+const offboarding = ref(false);
 async function saveMain() {
-  const r = await run(() => api.patch(`${base()}/users/${props.user.id}`, { role_ids: roleIds.value, brand_ids: brandIds.value, active: active.value }));
-  if (r) done('Сохранено');
+  const disabling = props.user.active && !active.value;
+  const r = await run(() => api.patch(`${base()}/users/${props.user.id}`, { role_ids: roleIds.value, brand_ids: brandIds.value, active: disabling ? true : active.value }));
+  if (!r) return;
+  if (disabling) offboarding.value = true;
+  else done('Сохранено');
 }
+function offboarded() { offboarding.value = false; done('Сотрудник отключён'); }
 async function saveManager() {
   const r = await run(() => api.put(`${base()}/users/${props.user.id}/manager`, { manager_id: managerId.value, from: managerFrom.value }));
   if (r) done('Руководитель назначен');

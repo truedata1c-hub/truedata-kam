@@ -94,7 +94,7 @@ async function withDeputies(q: Q, clientId: string, users: string[]) {
   return [...users, ...rows.map((r) => r.d)];
 }
 
-async function notifyStep(q: Q, ctx: Ctx, campaignId: string, step: { title: string; candidates: string[]; due: string | null }) {
+export async function notifyStep(q: Q, ctx: Ctx, campaignId: string, step: { title: string; candidates: string[]; due: string | null }) {
   const c = await campaignLabel(q, ctx.clientId, campaignId);
   await notify(q, ctx.clientId, { kind: 'STEP_ASSIGNED', users: await withDeputies(q, ctx.clientId, step.candidates), campaignId, actorId: ctx.principal.userId,
     title: `Нужно ваше решение: ${c.label}`, body: `Шаг «${step.title}»${step.due ? `, срок — ${step.due.split('-').reverse().join('.')}` : ''}.${await priceListNote(q, ctx.clientId, campaignId)}` });
