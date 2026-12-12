@@ -17,6 +17,28 @@ const seen: { url: string; auth: string | null }[] = [];
 // Регионы уровня 1 в MDM: по умолчанию как встроенный список; тест меняет название и ревизию.
 let geoRevision = 'rev0000000000001';
 let geoNames = new Map(REGIONS.RU.map(([code, name]) => [code, name as string]));
+// Каталог MDM: демо-набор DEMO (10 брендов, 18 SKU с кодами ERP KAM-1001…1018), как в truedata-mdm src/demo.ts.
+const MDM_SET: [string, [string, string][]][] = [
+  ['Кардиовел', [['Кардиовел таблетки 5 мг №30', 'KAM-1001'], ['Кардиовел таблетки 10 мг №30', 'KAM-1002']]],
+  ['Нейроспан', [['Нейроспан капсулы 150 мг №56', 'KAM-1003']]],
+  ['Гастрофикс', [['Гастрофикс таблетки 20 мг №28', 'KAM-1004'], ['Гастрофикс суспензия 10 мг/мл 150 мл', 'KAM-1005']]],
+  ['Иммунорм', [['Иммунорм капсулы 250 мг №20', 'KAM-1006'], ['Иммунорм капли 25 мг/мл 30 мл', 'KAM-1007']]],
+  ['Артросил', [['Артросил гель 5% 50 г', 'KAM-1008'], ['Артросил капсулы 500 мг №60', 'KAM-1009']]],
+  ['Респивент', [['Респивент сироп 3 мг/мл 100 мл', 'KAM-1010'], ['Респивент спрей назальный 50 мкг/доза 120 доз', 'KAM-1011']]],
+  ['Дермалайт', [['Дермалайт крем 1% 30 г', 'KAM-1012'], ['Дермалайт мазь 1% 30 г', 'KAM-1013']]],
+  ['Венотон', [['Венотон гель 1000 ЕД/г 40 г', 'KAM-1014'], ['Венотон таблетки 500 мг №60', 'KAM-1015']]],
+  ['Аллергофри', [['Аллергофри таблетки 10 мг №10', 'KAM-1016'], ['Аллергофри капли 10 мг/мл 20 мл', 'KAM-1017']]],
+  ['Пульмодил', [['Пульмодил аэрозоль 100 мкг/доза 200 доз', 'KAM-1018']]],
+];
+const bid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+const sid = (i: number) => `00000000-0000-4000-9000-${String(i).padStart(12, '0')}`;
+let catHash = 'hash-1';
+let mdmBrands = MDM_SET.map(([name], i) => ({ brand_id: bid(i + 1), name }));
+let mdmSkus = MDM_SET.flatMap(([, list], i) => list.map(([name, code]) => ({ brand_id: bid(i + 1), name, code }))).map((x, j) => ({ sku_id: sid(j + 1), name: x.name, brand_id: x.brand_id, status: 'ACTIVE', source_codes: [x.code] as string[] }));
+const pageOf = <T>(url: string, all: T[]) => {
+  const u = new URL(url); const page = Number(u.searchParams.get('page') ?? 1), size = Number(u.searchParams.get('page_size') ?? 50);
+  return { items: all.slice((page - 1) * size, page * size), total: all.length, page, page_size: size };
+};
 
 before(async () => {
   process.env.SETTINGS_KEY = randomBytes(32).toString('base64');
@@ -30,7 +52,9 @@ before(async () => {
     if (auth !== `Bearer ${KEY}`) return new Response('{}', { status: 401 });
     const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } });
     if (url.endsWith('/api/mdm/v1/me')) return json({ companies: [{ id: '11111111-1111-4111-8111-111111111111', code: 'DEMO', name: 'Демо-фарм' }] });
-    if (url.endsWith('/master-data/active')) return json({ state: 'PUBLISHED', catalog_version_id: 'x', number: 3, published_at: '2026-12-11T10:00:00Z' });
+    if (url.endsWith('/master-data/active')) return json({ state: 'PUBLISHED', catalog_version_id: 'v1', number: 3, published_at: '2026-12-11T10:00:00Z', content_hash: catHash });
+    if (url.includes('/catalogs/v1/brands?')) return json({ ...pageOf(url, mdmBrands), next_change: null });
+    if (url.includes('/catalogs/v1/skus?')) { assert.ok(url.includes('source=ERP')); return json({ ...pageOf(url, mdmSkus), source: 'ERP' }); }
     if (url.includes('/reference/geo?country=RU&level=1')) return json({ date: '2026-12-12', revision: geoRevision, total: geoNames.size, complete: true,
       items: [...geoNames].map(([code, name], i) => ({ id: 1000 + i, official_code: code, name_ru: name, name_kz: null, level: 1, kind: 'subject', parent_id: null })) });
     return new Response('{}', { status: 404 });
@@ -125,4 +149,66 @@ test('встроенный список регионов в базе совпа�
   for (const c of ['RU', 'KZ'] as const) {
     assert.deepEqual(rows.filter((r) => r.country === c).map((r) => [r.code, r.name]), REGIONS[c].map(([code, name]) => [code, name]), c);
   }
+});
+
+test('бренды и SKU из MDM: строгое первое подключение, переименование, архив, новые; правка в модуле закрыта', async () => {
+  geoNames = new Map(REGIONS.RU.map(([code, name]) => [code, name as string])); geoRevision = 'rev0000000000010';
+  const demo = (await call(`${P}/companies`, { as: ROOT })).json.items.find((c: { code: string }) => c.code === 'DEMO');
+  const check = async () => (await call(`${P}/companies/${demo.id}/mdm/check`, { as: ROOT, body: {} })).json;
+  // С нуля: компания отключена от MDM, в модуле лишний бренд — первое подключение строгое.
+  await call(`${P}/companies/${demo.id}/mdm`, { as: ROOT, method: 'PUT', body: { key: null } });
+  await env.db.query('update kam.brand set mdm_brand_id=null where client_id=$1', [demo.id]);
+  await env.db.query('update kam.sku set mdm_sku_id=null where client_id=$1', [demo.id]);
+  const extra = (await call(`${C(env)}/brands`, { as: 'admin', body: { name: 'Лишний бренд' } })).json.id;
+  await call(`${P}/companies/${demo.id}/mdm`, { as: ROOT, method: 'PUT', body: { url: 'https://mdm-app.demo.truedata.tech', key: KEY } });
+  const before = (await env.db.query('select count(*)::int n from kam.brand where client_id=$1 and mdm_brand_id is not null', [demo.id])).rows[0]!.n;
+  let r = await check();
+  assert.equal(r.ok, false, JSON.stringify(r)); assert.match(r.error, /расхождения с MDM/);
+  assert.ok(r.issues.some((i: string) => i.includes('«Лишний бренд»')), JSON.stringify(r.issues));
+  assert.equal(r.geo.updated, true, 'регионы обновились отдельно от брендов');
+  assert.equal((await env.db.query('select count(*)::int n from kam.brand where client_id=$1 and mdm_brand_id is not null', [demo.id])).rows[0]!.n, before, 'бренды не тронуты');
+  // До первой успешной синхронизации правка открыта — расхождение исправляется в модуле.
+  assert.equal((await call(`${C(env)}/brands/${extra}`, { as: 'admin', method: 'PUT', body: { name: 'Лишний бренд', archived: true } })).status, 200);
+
+  r = await check();
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.brands.updated, true);
+  const bound = (await env.db.query<{ name: string; mdm_brand_id: string | null; archived: boolean }>('select name, mdm_brand_id, archived from kam.brand where client_id=$1', [demo.id])).rows;
+  assert.equal(bound.filter((b) => b.mdm_brand_id && !b.archived).length, 10);
+  const skus = (await env.db.query<{ code: string; mdm_sku_id: string | null; archived: boolean }>('select code, mdm_sku_id, archived from kam.sku where client_id=$1 and not archived', [demo.id])).rows;
+  assert.equal(skus.length, 18); assert.ok(skus.every((s) => s.mdm_sku_id));
+  assert.equal((await check()).brands.updated, false, 'тот же content_hash — справочник не перечитывается');
+
+  // Правка в модуле закрыта; справочники цен — нет.
+  const list = (await call(`${C(env)}/brands`, { as: 'admin' })).json;
+  assert.ok(list.mdm?.synced_at);
+  for (const [m, url, body] of [['POST', 'brands', { name: 'Новый' }], ['PUT', `brands/${list.items[0].id}`, { name: 'X' }],
+    ['POST', 'skus', { name: 'X', code: 'X', brand_id: list.items[0].id }]] as const) {
+    const x = await call(`${C(env)}/${url}`, { as: 'admin', method: m, body });
+    assert.deepEqual([x.status, x.json.error?.code], [409, 'MDM_MANAGED'], url);
+  }
+
+  // Новая версия каталога: бренд переименован, бренд и SKU выведены, новый SKU.
+  catHash = 'hash-2';
+  mdmBrands = mdmBrands.map((b) => b.name === 'Нейроспан' ? { ...b, name: 'Нейроспан Нео' } : b).filter((b) => b.name !== 'Пульмодил');
+  mdmSkus = mdmSkus.filter((s) => s.source_codes[0] !== 'KAM-1018' && s.source_codes[0] !== 'KAM-1017')
+    .concat({ sku_id: sid(99), name: 'Кардиовел таблетки 20 мг №30', brand_id: bid(1), status: 'ACTIVE', source_codes: ['KAM-1019'] });
+  r = await check();
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(r.brands.brands, { added: 0, renamed: 1, archived: 1, restored: 0 });
+  assert.deepEqual(r.brands.skus, { added: 1, changed: 0, archived: 2, restored: 0 });
+  const now = (await env.db.query<{ name: string; archived: boolean }>('select name, archived from kam.brand where client_id=$1 and mdm_brand_id is not null order by name', [demo.id])).rows;
+  assert.ok(now.some((b) => b.name === 'Нейроспан Нео' && !b.archived));
+  assert.ok(now.some((b) => b.name === 'Пульмодил' && b.archived));
+  assert.equal((await env.db.query("select archived from kam.sku where client_id=$1 and code='KAM-1017'", [demo.id])).rows[0]!.archived, true);
+  assert.equal((await env.db.query("select count(*)::int n from kam.sku where client_id=$1 and code='KAM-1019' and not archived", [demo.id])).rows[0]!.n, 1);
+
+  // Бренд вернулся в MDM — возвращается из архива тот же бренд модуля.
+  catHash = 'hash-3'; mdmBrands = [...mdmBrands, { brand_id: bid(10), name: 'Пульмодил' }];
+  r = await check();
+  assert.equal(r.brands.brands.restored, 1, JSON.stringify(r));
+
+  // Отключение MDM открывает правку.
+  await call(`${P}/companies/${demo.id}/mdm`, { as: ROOT, method: 'PUT', body: { key: null } });
+  assert.equal((await call(`${C(env)}/brands`, { as: 'admin', body: { name: 'Свой бренд' } })).status, 201);
 });

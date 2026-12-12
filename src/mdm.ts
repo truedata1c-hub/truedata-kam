@@ -3,11 +3,13 @@
 // хранится зашифрованным, наружу — только префикс. Проверка подключения: кто этот клиент в MDM, опубликован ли каталог,
 // сколько регионов уровня 1 видно. Синхронизация справочников (регионы → бренды → SKU → сети) — следующими шагами.
 
-import type { Tx } from './db.js';
+import { withTx, type Db, type Tx } from './db.js';
 import { ApiError, invalid, notFound } from './errors.js';
 import { isUuid, type CommandResult } from './commands.js';
 import { openSecret, sealSecret } from './secrets.js';
 import { platformEvent, requirePlatformAdmin } from './companies.js';
+import { CatalogMismatch, catalogDue, syncCatalog, ERP_SOURCE, type CatalogSync, type MdmBrand, type MdmSku } from './mdmCatalog.js';
+import { todayIso } from './time.js';
 import type { Principal } from './auth.js';
 
 const API = '/api/mdm/v1';
@@ -20,6 +22,9 @@ export interface MdmStatus {
   regions?: number;
   /** Синхронизация регионов: ревизия MDM, обновлена ли копия, сколько сетей получили новые названия. */
   geo?: { revision: string; updated: boolean; renamed_networks: number; missing?: string[] };
+  /** Бренды и SKU: обновлены ли и что изменилось; issues — расхождения, из-за которых справочник не обновлён. */
+  brands?: CatalogSync;
+  issues?: string[];
 }
 
 interface GeoItem { id: string | number; official_code: string; name_ru: string; level: number }
@@ -70,7 +75,9 @@ export async function saveMdm(tx: Tx, p: Principal, requestId: string, clientId:
   const cur = (await tx.query<{ mdm_url: string | null; mdm_key_prefix: string | null }>('select mdm_url, mdm_key_prefix from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!cur) throw notFound();
   if (b.key === null) {
-    await tx.query('update kam.client set mdm_url=null, mdm_key=null, mdm_key_prefix=null, mdm_status=null where id=$1', [clientId]);
+    // Отключение открывает ручную правку брендов и SKU; id MDM у них остаются — повторное подключение найдёт их сразу.
+    await tx.query(`update kam.client set mdm_url=null, mdm_key=null, mdm_key_prefix=null, mdm_status=null,
+                      mdm_catalog_hash=null, mdm_catalog_date=null, mdm_catalog_next_change=null, mdm_catalog_synced_at=null where id=$1`, [clientId]);
     await platformEvent(tx, p, requestId, clientId, 'company.mdm', { url: cur.mdm_url, key: cur.mdm_key_prefix }, null);
     return { status: 200, body: { id: clientId, mdm_url: null, mdm_key_prefix: null } };
   }
@@ -100,10 +107,25 @@ async function get<T>(url: string, key: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Проверка подключения: клиент MDM ключа (сопоставляется по коду компании), действующий каталог, регионы уровня 1. */
-export async function checkMdm(tx: Tx, p: Principal, requestId: string, clientId: string): Promise<CommandResult> {
-  requirePlatformAdmin(p);
-  if (!isUuid(clientId)) throw notFound();
+/** Все страницы списка MDM (page_size 100) на одну дату и версию. */
+async function pages<T>(url: string, key: string): Promise<{ items: T[]; first: Record<string, unknown> }> {
+  const items: T[] = [];
+  let first: Record<string, unknown> | null = null;
+  for (let page = 1; page <= 500; page++) {
+    const r = await get<{ items: T[]; total: number } & Record<string, unknown>>(`${url}&page=${page}&page_size=100`, key);
+    first ??= r;
+    items.push(...(r.items ?? []));
+    if (!r.items?.length || items.length >= r.total) return { items, first };
+  }
+  throw new Error('MDM вернул слишком длинный список.');
+}
+
+/**
+ * Обновление из MDM: клиент ключа (по коду компании), действующий каталог, регионы уровня 1, бренды и SKU.
+ * Регионы и бренды обновляются в своих точках сохранения: сбой одного не откатывает другое и не оставляет копию
+ * наполовину обновлённой. Вызывается кнопкой «Проверить подключение» и раз в сутки в фоне.
+ */
+export async function refreshMdm(tx: Tx, clientId: string): Promise<MdmStatus> {
   const c = (await tx.query<{ code: string; country: string; mdm_url: string | null; mdm_key: string | null }>(
     'select code, country, mdm_url, mdm_key from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!c) throw notFound();
@@ -118,19 +140,57 @@ export async function checkMdm(tx: Tx, p: Principal, requestId: string, clientId
     if (!client) throw new Error(list.length ? `Ключ выдан клиенту MDM «${list.map((x) => x.code).join(', ')}», а код компании — «${c.code}».` : 'Ключ не видит ни одного клиента MDM.');
     status.client = { id: client.id, code: client.code, name: client.name };
     const base = `${c.mdm_url}${API}/companies/${client.id}`;
-    const active = await get<{ state: string; number?: number; published_at?: string }>(`${base}/master-data/active`, key);
+    const active = await get<{ state: string; catalog_version_id?: string; number?: number; published_at?: string; content_hash?: string }>(`${base}/master-data/active`, key);
     status.catalog = { state: active.state, number: active.number, published_at: active.published_at };
     const geo = await get<GeoList>(`${base}/reference/geo?country=${c.country === 'KZ' ? 'KZ' : 'RU'}&level=1`, key);
     status.regions = geo.total ?? geo.items?.length ?? 0;
-    // Точка сохранения: сбой синхронизации не оставляет копию регионов наполовину обновлённой.
     await tx.query('savepoint mdm_geo');
     try { status.geo = await syncRegions(tx, clientId, geo); await tx.query('release savepoint mdm_geo'); }
     catch (e) { await tx.query('rollback to savepoint mdm_geo'); throw e; }
+    if (active.state !== 'PUBLISHED' || !active.catalog_version_id || !active.content_hash) throw new Error('В MDM ещё нет опубликованного справочника — бренды и SKU не обновлены.');
+    const today = todayIso();
+    if (await catalogDue(tx, clientId, active.content_hash, today)) {
+      const v = `${base}/catalogs/${active.catalog_version_id}`;
+      const b = await pages<MdmBrand>(`${v}/brands?date=${today}`, key);
+      const k = await pages<MdmSku>(`${v}/skus?date=${today}&source=${ERP_SOURCE}`, key);
+      await tx.query('savepoint mdm_catalog');
+      try {
+        status.brands = { ...(await syncCatalog(tx, clientId, { hash: active.content_hash, date: today,
+          next_change: typeof b.first.next_change === 'string' ? b.first.next_change : null, brands: b.items, skus: k.items })), number: active.number };
+        await tx.query('release savepoint mdm_catalog');
+      } catch (e) {
+        await tx.query('rollback to savepoint mdm_catalog');
+        if (e instanceof CatalogMismatch) status.issues = e.issues.slice(0, 50);
+        throw e;
+      }
+    } else status.brands = { updated: false, number: active.number };
     status.ok = true;
   } catch (e) {
+    if (e instanceof ApiError) throw e;
     status.error = (e as Error).message;
   }
   await tx.query('update kam.client set mdm_status=$2 where id=$1', [clientId, JSON.stringify(status)]);
+  return status;
+}
+
+/** Фон раз в час: компании с MDM, не обновлявшиеся больше 20 часов (бизнес-дата и next_change — ежедневно). */
+export async function refreshDue(db: Db): Promise<{ checked: number; failed: number }> {
+  const ids = (await db.query<{ id: string }>(
+    `select id from kam.client where mdm_key is not null and not disabled
+        and (mdm_status is null or (mdm_status->>'at')::timestamptz < now() - interval '20 hours') order by id`)).rows;
+  let failed = 0;
+  for (const { id } of ids) {
+    const s = await withTx(db, (tx) => refreshMdm(tx, id)).catch((e: Error) => ({ ok: false, error: e.message }));
+    if (!s.ok) failed++;
+  }
+  return { checked: ids.length, failed };
+}
+
+/** Проверка подключения из карточки компании (администратор TrueData). */
+export async function checkMdm(tx: Tx, p: Principal, requestId: string, clientId: string): Promise<CommandResult> {
+  requirePlatformAdmin(p);
+  if (!isUuid(clientId)) throw notFound();
+  const status = await refreshMdm(tx, clientId);
   await platformEvent(tx, p, requestId, clientId, 'company.mdm_check', null, status);
   return { status: 200, body: status };
 }

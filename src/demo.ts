@@ -484,14 +484,14 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
 export async function ensureDemoSkusAll(db: Db): Promise<number> {
   // Демо с первым набором SKU (v0.8.1, не совпадал с MDM): набор заменяется, если его SKU нигде не использованы.
   const { rows: old } = await db.query<{ id: string }>(
-    `select c.id from kam.client c where c.demo
+    `select c.id from kam.client c where c.demo and c.mdm_catalog_synced_at is null
         and exists (select 1 from kam.sku s where s.client_id = c.id)
         and not exists (select 1 from kam.sku s where s.client_id = c.id and (s.code is null or not s.code = any($1::text[])))
         and not exists (select 1 from kam.offer_version_cell x where x.client_id = c.id and x.sku_id is not null)
         and not exists (select 1 from kam.prior_period_sku x where x.client_id = c.id)`, [OLD_DEMO_SKU_CODES]);
   for (const c of old) await withTx(db, async (tx) => { await tx.query('delete from kam.sku where client_id=$1', [c.id]); });
   const { rows } = await db.query<{ id: string; currency: Currency }>(
-    'select c.id, c.currency from kam.client c where c.demo and not exists (select 1 from kam.sku s where s.client_id = c.id)');
+    'select c.id, c.currency from kam.client c where c.demo and c.mdm_catalog_synced_at is null and not exists (select 1 from kam.sku s where s.client_id = c.id)');
   for (const c of rows) {
     await withTx(db, async (tx) => {
       const brandIds = Object.fromEntries((await tx.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [c.id])).rows.map((b) => [b.name, b.id]));

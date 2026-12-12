@@ -10,6 +10,7 @@ import { withTx } from './db.js';
 import { ApiError, invalid, notFound, required, requiredLabel, tooLong } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
+import { requireOwnCatalog } from './admin.js';
 import { type OfferProfile, normalizeOfferProfile, offerProfile, writeSetting } from './settings.js';
 import type { Period } from './periods.js';
 import type { PositionCellOut, PositionRowIn } from './excel.js';
@@ -58,6 +59,7 @@ export async function listSkus(ctx: Ctx) {
 
 export async function saveSku(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
+  await requireOwnCatalog(tx, ctx.clientId);
   const name = text(b.name, 'name', 200, 'Название SKU');
   const code = text(b.code, 'code', 64, 'Код', true) || null;
   if (!isUuid(b.brand_id)) throw requiredLabel('brand_id', 'Бренд');
@@ -127,6 +129,7 @@ const importErrors = (issues: Issue[]): CommandResult => ({
 /** Импорт SKU: столбцы «Бренд», «SKU», «Код». Новые добавляются, найденные по коду (или бренду и названию) обновляются. */
 export async function importSkus(ctx: Ctx, req: FastifyRequest): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
+  await requireOwnCatalog(ctx.db, ctx.clientId);
   const { ws } = await readSheet(req);
   const head = [1, 2, 3].map((i) => cellText(ws.getRow(1).getCell(i).value).toLowerCase());
   if (head[0] !== 'бренд' || head[1] !== 'sku') return importErrors([{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: Бренд, SKU, Код.' }]);

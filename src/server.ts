@@ -5,6 +5,7 @@ import { createPool, migrate } from './db.js';
 import { ssoConfigFromEnv } from './sso.js';
 import { processOutbox, runSchedule } from './notify.js';
 import { housekeeping } from './housekeeping.js';
+import { refreshDue } from './mdm.js';
 import { ensureDemoSkusAll } from './demo.js';
 
 const url = process.env.DATABASE_URL;
@@ -57,12 +58,19 @@ const cleanTick = () => {
   housekeeping(db).then((r) => { if (Object.values(r).some(Boolean)) app.log.info(r, 'housekeeping'); }).catch((e) => app.log.error(e, 'housekeeping failed'));
 };
 const cleanTimer = setInterval(cleanTick, 60 * 60_000);
+// Регионы, бренды и SKU из MDM — раз в сутки для каждой подключённой компании (проверка раз в час).
+const mdmTick = () => {
+  refreshDue(db).then((r) => { if (r.checked) app.log.info(r, 'mdm refresh'); }).catch((e) => app.log.error(e, 'mdm refresh failed'));
+};
+const mdmTimer = setInterval(mdmTick, 60 * 60_000);
+setTimeout(mdmTick, 90_000);
 setTimeout(cleanTick, 60_000);
 
 const shutdown = async () => {
   clearInterval(mailTimer);
   clearInterval(scheduleTimer);
   clearInterval(cleanTimer);
+  clearInterval(mdmTimer);
   await app.close();
   await db.end();
   process.exit(0);

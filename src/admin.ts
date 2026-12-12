@@ -11,6 +11,7 @@ import { type CommandResult, audit, isUuid } from './commands.js';
 import { hashPassword, temporaryPassword } from './auth.js';
 import { TAX_ID, type Country } from './companies.js';
 import { companyRegions } from './regions.js';
+import { catalogManaged } from './mdmCatalog.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const text = (v: unknown, field: string, max: number, label: string, opt = false): string => {
@@ -394,6 +395,11 @@ export async function saveLegalEntity(tx: Tx, ctx: Ctx, networkId: string, id: s
 
 // Бренды и типы кампаний ----------------------------------------------------
 
+/** Компания с MDM: бренды и SKU только из MDM (решение Сергея 12.12.2026, ТЗ §14). */
+export async function requireOwnCatalog(q: Pick<Tx, 'query'>, clientId: string): Promise<void> {
+  if (await catalogManaged(q, clientId)) throw new ApiError(409, 'MDM_MANAGED', 'Бренды и SKU этой компании ведутся в MDM. Измените их в MDM и выпустите справочник — модуль обновится при проверке подключения или ночью.');
+}
+
 export async function listBrands(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
   // campaigns / active — в скольких кампаниях бренд есть в версиях предложения (всего и в работе).
@@ -407,11 +413,13 @@ export async function listBrands(ctx: Ctx) {
        left join kam.offer_version v on v.client_id = x.client_id and v.id = x.version_id
        left join kam.campaign c on c.client_id = v.client_id and c.id = v.campaign_id
       where b.client_id=$1 group by b.client_id, b.id order by b.archived, b.name`, [ctx.clientId]);
-  return { items: rows };
+  const m = (await ctx.db.query<{ at: string | null }>('select mdm_catalog_synced_at at from kam.client where id=$1 and mdm_key is not null', [ctx.clientId])).rows[0];
+  return { items: rows, mdm: m?.at ? { synced_at: m.at } : null };
 }
 
 export async function saveBrand(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
+  await requireOwnCatalog(tx, ctx.clientId);
   const name = text(b.name, 'name', 120, 'Название бренда');
   if (id === null) {
     const bid = randomUUID();
