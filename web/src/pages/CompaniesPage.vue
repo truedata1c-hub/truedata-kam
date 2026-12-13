@@ -103,43 +103,62 @@
           </div>
 
           <div v-else-if="tab === 'mdm'">
-            <!-- Подключение к MDM (решение Сергея 11.12.2026): ключ API клиента MDM, только чтение одного клиента. -->
-            <!-- Итог последней проверки: по строке на клиента, регионы и бренды/SKU (замечание Сергея 13.12.2026). -->
-            <div v-if="card.mdm_status" class="banner" :class="card.mdm_status.ok ? 'info' : 'warn'" style="margin-bottom: 12px">
-              <Icon :id="card.mdm_status.ok ? 'check-circle' : 'alert-triangle'" :size="15" />
-              <div class="mdmLines">
-                <template v-if="card.mdm_status.ok">
-                  <div>Проверено {{ fmtTime(card.mdm_status.at) }} · клиент MDM «{{ card.mdm_status.client?.name }}» ({{ card.mdm_status.client?.code }}) ·
-                    {{ card.mdm_status.catalog?.state === 'PUBLISHED' ? `справочник №${card.mdm_status.catalog?.number ?? '—'}` : 'справочник не опубликован' }}</div>
-                  <div>Регионы: {{ card.mdm_status.regions ?? '—' }}, {{ geoNote(card.mdm_status.geo) }}</div>
-                  <div v-if="card.mdm_status.geo?.missing?.length">Нет в MDM, оставлены у сетей как есть: {{ card.mdm_status.geo.missing.join(', ') }}.</div>
-                  <div v-if="card.mdm_status.brands">Бренды и SKU: {{ brandsNote(card.mdm_status.brands) }}</div>
-                </template>
-                <template v-else>
-                  <div>Проверка {{ fmtTime(card.mdm_status.at) }} не прошла: {{ card.mdm_status.error }}</div>
+            <!-- Подключение к MDM (решения Сергея 11–13.12.2026): реквизиты, справочники таблицей, действия кнопками;
+                 форма — только при подключении и замене ключа. -->
+            <template v-if="card.mdm_key_prefix && !mdmEditing">
+              <div class="mdmHead"><div class="sectionLabel">Подключение</div>
+                <span v-if="card.mdm_status" class="pill" :class="card.mdm_status.ok ? 'green' : 'red'">{{ card.mdm_status.ok ? 'Работает' : 'Ошибка' }}</span>
+                <span v-else class="pill gray">Не проверено</span></div>
+              <table class="miniTable kv">
+                <tbody>
+                  <tr><td>Адрес</td><td class="ident">{{ card.mdm_url }}</td></tr>
+                  <tr><td>Клиент MDM</td><td>{{ card.mdm_status?.client ? `${card.mdm_status.client.name} · ${card.mdm_status.client.code}` : '—' }}</td></tr>
+                  <tr><td>Ключ</td><td class="ident">{{ card.mdm_key_prefix }}</td></tr>
+                  <tr><td>Проверено</td><td>{{ card.mdm_status ? fmtTime(card.mdm_status.at) : '—' }}<span v-if="card.mdm_status?.catalog" class="muted"> · справочник {{ card.mdm_status.catalog.state === 'PUBLISHED' ? `№${card.mdm_status.catalog.number ?? '—'}` : 'не опубликован' }}</span></td></tr>
+                </tbody>
+              </table>
+              <div v-if="card.mdm_status && !card.mdm_status.ok" class="banner warn" style="margin-top: 12px">
+                <Icon id="alert-triangle" :size="15" />
+                <div class="mdmLines"><div>{{ card.mdm_status.error }}</div>
                   <ul v-if="card.mdm_status.issues?.length" class="mdmIssues">
                     <li v-for="(i, n) in card.mdm_status.issues.slice(0, 15)" :key="n">{{ i }}</li>
                     <li v-if="card.mdm_status.issues.length > 15">…и ещё {{ card.mdm_status.issues.length - 15 }}</li>
-                  </ul>
-                </template>
+                  </ul></div>
               </div>
-            </div>
-            <div class="note" style="margin-bottom: 6px">Регионы, бренды и SKU компании приходят из MDM при проверке подключения и раз в сутки; сети — позже. После первой успешной проверки бренды и SKU правятся только в MDM.</div>
-            <div class="note" style="margin-bottom: 12px">Ключ выпускается в MDM: «Проверка и выпуск» → «Внешние системы». Он только читает справочник и хранится зашифрованным — после сохранения видно лишь его начало.</div>
-            <div class="formGrid">
-              <div class="full"><label class="fieldLabel" for="md-url">Адрес MDM<span class="req">*</span></label>
-                <q-input for="md-url" v-model="mdmForm.url" outlined dense hide-bottom-space autocomplete="off" aria-label="Адрес MDM" placeholder="https://mdm-app.demo.truedata.tech" :error="err.field === 'url'" /></div>
-              <div class="full"><label class="fieldLabel" for="md-key">Ключ API<span v-if="!card.mdm_key_prefix" class="req">*</span></label>
-                <q-input for="md-key" v-model="mdmForm.key" type="password" outlined dense hide-bottom-space autocomplete="new-password" aria-label="Ключ API MDM"
-                  :placeholder="card.mdm_key_prefix ? `Сохранён ${card.mdm_key_prefix} — вставьте новый, чтобы заменить` : 'mdmk_…'" :error="err.field === 'key'" /></div>
-            </div>
-            <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
-            <div class="row items-center" style="margin-top: 12px; gap: 8px">
-              <button v-if="card.mdm_key_prefix" class="tdBtn danger" :disabled="busy" @click="mdmOff">Отключить</button>
-              <div class="spacer" />
-              <button v-if="card.mdm_key_prefix" class="tdBtn" :disabled="busy || !!mdmForm.key" @click="mdmCheck">Проверить подключение</button>
-              <button class="tdBtn primary" :disabled="busy || !mdmForm.url.trim() || (!mdmForm.key.trim() && (!card.mdm_key_prefix || mdmForm.url.trim() === card.mdm_url))" @click="mdmSave">Сохранить и проверить</button>
-            </div>
+              <template v-if="card.mdm_status?.totals">
+                <div class="sectionLabel" style="margin-top: 16px">Справочники из MDM</div>
+                <table class="miniTable">
+                  <thead><tr><th>Справочник</th><th class="num" style="width: 90px">Записей</th><th>Последнее обновление</th></tr></thead>
+                  <tbody>
+                    <tr><td>Регионы</td><td class="num">{{ card.mdm_status.totals.regions }}</td><td>{{ geoNote(card.mdm_status.geo) }}</td></tr>
+                    <tr><td>Бренды</td><td class="num">{{ card.mdm_status.totals.brands }}</td><td>{{ catNote(card.mdm_status, 'brands') }}</td></tr>
+                    <tr><td>SKU</td><td class="num">{{ card.mdm_status.totals.skus }}</td><td>{{ catNote(card.mdm_status, 'skus') }}</td></tr>
+                  </tbody>
+                </table>
+                <div v-if="card.mdm_status.geo?.missing?.length" class="fieldHint">Регионов сетей нет в MDM, оставлены как есть: {{ card.mdm_status.geo.missing.join(', ') }}.</div>
+              </template>
+              <div class="row items-center" style="margin-top: 16px; gap: 8px">
+                <button class="tdBtn danger" :disabled="busy" @click="mdmOff">Отключить</button>
+                <div class="spacer" />
+                <button class="tdBtn" :disabled="busy" @click="mdmEdit">Изменить</button>
+                <button class="tdBtn primary" :disabled="busy" @click="mdmCheck">Проверить подключение</button>
+              </div>
+            </template>
+            <template v-else>
+              <div class="formGrid">
+                <div class="full"><label class="fieldLabel" for="md-url">Адрес MDM<span class="req">*</span></label>
+                  <q-input for="md-url" v-model="mdmForm.url" outlined dense hide-bottom-space autocomplete="off" aria-label="Адрес MDM" placeholder="https://mdm-app.demo.truedata.tech" :error="err.field === 'url'" /></div>
+                <div class="full"><label class="fieldLabel" for="md-key">Ключ API<span v-if="!card.mdm_key_prefix" class="req">*</span></label>
+                  <q-input for="md-key" v-model="mdmForm.key" type="password" outlined dense hide-bottom-space autocomplete="new-password" aria-label="Ключ API MDM"
+                    :placeholder="card.mdm_key_prefix ? `Сохранён ${card.mdm_key_prefix} — вставьте новый, чтобы заменить` : 'mdmk_…'" :error="err.field === 'key'" />
+                  <div class="fieldHint">Выпускается в MDM: «Проверка и выпуск» → «Внешние системы». Хранится зашифрованным.</div></div>
+              </div>
+              <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+              <div class="row items-center justify-end" style="margin-top: 16px; gap: 8px">
+                <button v-if="card.mdm_key_prefix" class="tdBtn" :disabled="busy" @click="mdmEditing = false">Отмена</button>
+                <button class="tdBtn primary" :disabled="busy || !mdmForm.url.trim() || (!mdmForm.key.trim() && (!card.mdm_key_prefix || mdmForm.url.trim() === card.mdm_url))" @click="mdmSave">{{ card.mdm_key_prefix ? 'Сохранить и проверить' : 'Подключить' }}</button>
+              </div>
+            </template>
           </div>
 
           <div v-else-if="tab === 'demo'">
@@ -218,7 +237,7 @@ interface CompanyRow {
 }
 interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: string; name: string }; catalog?: { state: string; number?: number }; regions?: number;
   geo?: { updated: boolean; renamed_networks: number; missing?: string[] };
-  brands?: CatalogSync; issues?: string[] }
+  brands?: CatalogSync; issues?: string[]; totals?: { regions: number; brands: number; skus: number } }
 interface CatalogSync { updated: boolean; brands?: Record<'added' | 'renamed' | 'archived' | 'restored', number>; skus?: Record<'added' | 'changed' | 'archived' | 'restored', number> }
 interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; name: string; disabled?: boolean }
 interface PlatformEvent { id: string; action: string; recorded_at: string; actor_name: string; after: Record<string, unknown> | null }
@@ -323,6 +342,7 @@ const member = reactive({ email: '', display_name: '', admin: true, temporary_pa
 const keyEmails = reactive<Record<string, string>>({});
 const confirmCode = ref('');
 const mdmForm = reactive({ url: '', key: '' });
+const mdmEditing = ref(false);
 const events = ref<PlatformEvent[]>([]);
 async function openCard(c: CompanyRow) {
   resetErr();
@@ -333,6 +353,7 @@ async function openCard(c: CompanyRow) {
   for (const k of KEY_ROLES) keyEmails[k.key] = '';
   confirmCode.value = '';
   Object.assign(mdmForm, { url: c.mdm_url ?? 'https://mdm-app.demo.truedata.tech', key: '' });
+  mdmEditing.value = false;
   events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: c.id })).items;
 }
 async function after(message: string, type: 'positive' | 'warning' = 'positive') {
@@ -373,6 +394,7 @@ async function mdmSave() {
   const r = await run(() => api.put(`/platform/companies/${c.id}/mdm`, { url: mdmForm.url.trim(), ...(mdmForm.key.trim() ? { key: mdmForm.key.trim() } : {}) }));
   if (!r) return;
   mdmForm.key = '';
+  mdmEditing.value = false;
   await mdmCheck();
 }
 async function mdmCheck() {
@@ -383,20 +405,22 @@ async function mdmOff() {
   const r = await run(() => api.put(`/platform/companies/${card.value!.id}/mdm`, { key: null }));
   if (r) { mdmForm.key = ''; await after('MDM отключён'); }
 }
-// Регионы одной строкой: совпали или что изменилось у сетей.
+// Колонка «Последнее обновление» таблицы справочников MDM.
 function geoNote(g: MdmStatus['geo']) {
-  if (!g) return 'не обновлялись.';
-  if (!g.updated) return 'совпадают с MDM.';
-  return g.renamed_networks ? `обновлены из MDM, новые названия у ${g.renamed_networks} ${plural(g.renamed_networks, 'сети', 'сетей', 'сетей')}.` : 'обновлены из MDM.';
+  if (!g) return '—';
+  if (!g.updated) return 'совпадают с MDM';
+  return g.renamed_networks ? `обновлены; новые названия у ${g.renamed_networks} ${plural(g.renamed_networks, 'сети', 'сетей', 'сетей')}` : 'обновлены';
 }
-// Итог обновления брендов и SKU одной строкой: что пришло из MDM.
-function brandsNote(b: CatalogSync) {
-  if (!b.updated) return 'совпадают с MDM.';
-  const part = (n: number | undefined, word: string) => (n ? `${word} ${n}` : '');
-  const br = [part(b.brands?.added, 'новых'), part(b.brands?.renamed, 'переименовано'), part(b.brands?.archived, 'в архив'), part(b.brands?.restored, 'возвращено')].filter(Boolean);
-  const sk = [part(b.skus?.added, 'новых'), part(b.skus?.changed, 'изменено'), part(b.skus?.archived, 'в архив'), part(b.skus?.restored, 'возвращено')].filter(Boolean);
-  return `обновлены из MDM${br.length ? `; бренды: ${br.join(', ')}` : ''}${sk.length ? `; SKU: ${sk.join(', ')}` : ''}.`;
+function catNote(st: MdmStatus, kind: 'brands' | 'skus') {
+  const b = st.brands;
+  if (!b) return st.ok ? '—' : 'не обновлены';
+  if (!b.updated) return 'совпадают с MDM';
+  const n: Record<string, number> = b[kind] ?? {};
+  const parts = [['новых', n.added], ['изменено', kind === 'brands' ? n.renamed : n.changed], ['в архив', n.archived], ['из архива', n.restored]]
+    .filter(([, v]) => v).map(([w, v]) => `${w} ${v}`);
+  return parts.length ? parts.join(', ') : 'совпадают с MDM';
 }
+function mdmEdit() { resetErr(); mdmForm.key = ''; mdmForm.url = card.value?.mdm_url ?? mdmForm.url; mdmEditing.value = true; }
 function eventNote(e: PlatformEvent) {
   const a = e.after ?? {};
   if (e.action === 'company.mdm_check') return a.ok ? ': работает' : `: ${String(a.error ?? 'ошибка')}`;

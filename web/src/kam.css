@@ -277,3 +277,8 @@ a.tdBtn { text-decoration: none; }
 .mdmLines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mdmIssues { margin: 4px 0 0; padding-left: 16px; }
 .banner > .tdIcon { flex: none; margin-top: 1px; }
+/* Вкладка «MDM» карточки компании: заголовок раздела со статусом, реквизиты подключения ключ — значение. */
+.mdmHead { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.mdmHead .sectionLabel { margin: 0; }
+.miniTable.kv { border: 1px solid var(--line); border-radius: 9px; border-collapse: separate; border-spacing: 0; }
+.miniTable.kv td:first-child { width: 140px; color: var(--muted); }

@@ -163,7 +163,7 @@ test('бренды и SKU из MDM: строгое первое подключе
   await call(`${P}/companies/${demo.id}/mdm`, { as: ROOT, method: 'PUT', body: { url: 'https://mdm-app.demo.truedata.tech', key: KEY } });
   const before = (await env.db.query('select count(*)::int n from kam.brand where client_id=$1 and mdm_brand_id is not null', [demo.id])).rows[0]!.n;
   let r = await check();
-  assert.equal(r.ok, false, JSON.stringify(r)); assert.match(r.error, /расхождения с MDM/);
+  assert.equal(r.ok, false, JSON.stringify(r)); assert.match(r.error, /расхождений с MDM — \d+/);
   assert.ok(r.issues.some((i: string) => i.includes('«Лишний бренд»')), JSON.stringify(r.issues));
   assert.equal(r.geo.updated, true, 'регионы обновились отдельно от брендов');
   assert.equal((await env.db.query('select count(*)::int n from kam.brand where client_id=$1 and mdm_brand_id is not null', [demo.id])).rows[0]!.n, before, 'бренды не тронуты');
@@ -178,6 +178,7 @@ test('бренды и SKU из MDM: строгое первое подключе
   const skus = (await env.db.query<{ code: string; mdm_sku_id: string | null; archived: boolean }>('select code, mdm_sku_id, archived from kam.sku where client_id=$1 and not archived', [demo.id])).rows;
   assert.equal(skus.length, 18); assert.ok(skus.every((s) => s.mdm_sku_id));
   assert.equal((await check()).brands.updated, false, 'тот же content_hash — справочник не перечитывается');
+  assert.deepEqual(r.totals, { regions: 90, brands: 10, skus: 18 }, 'числа для таблицы справочников');
 
   // Правка в модуле закрыта; справочники цен — нет.
   const list = (await call(`${C(env)}/brands`, { as: 'admin' })).json;

@@ -25,6 +25,8 @@ export interface MdmStatus {
   /** Бренды и SKU: обновлены ли и что изменилось; issues — расхождения, из-за которых справочник не обновлён. */
   brands?: CatalogSync;
   issues?: string[];
+  /** Сколько записей из MDM сейчас в модуле — для таблицы справочников в карточке компании. */
+  totals?: { regions: number; brands: number; skus: number };
 }
 
 interface GeoItem { id: string | number; official_code: string; name_ru: string; level: number }
@@ -169,6 +171,10 @@ export async function refreshMdm(tx: Tx, clientId: string): Promise<MdmStatus> {
     if (e instanceof ApiError) throw e;
     status.error = (e as Error).message;
   }
+  status.totals = (await tx.query<{ regions: number; brands: number; skus: number }>(
+    `select (select count(*)::int from kam.region where client_id=$1) regions,
+            (select count(*)::int from kam.brand where client_id=$1 and mdm_brand_id is not null and not archived) brands,
+            (select count(*)::int from kam.sku where client_id=$1 and mdm_sku_id is not null and not archived) skus`, [clientId])).rows[0];
   await tx.query('update kam.client set mdm_status=$2 where id=$1', [clientId, JSON.stringify(status)]);
   return status;
 }

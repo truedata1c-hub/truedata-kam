@@ -19,7 +19,7 @@ export interface CatalogSync {
 /** Расхождения первого подключения: синхронизация не выполнена, справочник модуля не тронут. */
 export class CatalogMismatch extends Error {
   constructor(readonly issues: string[]) {
-    super(`Бренды и SKU не обновлены — расхождения с MDM: ${issues.length}. Исправьте их в MDM или в модуле и проверьте подключение снова.`);
+    super(`Бренды и SKU не обновлены: расхождений с MDM — ${issues.length}.`);
   }
 }
 
