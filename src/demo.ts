@@ -431,6 +431,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today, market: m, scale, sign: CURRENCY_SIGN[currency], show: Boolean(opts.keyEmails && Object.keys(opts.keyEmails).length) });
     await seedApprovals(tx, { clientId, made, today });
     await seedCommunications(tx, { clientId, made, nets, userIds, today, market: m, filesDir: opts.filesDir ?? filesDir() });
+    await seedPriorSku(tx, clientId);
     await writeSetting(tx, clientId, 'demo', { filled_on: today });
     return { users: m.users.length, campaigns };
   }
@@ -498,7 +499,54 @@ export async function ensureDemoSkusAll(db: Db): Promise<number> {
       if (Object.keys(brandIds).length) await ensureSkus(tx, c.id, brandIds, PER_RUB[c.currency] ?? 1);
     });
   }
+  // Прошлый год по SKU для демо, наполненных раньше (v0.8.10) — в том числе с брендами и SKU из MDM: это данные, не справочник.
+  const { rows: noSkuPrior } = await db.query<{ id: string }>(
+    `select c.id from kam.client c where c.demo
+        and exists (select 1 from kam.prior_period p where p.client_id = c.id)
+        and exists (select 1 from kam.sku s where s.client_id = c.id and not s.archived)
+        and not exists (select 1 from kam.prior_period_sku x where x.client_id = c.id)`);
+  for (const c of noSkuPrior) await withTx(db, (tx) => seedPriorSku(tx, c.id));
   return rows.length;
+}
+
+/**
+ * Прошлый год демо по SKU (v0.8.10): строки брендов делятся между действующими SKU бренда по постоянным весам
+ * (первый SKU — больше). Деньги — до копеек, остаток — последнему SKU, поэтому сумма SKU равна строке бренда и
+ * строки брендов не меняются. Упаковки — оборот ÷ цена основного справочника; нет цены — упаковок нет.
+ */
+export async function seedPriorSku(tx: Tx, clientId: string): Promise<number> {
+  if ((await tx.query('select 1 from kam.prior_period_sku where client_id=$1 limit 1', [clientId])).rowCount) return 0;
+  const skus = (await tx.query<{ id: string; brand_id: string; price: number | null }>(
+    `select s.id, s.brand_id, pi.price::float8 price from kam.sku s
+       left join kam.price_list pl on pl.client_id = s.client_id and pl.is_main
+       left join kam.price_list_item pi on pi.client_id = s.client_id and pi.price_list_id = pl.id and pi.sku_id = s.id
+      where s.client_id=$1 and not s.archived order by s.code nulls last, s.name`, [clientId])).rows;
+  const byBrand = new Map<string, typeof skus>();
+  for (const k of skus) byBrand.set(k.brand_id, [...(byBrand.get(k.brand_id) ?? []), k]);
+  const rows = (await tx.query<{ network_id: string; brand_id: string; year: number; quarter: number; plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null }>(
+    `select network_id, brand_id, year, quarter, plan_investment::float8 plan_investment, fact_investment::float8 fact_investment,
+            plan_turnover::float8 plan_turnover, fact_turnover::float8 fact_turnover from kam.prior_period where client_id=$1`, [clientId])).rows;
+  let n = 0;
+  for (const r of rows) {
+    const list = byBrand.get(r.brand_id);
+    if (!list?.length) continue;
+    const w = list.map((_, i) => list.length - i), total = w.reduce((a, x) => a + x, 0);
+    const split = (v: number | null) => {
+      if (v === null) return list.map(() => null);
+      const parts = w.slice(0, -1).map((x) => Math.round((v * x / total) * 100) / 100);
+      return [...parts, Math.round((v - parts.reduce((a, x) => a + x, 0)) * 100) / 100];
+    };
+    const [pi, fi, pt, ft] = [split(r.plan_investment), split(r.fact_investment), split(r.plan_turnover), split(r.fact_turnover)];
+    for (const [i, k] of list.entries()) {
+      const qty = (t: number | null) => (t !== null && k.price ? Math.round(t / k.price) : null);
+      await tx.query(
+        `insert into kam.prior_period_sku(client_id, network_id, brand_id, sku_id, year, quarter, plan_qty, fact_qty, plan_investment, fact_investment, plan_turnover, fact_turnover)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+        [clientId, r.network_id, r.brand_id, k.id, r.year, r.quarter, qty(pt[i]!), qty(ft[i]!), pi[i], fi[i], pt[i], ft[i]]);
+      n++;
+    }
+  }
+  return n;
 }
 
 async function purgeClient(tx: Tx, clientId: string) {

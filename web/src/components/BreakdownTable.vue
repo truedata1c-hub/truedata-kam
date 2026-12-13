@@ -46,6 +46,19 @@
           <td class="num">{{ k.prior ? changeText({ total: k.total, prior: k.prior }) : '—' }}</td>
           <td />
         </tr>
+        <!-- SKU бренда с фактом прошлого года, которых нет в версии: факт бренда — сумма всех его SKU (v0.8.10). -->
+        <tr v-if="b.missing_skus" class="childRow missing">
+          <td class="sticky">
+            <div class="skuName">Нет в предложении</div>
+            <div class="cellSub">{{ b.missing_skus.count }} SKU с фактом {{ version.prior_label }}</div>
+            <q-tooltip max-width="320px">Факт прошлого года по SKU бренда, которых нет в этой версии: {{ b.missing_skus.names.join(', ') }}. Без этой строки факт бренда не сходился бы со строками SKU.</q-tooltip>
+          </td>
+          <td v-for="p in version.periods" :key="p.key" class="num">—</td>
+          <td class="num total">—</td>
+          <td class="num">{{ b.missing_skus.prior ? priorText(b.missing_skus.prior) : '—' }}<div v-if="b.missing_skus.prior && skuPriorSub(b.missing_skus.prior)" class="cellSub">{{ skuPriorSub(b.missing_skus.prior) }}</div></td>
+          <td class="num">—</td>
+          <td />
+        </tr>
         </template>
         <tr v-if="version.prior_missing" class="missing">
           <td class="sticky">

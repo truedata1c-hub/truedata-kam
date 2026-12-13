@@ -76,6 +76,23 @@ test('мастер получает сводку и вложения по ток
   assert.equal(s.currency, 'RUB');
   assert.equal(s.tax_id_label, 'ИНН');
   assert.ok(s.network.name && s.legal_entities.length > 0 && s.version.cells.length > 0);
+  assert.deepEqual(s.version.profile, { rows: 'BRAND', volume: 'MONEY', invest: 'MONEY' });
+  assert.equal(s.version.cells[0].sku_code, null, 'строки по брендам — без SKU');
+  // Строки по SKU: у ячейки финальной версии — SKU с кодом ERP, упаковки, цена и процент (v0.8.10).
+  const cell = (await env.db.query<{ brand_id: string; period_key: string }>(
+    'select x.brand_id, x.period_key from kam.offer_version_cell x join kam.campaign c on c.client_id=x.client_id and c.final_version_id=x.version_id where c.id=$1 limit 1', [fin.id])).rows[0]!;
+  const sku = (await env.db.query<{ id: string }>("insert into kam.sku(client_id, id, brand_id, code, name) values ($1, gen_random_uuid(), $2, 'ERP-777', 'Тест SKU №30') returning id", [env.demo, cell.brand_id])).rows[0]!.id;
+  // Версии неизменяемы (триггер): тест подменяет ячейку в обход него, в одной транзакции.
+  const cl = await env.db.connect();
+  try {
+    await cl.query('begin'); await cl.query('set local session_replication_role = replica');
+    await cl.query(`update kam.offer_version_cell x set sku_id=$3, qty=1000, price=150.5, invest_pct=12.5, volume_input='QTY', invest_input='PCT'
+                      from kam.campaign c where c.client_id=x.client_id and c.final_version_id=x.version_id and c.id=$1 and x.brand_id=$2 and x.period_key=$4`,
+      [fin.id, cell.brand_id, sku, cell.period_key]);
+    await cl.query('commit');
+  } catch (e) { await cl.query('rollback'); throw e; } finally { cl.release(); }
+  const withSku = (await wizard('GET', I(fin.id), fin.owner)).json().version.cells.find((x: { sku_code: string | null }) => x.sku_code === 'ERP-777');
+  assert.deepEqual([withSku.sku, withSku.qty, withSku.price, withSku.invest_pct], ['Тест SKU №30', 1000, 150.5, 12.5]);
   // Одноразовый токен: повтор отклоняется.
   const t = token(fin.owner);
   assert.equal((await wizard('GET', I(fin.id), fin.owner, undefined, t)).statusCode, 200);

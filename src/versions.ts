@@ -232,23 +232,39 @@ async function priorFor(q: Q, clientId: string, networkId: string, from: string,
 }
 
 /** Прошлый год по SKU (ТЗ v0.3): деньги и упаковки за те же кварталы годом раньше; выполнение — в упаковках, если есть план и факт в упаковках. */
-type PriorSkuView = ReturnType<typeof priorView> & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null };
+type PriorSkuView = ReturnType<typeof priorView> & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null; brand_id?: string; name?: string };
 async function priorSkuFor(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<Map<string, PriorSkuView>> {
   const qs = quartersOf(yearBack(from), yearBack(to));
   const out = new Map<string, PriorSkuView>();
   if (!qs.length) return out;
-  const { rows } = await q.query<{ sku_id: string; plan_qty: number | null; fact_qty: number | null } & PriorAgg>(
-    `select sku_id, sum(plan_qty)::float8 plan_qty, sum(fact_qty)::float8 fact_qty,
-            sum(plan_investment)::float8 plan_investment, sum(fact_investment)::float8 fact_investment,
-            sum(plan_turnover)::float8 plan_turnover, sum(fact_turnover)::float8 fact_turnover
-       from kam.prior_period_sku where client_id=$1 and network_id=$2 and (year, quarter) in (select * from unnest($3::int[], $4::int[]))
-      group by sku_id`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
+  const { rows } = await q.query<{ sku_id: string; brand_id: string; name: string; plan_qty: number | null; fact_qty: number | null } & PriorAgg>(
+    `select p.sku_id, p.brand_id, s.name, sum(p.plan_qty)::float8 plan_qty, sum(p.fact_qty)::float8 fact_qty,
+            sum(p.plan_investment)::float8 plan_investment, sum(p.fact_investment)::float8 fact_investment,
+            sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
+       from kam.prior_period_sku p join kam.sku s on s.client_id = p.client_id and s.id = p.sku_id
+      where p.client_id=$1 and p.network_id=$2 and (p.year, p.quarter) in (select * from unnest($3::int[], $4::int[]))
+      group by p.sku_id, p.brand_id, s.name`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
   for (const r of rows) {
     const view = priorView(r)!;
-    out.set(r.sku_id, { ...view, plan_qty: r.plan_qty, fact_qty: r.fact_qty,
+    out.set(r.sku_id, { ...view, brand_id: r.brand_id, name: r.name, plan_qty: r.plan_qty, fact_qty: r.fact_qty,
       execution_qty_pct: r.plan_qty && r.fact_qty !== null ? Math.round((r.fact_qty / r.plan_qty) * 1000) / 10 : null });
   }
   return out;
+}
+
+function missingSkus(priorSku: Map<string, PriorSkuView>, brandId: string, shown: Map<string, unknown>) {
+  if (!shown.size) return null;
+  const list = [...priorSku.entries()].filter(([id, p]) => p.brand_id === brandId && !shown.has(id)).map(([, p]) => p);
+  if (!list.length) return null;
+  const sum = (f: (p: PriorSkuView) => number | null) => {
+    const v = list.map(f).filter((x): x is number => x !== null);
+    return v.length ? Math.round(v.reduce((a, x) => a + x, 0) * 100) / 100 : null;
+  };
+  const agg = { plan_investment: sum((p) => p.plan_investment), fact_investment: sum((p) => p.fact_investment),
+    plan_turnover: sum((p) => p.plan_turnover), fact_turnover: sum((p) => p.fact_turnover) };
+  const plan_qty = sum((p) => p.plan_qty), fact_qty = sum((p) => p.fact_qty);
+  return { count: list.length, names: list.map((p) => p.name ?? '').sort((a, b) => a.localeCompare(b, 'ru')),
+    prior: { ...priorView(agg)!, plan_qty, fact_qty, execution_qty_pct: plan_qty && fact_qty !== null ? Math.round((fact_qty / plan_qty) * 1000) / 10 : null } };
 }
 
 /** Бренд-менеджер (область «свои бренды», без права вести кампанию) видит свои бренды подробно, остальные — итогом. */
@@ -395,6 +411,9 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
         return { ...x, prior: priorSku.get(x.sku_id) ?? null,
           total: { investment: si, turnover: st, roi: roi(si, st), qty: qtySum(Object.values(x.cells)), invest_pct: st ? Math.round(si / st * 10000) / 100 : null } };
       }),
+      // SKU бренда с фактом прошлого года, которых нет в версии (v0.8.10): без этой строки факт бренда (сумма всех его SKU)
+      // не сходится со строками SKU — как «Нет в предложении» для брендов.
+      missing_skus: missingSkus(priorSku, k, r.skus),
       previous: prevByKey.get(k) ?? null,
       prior: pv, period_prior: periodPrior,
       highlights: k === '__other' ? [] : highlightsFor(t, cmp ?? { investment: inv, turnover: turn }, pv),

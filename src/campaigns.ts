@@ -499,7 +499,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
 
 /**
  * Финальное состояние кампании для выгрузки в систему исполнения контрактов (PharmaCheck): сеть, юрлица по ИНН,
- * период, финальная версия с разбивкой бренд × период и файл финальных условий. Доступно после этапа «Финальные условия».
+ * период, финальная версия с разбивкой позиция (бренд или SKU) × период и файл финальных условий. Доступно после этапа «Финальные условия».
  * Формат выгрузки в PharmaCheck ещё согласуется: это источник данных для неё, а не сам файл выгрузки.
  */
 export async function finalSnapshot(ctx: Ctx, id: string) {
@@ -510,13 +510,19 @@ export async function finalSnapshot(ctx: Ctx, id: string) {
   const { rows: entities } = await ctx.db.query<{ inn: string; name: string }>(
     `select le.inn, le.name from kam.campaign_legal_entity ce join kam.legal_entity le on le.client_id = ce.client_id and le.id = ce.legal_entity_id
       where ce.client_id=$1 and ce.campaign_id=$2 order by le.name`, [ctx.clientId, c.id]);
-  const v = (await ctx.db.query<{ id: string; number: number; periods: { key: string; label: string; from: string; to: string }[]; investment: number; turnover: number; created_at: string }>(
-    `select id, number, periods, total_investment::float8 investment, total_turnover::float8 turnover, created_at
-       from kam.offer_version where client_id=$1 and id=$2`, [ctx.clientId, c.final_version_id])).rows[0]!;
-  const { rows: cells } = await ctx.db.query<{ brand_id: string; brand: string; period_key: string; investment: number; turnover: number }>(
-    `select x.brand_id, b.name brand, x.period_key, x.investment::float8 investment, x.turnover::float8 turnover
+  const v = (await ctx.db.query<{ id: string; number: number; periods: { key: string; label: string; from: string; to: string }[]; investment: number; turnover: number; created_at: string; price_list: string | null }>(
+    `select v.id, v.number, v.periods, v.total_investment::float8 investment, v.total_turnover::float8 turnover, v.created_at, pl.name price_list
+       from kam.offer_version v left join kam.price_list pl on pl.client_id = v.client_id and pl.id = v.price_list_id
+      where v.client_id=$1 and v.id=$2`, [ctx.clientId, c.final_version_id])).rows[0]!;
+  // Строки по SKU (ТЗ v0.3, v0.8.10): у ячейки — SKU с кодом ERP, упаковки, цена и процент; мастер «Договоров»
+  // сопоставляет условия по коду SKU. В профиле «бренды» поля SKU пустые, деньги есть всегда.
+  const { rows: cells } = await ctx.db.query<{ brand_id: string; brand: string; sku_id: string | null; sku: string | null; sku_code: string | null;
+    period_key: string; investment: number; turnover: number; qty: number | null; price: number | null; invest_pct: number | null }>(
+    `select x.brand_id, b.name brand, x.sku_id, s.name sku, s.code sku_code, x.period_key, x.investment::float8 investment, x.turnover::float8 turnover,
+            x.qty::float8 qty, x.price::float8 price, x.invest_pct::float8 invest_pct
        from kam.offer_version_cell x join kam.brand b on b.client_id = x.client_id and b.id = x.brand_id
-      where x.client_id=$1 and x.version_id=$2 order by b.name, x.period_key`, [ctx.clientId, v.id]);
+       left join kam.sku s on s.client_id = x.client_id and s.id = x.sku_id
+      where x.client_id=$1 and x.version_id=$2 order by b.name, s.name nulls first, x.period_key`, [ctx.clientId, v.id]);
   const doc = (await ctx.db.query<{ id: string; file_name: string; kind: string; sha256: string }>(
     'select id, file_name, kind, sha256 from kam.document where client_id=$1 and id=$2', [ctx.clientId, c.final_document_id])).rows[0] ?? null;
   return {
@@ -524,7 +530,8 @@ export async function finalSnapshot(ctx: Ctx, id: string) {
     network: { id: c.network_id, name: c.network_name },
     legal_entities: entities,
     owner: { id: c.owner_id, name: c.owner_name, email: c.owner_email },
-    version: { number: v.number, created_at: v.created_at, periods: v.periods, total_investment: v.investment, total_turnover: v.turnover, cells },
+    version: { number: v.number, created_at: v.created_at, periods: v.periods, total_investment: v.investment, total_turnover: v.turnover,
+      profile: normalizeOfferProfile(c.offer_profile), price_list: v.price_list, cells },
     final_document: doc,
     vat: 'NOT_SPECIFIED',
   };

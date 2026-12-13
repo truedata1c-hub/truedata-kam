@@ -99,7 +99,15 @@ export async function summary(ctx: Ctx, year: unknown) {
     `select network_id, brand_id, quarter, plan_investment::float8 plan_investment, fact_investment::float8 fact_investment,
             plan_turnover::float8 plan_turnover, fact_turnover::float8 fact_turnover
        from kam.prior_period where client_id=$1 and year=$2 order by quarter`, [ctx.clientId, y]);
-  return { year: y, years, networks: rows, brands, quarters, last_import: await lastImport(ctx, y) };
+  // SKU бренда за год, если год загружен по SKU (v0.8.10): администратор видит, что загружено, с упаковками.
+  const { rows: skus } = await ctx.db.query(
+    `select p.network_id, p.brand_id, s.id sku_id, s.name sku, s.code,
+            sum(p.plan_qty)::float8 plan_qty, sum(p.fact_qty)::float8 fact_qty,
+            sum(p.plan_investment)::float8 plan_investment, sum(p.fact_investment)::float8 fact_investment,
+            sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover, count(*)::int quarters
+       from kam.prior_period_sku p join kam.sku s on s.client_id = p.client_id and s.id = p.sku_id
+      where p.client_id=$1 and p.year=$2 group by p.network_id, p.brand_id, s.id, s.name, s.code order by s.name`, [ctx.clientId, y]);
+  return { year: y, years, networks: rows, brands, quarters, skus, last_import: await lastImport(ctx, y) };
 }
 
 export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {

@@ -93,6 +93,21 @@
                     </template>
                     <td v-else colspan="6" class="noData">нет данных</td>
                   </tr>
+                  <!-- Год загружен по SKU (v0.8.10): SKU бренда за год; под оборотом — упаковки, выполнение — в упаковках. -->
+                  <template v-if="skusOf(b).length">
+                    <tr class="skuHead"><td colspan="8">По SKU · {{ skusOf(b).length }}</td></tr>
+                    <tr v-for="k in skusOf(b)" :key="k.sku_id" class="skuRow">
+                      <td><span class="skuName">{{ k.sku }}<span v-if="k.code" class="muted"> · {{ k.code }}</span>
+                        <span v-if="k.quarters < 4" class="pill amber gap" :title="`Заполнены не все кварталы: ${k.quarters} из 4`">{{ k.quarters }} из 4 кв.</span></span></td>
+                      <td></td>
+                      <td class="num">{{ fmtShort(k.plan_investment) }}</td>
+                      <td class="num">{{ fmtShort(k.fact_investment) }}</td>
+                      <td class="num">{{ fmtShort(k.plan_turnover) }}<div v-if="k.plan_qty !== null" class="cellSub">{{ fmtQty(k.plan_qty) }} уп.</div></td>
+                      <td class="num">{{ fmtShort(k.fact_turnover) }}<div v-if="k.fact_qty !== null" class="cellSub">{{ fmtQty(k.fact_qty) }} уп.</div></td>
+                      <td class="num">{{ k.plan_qty && k.fact_qty !== null ? `${fmtPct(k.fact_qty / k.plan_qty * 100)} уп.` : execution(k) }}</td>
+                      <td class="num">{{ roiOf(k) }}</td>
+                    </tr>
+                  </template>
                 </template>
               </template>
             </template>
@@ -124,6 +139,7 @@ interface Summary {
   networks: ({ network_id: string; network: string; brands: number } & Sums)[];
   brands: ({ network_id: string; brand_id: string; brand: string } & Sums)[];
   quarters: ({ network_id: string; brand_id: string; quarter: number } & Sums)[];
+  skus?: ({ network_id: string; brand_id: string; sku_id: string; sku: string; code: string | null; plan_qty: number | null; fact_qty: number | null; quarters: number } & Sums)[];
   last_import: Report | null;
 }
 const METRIC: Record<Metric, string> = { plan_investment: 'План инвестиций', fact_investment: 'Факт инвестиций', plan_turnover: 'План оборота', fact_turnover: 'Факт оборота' };
@@ -168,6 +184,8 @@ const reportText = computed(() => {
 });
 function toggle(id: string) { const s = new Set(open.value); if (!s.delete(id)) s.add(id); open.value = s; }
 const brandsOf = (id: string) => data.value?.brands.filter((b) => b.network_id === id) ?? [];
+const skusOf = (b: { network_id: string; brand_id: string }) => data.value?.skus?.filter((k) => k.network_id === b.network_id && k.brand_id === b.brand_id) ?? [];
+const fmtQty = (v: number) => Math.round(v).toLocaleString('ru-RU');
 const QUARTER = ['', 'I', 'II', 'III', 'IV'];
 const openBrands = ref(new Set<string>());
 const bk = (b: { network_id: string; brand_id: string }) => `${b.network_id}|${b.brand_id}`;
@@ -244,6 +262,10 @@ onMounted(async () => {
 .quarterRow td:first-child { padding-left: 58px; }
 .quarterName { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .quarterRow td.noData { text-align: left; color: var(--amber); }
+.skuHead td { background: #fff; color: var(--muted); font-size: 11px; padding-top: 6px; padding-bottom: 2px; padding-left: 58px; }
+.skuRow td { background: #fff; font-size: 12px; }
+.skuRow td:first-child { padding-left: 58px; }
+.skuName { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .gap { margin-left: 4px; font-size: 11px; padding: 1px 6px; }
 .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--purple); flex: none; }
 </style>

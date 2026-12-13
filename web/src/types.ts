@@ -58,6 +58,8 @@ export interface VersionBrand {
   skus?: VersionSku[];
   /** Дополнение: базовая вместе с дополнением — с ней сравнивается прошлый год. */
   compare?: Money | null;
+  /** SKU бренда с фактом прошлого года, которых нет в версии (v0.8.10). */
+  missing_skus?: { count: number; names: string[]; prior: PriorSkuView | null } | null;
 }
 export type PriorSkuView = PriorView & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null };
 export type PositionMoney = Money & { qty?: number | null; invest_pct?: number | null };
