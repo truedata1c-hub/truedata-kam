@@ -104,20 +104,28 @@
 
           <div v-else-if="tab === 'mdm'">
             <!-- Подключение к MDM (решение Сергея 11.12.2026): ключ API клиента MDM, только чтение одного клиента. -->
-            <div v-if="card.mdm_status" class="banner" :class="{ warn: !card.mdm_status.ok }" style="margin-bottom: 12px">
-              <template v-if="card.mdm_status.ok">Подключение проверено {{ fmtTime(card.mdm_status.at) }}: клиент MDM «{{ card.mdm_status.client?.name }}» ({{ card.mdm_status.client?.code }}),
-                {{ card.mdm_status.catalog?.state === 'PUBLISHED' ? `опубликован справочник №${card.mdm_status.catalog?.number ?? '—'}` : 'справочник ещё не опубликован' }},
-                регионов: {{ card.mdm_status.regions ?? '—' }}.
-                <template v-if="card.mdm_status.geo">{{ card.mdm_status.geo.updated
-                  ? `Регионы обновлены из MDM${card.mdm_status.geo.renamed_networks ? `, новые названия у ${card.mdm_status.geo.renamed_networks} ${plural(card.mdm_status.geo.renamed_networks, 'сети', 'сетей', 'сетей')}` : ''}.`
-                  : 'Регионы совпадают с MDM.' }}</template>
-                <div v-if="card.mdm_status.geo?.missing?.length" style="margin-top: 4px">Нет в MDM, оставлены у сетей как есть: {{ card.mdm_status.geo.missing.join(', ') }}.</div>
-                <div v-if="card.mdm_status.brands" style="margin-top: 4px">{{ brandsNote(card.mdm_status.brands) }}</div></template>
-              <template v-else>Проверка {{ fmtTime(card.mdm_status.at) }} не прошла: {{ card.mdm_status.error }}
-                <div v-for="(i, n) in (card.mdm_status.issues ?? []).slice(0, 15)" :key="n">{{ i }}</div>
-                <div v-if="(card.mdm_status.issues?.length ?? 0) > 15">…и ещё {{ card.mdm_status.issues!.length - 15 }}</div></template>
+            <!-- Итог последней проверки: по строке на клиента, регионы и бренды/SKU (замечание Сергея 13.12.2026). -->
+            <div v-if="card.mdm_status" class="banner" :class="card.mdm_status.ok ? 'info' : 'warn'" style="margin-bottom: 12px">
+              <Icon :id="card.mdm_status.ok ? 'check-circle' : 'alert-triangle'" :size="15" />
+              <div class="mdmLines">
+                <template v-if="card.mdm_status.ok">
+                  <div>Проверено {{ fmtTime(card.mdm_status.at) }} · клиент MDM «{{ card.mdm_status.client?.name }}» ({{ card.mdm_status.client?.code }}) ·
+                    {{ card.mdm_status.catalog?.state === 'PUBLISHED' ? `справочник №${card.mdm_status.catalog?.number ?? '—'}` : 'справочник не опубликован' }}</div>
+                  <div>Регионы: {{ card.mdm_status.regions ?? '—' }}, {{ geoNote(card.mdm_status.geo) }}</div>
+                  <div v-if="card.mdm_status.geo?.missing?.length">Нет в MDM, оставлены у сетей как есть: {{ card.mdm_status.geo.missing.join(', ') }}.</div>
+                  <div v-if="card.mdm_status.brands">Бренды и SKU: {{ brandsNote(card.mdm_status.brands) }}</div>
+                </template>
+                <template v-else>
+                  <div>Проверка {{ fmtTime(card.mdm_status.at) }} не прошла: {{ card.mdm_status.error }}</div>
+                  <ul v-if="card.mdm_status.issues?.length" class="mdmIssues">
+                    <li v-for="(i, n) in card.mdm_status.issues.slice(0, 15)" :key="n">{{ i }}</li>
+                    <li v-if="card.mdm_status.issues.length > 15">…и ещё {{ card.mdm_status.issues.length - 15 }}</li>
+                  </ul>
+                </template>
+              </div>
             </div>
-            <div class="note" style="margin-bottom: 10px">Из MDM модуль берёт регионы, бренды и SKU компании (сети — позже): при проверке подключения и раз в сутки. После первой успешной проверки бренды и SKU в модуле не правятся. Ключ выпускается в MDM на странице «Проверка и выпуск» → «Внешние системы» для клиента этой компании. Ключ только читает справочник; хранится зашифрованным, после сохранения виден только его начало.</div>
+            <div class="note" style="margin-bottom: 6px">Регионы, бренды и SKU компании приходят из MDM при проверке подключения и раз в сутки; сети — позже. После первой успешной проверки бренды и SKU правятся только в MDM.</div>
+            <div class="note" style="margin-bottom: 12px">Ключ выпускается в MDM: «Проверка и выпуск» → «Внешние системы». Он только читает справочник и хранится зашифрованным — после сохранения видно лишь его начало.</div>
             <div class="formGrid">
               <div class="full"><label class="fieldLabel" for="md-url">Адрес MDM<span class="req">*</span></label>
                 <q-input for="md-url" v-model="mdmForm.url" outlined dense hide-bottom-space autocomplete="off" aria-label="Адрес MDM" placeholder="https://mdm-app.demo.truedata.tech" :error="err.field === 'url'" /></div>
@@ -375,13 +383,19 @@ async function mdmOff() {
   const r = await run(() => api.put(`/platform/companies/${card.value!.id}/mdm`, { key: null }));
   if (r) { mdmForm.key = ''; await after('MDM отключён'); }
 }
+// Регионы одной строкой: совпали или что изменилось у сетей.
+function geoNote(g: MdmStatus['geo']) {
+  if (!g) return 'не обновлялись.';
+  if (!g.updated) return 'совпадают с MDM.';
+  return g.renamed_networks ? `обновлены из MDM, новые названия у ${g.renamed_networks} ${plural(g.renamed_networks, 'сети', 'сетей', 'сетей')}.` : 'обновлены из MDM.';
+}
 // Итог обновления брендов и SKU одной строкой: что пришло из MDM.
 function brandsNote(b: CatalogSync) {
-  if (!b.updated) return 'Бренды и SKU совпадают с MDM.';
+  if (!b.updated) return 'совпадают с MDM.';
   const part = (n: number | undefined, word: string) => (n ? `${word} ${n}` : '');
   const br = [part(b.brands?.added, 'новых'), part(b.brands?.renamed, 'переименовано'), part(b.brands?.archived, 'в архив'), part(b.brands?.restored, 'возвращено')].filter(Boolean);
   const sk = [part(b.skus?.added, 'новых'), part(b.skus?.changed, 'изменено'), part(b.skus?.archived, 'в архив'), part(b.skus?.restored, 'возвращено')].filter(Boolean);
-  return `Бренды и SKU обновлены из MDM${br.length ? `; бренды: ${br.join(', ')}` : ''}${sk.length ? `; SKU: ${sk.join(', ')}` : ''}.`;
+  return `обновлены из MDM${br.length ? `; бренды: ${br.join(', ')}` : ''}${sk.length ? `; SKU: ${sk.join(', ')}` : ''}.`;
 }
 function eventNote(e: PlatformEvent) {
   const a = e.after ?? {};

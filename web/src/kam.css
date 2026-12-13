@@ -272,3 +272,8 @@ a.tdBtn { text-decoration: none; }
 .portfolioTable td.colTitle { min-width: 150px; }
 .portfolioTable td.colMoney { min-width: 96px; }
 .portfolioTable .nowrap { white-space: nowrap; }
+
+/* Итог проверки MDM в карточке компании: строки друг под другом, список расхождений (замечание Сергея 13.12.2026). */
+.mdmLines { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mdmIssues { margin: 4px 0 0; padding-left: 16px; }
+.banner > .tdIcon { flex: none; margin-top: 1px; }
