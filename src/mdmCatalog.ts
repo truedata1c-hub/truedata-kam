@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 
 export interface MdmBrand { brand_id: string; name: string }
-export interface MdmSku { sku_id: string; name: string; brand_id: string; status: string; source_codes?: string[] }
+export interface MdmSku { sku_id: string; name: string; brand_id: string; status: string; external_codes?: string[] }
 export interface CatalogInput { hash: string; date: string; next_change: string | null; brands: MdmBrand[]; skus: MdmSku[] }
 export interface CatalogSync {
   updated: boolean; number?: number;
@@ -67,12 +67,12 @@ export async function syncCatalog(tx: Tx, clientId: string, cat: CatalogInput): 
   for (const s of skus) if (s.mdm_sku_id) skuOf.set(s.mdm_sku_id, s);
   const byCode = new Map<string, MdmSku[]>();
   for (const m of active) {
-    const codes = m.source_codes ?? [];
+    const codes = m.external_codes ?? [];
     if (!codes.length) { issues.push(`SKU MDM «${m.name}» без кода ERP.`); continue; }
     if (!mdmBrands.has(m.brand_id)) { issues.push(`SKU MDM «${m.name}»: его бренда нет в действующей версии на дату.`); continue; }
     for (const c of codes) { const k = c.trim().toLowerCase(); byCode.set(k, [...(byCode.get(k) ?? []), m]); }
   }
-  for (const [code, list] of byCode) if (new Set(list.map((m) => m.sku_id)).size > 1) issues.push(`Код ERP «${list[0]!.source_codes!.find((c) => c.trim().toLowerCase() === code)}» у нескольких SKU MDM.`);
+  for (const [code, list] of byCode) if (new Set(list.map((m) => m.sku_id)).size > 1) issues.push(`Код ERP «${list[0]!.external_codes!.find((c) => c.trim().toLowerCase() === code)}» у нескольких SKU MDM.`);
   for (const s of skus.filter((x) => !x.mdm_sku_id)) {
     if (!s.code) { if (!s.archived) issues.push(`SKU «${s.name}» в модуле без кода — сопоставить с MDM не по чему.`); continue; }
     const hits = [...new Set(byCode.get(s.code.trim().toLowerCase()) ?? [])];
@@ -118,11 +118,11 @@ export async function syncCatalog(tx: Tx, clientId: string, cat: CatalogInput): 
     }
   }
   for (const m of active) {
-    const code = m.source_codes![0]!.trim();
+    const code = m.external_codes![0]!.trim();
     const own = skuOf.get(m.sku_id);
     const bid = brandId.get(m.brand_id)!;
     if (own) {
-      const ownCode = own.code && m.source_codes!.some((c) => c.trim().toLowerCase() === own.code!.trim().toLowerCase()) ? own.code : code;
+      const ownCode = own.code && m.external_codes!.some((c) => c.trim().toLowerCase() === own.code!.trim().toLowerCase()) ? own.code : code;
       if (own.archived) r.skus.restored++;
       else if (own.name !== m.name || own.code !== ownCode || own.brand_id !== bid) r.skus.changed++;
       await tx.query('update kam.sku set name=$3, code=$4, brand_id=$5, archived=false, mdm_sku_id=$6 where client_id=$1 and id=$2',

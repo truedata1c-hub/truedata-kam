@@ -34,7 +34,7 @@ const bid = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0'
 const sid = (i: number) => `00000000-0000-4000-9000-${String(i).padStart(12, '0')}`;
 let catHash = 'hash-1';
 let mdmBrands = MDM_SET.map(([name], i) => ({ brand_id: bid(i + 1), name }));
-let mdmSkus = MDM_SET.flatMap(([, list], i) => list.map(([name, code]) => ({ brand_id: bid(i + 1), name, code }))).map((x, j) => ({ sku_id: sid(j + 1), name: x.name, brand_id: x.brand_id, status: 'ACTIVE', source_codes: [x.code] as string[] }));
+let mdmSkus = MDM_SET.flatMap(([, list], i) => list.map(([name, code]) => ({ brand_id: bid(i + 1), name, code }))).map((x, j) => ({ sku_id: sid(j + 1), name: x.name, brand_id: x.brand_id, status: 'ACTIVE', external_codes: [x.code] as string[] }));
 const pageOf = <T>(url: string, all: T[]) => {
   const u = new URL(url); const page = Number(u.searchParams.get('page') ?? 1), size = Number(u.searchParams.get('page_size') ?? 50);
   return { items: all.slice((page - 1) * size, page * size), total: all.length, page, page_size: size };
@@ -191,8 +191,8 @@ test('бренды и SKU из MDM: строгое первое подключе
   // Новая версия каталога: бренд переименован, бренд и SKU выведены, новый SKU.
   catHash = 'hash-2';
   mdmBrands = mdmBrands.map((b) => b.name === 'Нейроспан' ? { ...b, name: 'Нейроспан Нео' } : b).filter((b) => b.name !== 'Пульмодил');
-  mdmSkus = mdmSkus.filter((s) => s.source_codes[0] !== 'KAM-1018' && s.source_codes[0] !== 'KAM-1017')
-    .concat({ sku_id: sid(99), name: 'Кардиовел таблетки 20 мг №30', brand_id: bid(1), status: 'ACTIVE', source_codes: ['KAM-1019'] });
+  mdmSkus = mdmSkus.filter((s) => s.external_codes[0] !== 'KAM-1018' && s.external_codes[0] !== 'KAM-1017')
+    .concat({ sku_id: sid(99), name: 'Кардиовел таблетки 20 мг №30', brand_id: bid(1), status: 'ACTIVE', external_codes: ['KAM-1019'] });
   r = await check();
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(r.brands.brands, { added: 0, renamed: 1, archived: 1, restored: 0 });
