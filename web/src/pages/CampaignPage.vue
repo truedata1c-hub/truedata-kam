@@ -74,7 +74,7 @@
         <span v-if="version?.side === 'NETWORK' && view === 'version'" class="pill amber">{{ tt('ответ сети') }}</span>
         <div class="spacer" />
         <!-- ТЗ v0.3, этап 3: сравнение всех версий одной таблицей -->
-        <div v-if="versions.length > 1" class="tdTabs small" role="tablist" :aria-label="tt('Вид')">
+        <div v-if="versions.length > 1" class="subTabs headTabs" role="tablist" :aria-label="tt('Вид')">
           <button role="tab" :class="{ active: view === 'version' }" @click="view = 'version'">{{ tt('Версия') }}</button>
           <button role="tab" :class="{ active: view === 'compare' }" @click="view = 'compare'">{{ tt('Сравнение версий') }}</button>
         </div>
@@ -88,7 +88,6 @@
         </div>
         <VersionCompare v-else-if="view === 'compare' && versions.length > 1" :campaign-id="c.id" :reload-key="versions[0]!.number" />
         <template v-else>
-          <div class="note" style="margin-bottom: 8px">{{ metric === 'qty' ? tt('Упаковки по брендам, SKU и {splitText}, шт. Оборот — упаковки × цена справочника.', { splitText: splitText }) : tt('Инвестиции и ожидаемый оборот по брендам{p0} и {splitText}, тыс. {sign}. Факт периода прошлого года — в подсказке к сумме.', { p0: c.offer_profile?.rows === 'SKU' ? tt(', SKU (раскрываются по клику на бренд)') : '', splitText: splitText, sign: cur.sign }) }}</div>
           <div v-if="nt" class="banner info" style="margin-bottom: 10px">
             <Icon id="info-circle" :size="15" />
             <span><b>{{ nt.mode === 'ADDS' ? tt('Вместе с {p0}', { p0: campaignNo(c.link!.base!.number) }) : tt('Условия сети после пересмотра {p0}', { p0: campaignNo(c.link!.base!.number) }) }}:</b>
@@ -97,9 +96,9 @@
               {{ tt('Пороги маршрута считаются по цифрам этой кампании.') }}</span>
           </div>
           <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">{{ tt('Факт {prior_label} и колонка «К факту» — для {p0} вместе с этим дополнением.', { prior_label: version.prior_label, p0: campaignNo(version.compare_with.number) }) }}</div>
-          <BreakdownTable v-model:metric="metric" :version="version" :metrics="metrics" />
+          <BreakdownTable v-model:metric="metric" :version="version" :metrics="metrics" :sign="cur.sign" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
-            <Icon id="alert-triangle" :size="15" /><span><b>{{ tt('Для согласующего:') }}</b> {{ tt('{p0} по кампании в целом.', { p0: version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }) }}</span>
+            <Icon id="alert-triangle" :size="15" /><span><b>{{ tt('Для согласующего:') }}</b> {{ tt('{p0} по кампании в целом.', { p0: version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }) }}<template v-if="warnedBrands">{{ ' ' }}{{ tt('Ещё {n} {brands} с предупреждениями — в таблице.', { n: warnedBrands, brands: plural(warnedBrands, 'бренд', 'бренда', 'брендов') }) }}</template></span>
           </div>
           <!-- Обоснование — рядом с цифрами своей версии: при открытии старой версии видно и её обоснование (решение Сергея 09.12.2026). -->
           <div class="justBlock">
@@ -284,6 +283,8 @@ async function loadApproval() {
 const onApprovalChanged = () => Promise.all([load(), loadApproval(), refreshPending()]);
 type Metric = BreakdownMetric;
 const metric = ref<Metric>('investment');
+/** Бренды с предупреждениями (кроме «нет факта») — для баннера под таблицей: он про кампанию, плашки в строках — про бренды. */
+const warnedBrands = computed(() => (version.value?.brands ?? []).filter((b) => b.highlights.some((h) => h !== 'NO_PRIOR')).length);
 // «Упаковки» — в кампаниях, где объём вводится упаковками (решение Сергея 15.12.2026).
 const metrics = computed<{ key: Metric; label: string }[]>(() => [
   ...(version.value?.profile?.volume === 'QTY' ? [{ key: 'qty' as Metric, label: tt('Упаковки') }] : []),

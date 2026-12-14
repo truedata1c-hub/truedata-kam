@@ -282,3 +282,7 @@ a.tdBtn { text-decoration: none; }
 .mdmHead .sectionLabel { margin: 0; }
 .miniTable.kv { border: 1px solid var(--line); border-radius: 9px; border-collapse: separate; border-spacing: 0; }
 .miniTable.kv td:first-child { width: 140px; color: var(--muted); }
+/* Вид блока «Предложение» (версия / сравнение версий) — вкладками карточки, а не серыми кнопками: так он не путается
+   с переключателем показателя над таблицей (ревью 15.12.2026). В шапке панели — без своей линии и отступов. */
+.panelHead .subTabs.headTabs { padding: 0; border-bottom: 0; align-self: stretch; margin-bottom: -1px; }
+.panelHead .subTabs.headTabs button { padding: 6px 2px 7px; }
