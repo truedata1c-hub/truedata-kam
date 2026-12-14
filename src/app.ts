@@ -206,7 +206,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const ids = [...p.clientIds];
     const clients = ids.length
       ? (await opts.db.query<{ id: string; code: string; name: string; display_name: string; country: companies.Country }>(
-        `select c.id, c.code, c.name, u.display_name, c.country, c.currency, c.demo, c.login_mode from kam.client c join kam.employee_profile u on u.client_id = c.id
+        `select c.id, c.code, c.name, u.display_name, c.country, c.currency, c.demo, c.login_mode, c.locale from kam.client c join kam.employee_profile u on u.client_id = c.id
           where c.id = any($1) and u.id = $2 order by c.name`, [ids, p.userId])).rows
       : [];
     const list = [];
@@ -430,6 +430,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/prior-periods/import`, async (req, reply) => send(reply, await prior.importFile(await ctxOf(req), req)));
   app.get(`${C}/settings`, async (req) => settings.getSettings(await ctxOf(req)));
   app.put(`${C}/settings/thresholds`, command((tx, ctx, req) => settings.saveThresholds(tx, ctx, body(req))));
+  app.put(`${C}/settings/locale`, command((tx, ctx, req) => settings.saveLocale(tx, ctx, body(req))));
   // ТЗ v0.3: модель предложения — профиль, SKU, справочники цен.
   app.get(`${C}/offer-setup`, async (req) => offer.offerSetup(await ctxOf(req)));
   app.put(`${C}/settings/offer-profile`, command((tx, ctx, req) => offer.saveOfferProfile(tx, ctx, body(req))));

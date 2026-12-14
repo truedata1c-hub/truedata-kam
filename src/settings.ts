@@ -76,9 +76,28 @@ export async function writeSetting(q: Q, clientId: string, key: string, value: u
     [clientId, key, JSON.stringify(value)]);
 }
 
+export type Locale = 'ru' | 'en';
+export const LOCALES: Locale[] = ['ru', 'en'];
+
+/** Язык модуля компании (v0.9.0): интерфейс, письма, файлы Excel. */
+export async function localeOf(q: Q, clientId: string): Promise<Locale> {
+  const r = (await q.query<{ locale: Locale }>('select locale from kam.client where id=$1', [clientId])).rows[0];
+  return r?.locale === 'en' ? 'en' : 'ru';
+}
+
 export async function getSettings(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
-  return { thresholds: await thresholds(ctx.db, ctx.clientId) };
+  return { thresholds: await thresholds(ctx.db, ctx.clientId), locale: await localeOf(ctx.db, ctx.clientId) };
+}
+
+/** Язык меняет администратор компании; сотрудники видят его после обновления страницы. */
+export async function saveLocale(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
+  requirePermission(ctx, 'ADMIN');
+  if (!LOCALES.includes(b.locale as Locale)) throw invalid('locale', 'Выберите язык: русский или английский.');
+  const before = await localeOf(tx, ctx.clientId);
+  await tx.query('update kam.client set locale=$2 where id=$1', [ctx.clientId, b.locale]);
+  await audit(tx, ctx, { entityType: 'settings', action: 'UPDATE', before: { locale: before }, after: { locale: b.locale } });
+  return { status: 200, body: { locale: b.locale } };
 }
 
 export async function saveThresholds(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {

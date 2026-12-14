@@ -55,7 +55,7 @@ const clean = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, 
 
 interface CompanyFields {
   name?: string; country?: Country; currency?: Currency; seller_entity?: string; brand?: BrandCode;
-  demo?: boolean; login_mode?: LoginMode; disabled?: boolean;
+  demo?: boolean; login_mode?: LoginMode; disabled?: boolean; locale?: 'ru' | 'en';
 }
 
 function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
@@ -88,6 +88,11 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
     const m = b.login_mode ?? 'PLATFORM';
     if (!LOGIN_MODES.includes(m as LoginMode)) throw invalid('login_mode', 'Выберите способ входа: «Только через платформу» или «Платформа и пароль».');
     out.login_mode = m as LoginMode;
+  }
+  if (b.locale !== undefined || !partial) {
+    const l = b.locale ?? 'ru';
+    if (l !== 'ru' && l !== 'en') throw invalid('locale', 'Выберите язык: русский или английский.');
+    out.locale = l;
   }
   if (b.demo !== undefined) out.demo = b.demo === true;
   if (b.disabled !== undefined) out.disabled = b.disabled === true;
@@ -135,7 +140,7 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
   return result;
 }
 
-const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.disabled, c.created_at, c.mdm_url, c.mdm_key_prefix, c.mdm_status`;
+const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.locale, c.disabled, c.created_at, c.mdm_url, c.mdm_key_prefix, c.mdm_status`;
 
 export async function listCompanies(db: Db, p: Principal | null) {
   requirePlatformAdmin(p);
@@ -215,8 +220,8 @@ export async function createCompany(tx: Tx, p: Principal, requestId: string, b: 
   if ((await tx.query('select 1 from kam.client where lower(code)=lower($1)', [code])).rowCount) throw new ApiError(409, 'CLIENT_EXISTS', 'Компания с таким кодом уже есть.', {}, 'code');
   const id = randomUUID();
   await tx.query(
-    `insert into kam.client(id, code, name, country, currency, seller_entity, brand, demo, login_mode, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-    [id, code, f.name, f.country, f.currency, f.seller_entity, f.brand, f.demo ?? false, f.login_mode, p.userId]);
+    `insert into kam.client(id, code, name, country, currency, seller_entity, brand, demo, login_mode, locale, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+    [id, code, f.name, f.country, f.currency, f.seller_entity, f.brand, f.demo ?? false, f.login_mode, f.locale ?? 'ru', p.userId]);
   await applyStarter(tx, id);
   await platformEvent(tx, p, requestId, id, 'company.create', null, { code, ...f });
   const admin = await connectAccount(tx, p, requestId, id, f.login_mode!, {
@@ -229,7 +234,7 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
   if (!isUuid(clientId)) throw notFound();
   if (b.code !== undefined) throw invalid('code', 'Код компании не меняется: по нему платформа открывает модуль.');
   const cur = (await tx.query<Required<CompanyFields>>(
-    'select name, country, currency, seller_entity, brand, demo, login_mode, disabled from kam.client where id=$1 for update', [clientId])).rows[0];
+    'select name, country, currency, seller_entity, brand, demo, login_mode, locale, disabled from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!cur) throw notFound();
   const f = fields(b, true);
   if (f.country && f.country !== cur.country && b.currency === undefined) f.currency = DEFAULT_CURRENCY[f.country];
@@ -244,8 +249,8 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
     if (n) throw new ApiError(422, 'COUNTRY_LOCKED', 'Страну нельзя сменить: у сетей уже заведены юрлица с кодами этой страны.', { legal_entities: n }, 'country');
   }
   const next = { ...cur, ...f };
-  await tx.query('update kam.client set name=$2, country=$3, currency=$4, seller_entity=$5, brand=$6, demo=$7, login_mode=$8, disabled=$9 where id=$1',
-    [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled]);
+  await tx.query('update kam.client set name=$2, country=$3, currency=$4, seller_entity=$5, brand=$6, demo=$7, login_mode=$8, disabled=$9, locale=$10 where id=$1',
+    [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled, next.locale]);
   // Отключение компании прекращает её сессии сразу: компания исключается из доступных при каждом запросе (§13.3).
   await platformEvent(tx, p, requestId, clientId, 'company.update', cur, next);
   return { status: 200, body: { id: clientId, ...next } };
