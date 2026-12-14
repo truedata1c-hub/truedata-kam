@@ -34,6 +34,7 @@ import { currencyOf } from './money.js';
 import { BRANDS, brandForHost, type BrandCode } from './brand.js';
 import { compareWorkbook, parsePositions, parseVersion, positionTemplate, versionTemplate } from './excel.js';
 import { MAX_FILE_BYTES } from './files.js';
+import { enterRequest, setRequestLocale, type Locale } from './i18n.js';
 
 export interface AppOptions {
   db: Db;
@@ -70,6 +71,20 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: MAX_FILE_BYTES, files: 1 } });
   app.decorateRequest('principal', null);
+
+  // Язык ответа (v0.9.0): весь запрос выполняется в контексте языка; для адресов компании — язык компании.
+  app.addHook('onRequest', (_req, _reply, done) => enterRequest(done));
+  const localeCache = new Map<string, { locale: Locale; at: number }>();
+  app.addHook('preHandler', async (req) => {
+    const clientId = (req.params as { clientId?: string } | undefined)?.clientId;
+    if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId)) return;
+    const hit = localeCache.get(clientId);
+    if (hit && Date.now() - hit.at < 10_000) { setRequestLocale(hit.locale); return; }
+    const r = (await opts.db.query<{ locale: Locale }>('select locale from kam.client where id=$1', [clientId])).rows[0];
+    const locale: Locale = r?.locale === 'en' ? 'en' : 'ru';
+    localeCache.set(clientId, { locale, at: Date.now() });
+    setRequestLocale(locale);
+  });
 
   const frameAncestors = ["'self'", ...(opts.frameAncestors ?? [])].join(' ');
   app.addHook('onSend', async (_req, reply) => {
