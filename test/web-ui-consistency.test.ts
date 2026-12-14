@@ -32,10 +32,12 @@ function scan(rules: [RegExp, string][], list = moduleFiles, check?: (line: stri
 test('единые элементы: без браузерных списков, видимых полей файла, своих вкладок и рамок фокуса', () => {
   assert.deepEqual(scan([
     [/<select\b/, 'браузерный список — используйте TdSelect'],
+    [/<datalist\b|h\('datalist'|[\s{,]list[:=]\s*['"]/, 'браузерные подсказки (datalist) — TdSelect с use-input'],
+    [/<q-select\b/, 'q-select напрямую — TdSelect, чтобы все списки выглядели одинаково'],
     [/<input(?![^>]*(visuallyHidden|\bhidden\b))[^>]*type="file"/, 'видимое браузерное поле файла — кнопка «Выбрать файл» со скрытым полем'],
     [/outline:\s*\d+px/, 'рамка фокуса — фокус показывается фоном'],
     [/class="tabs"/, 'свои вкладки — .tdTabs или .subTabs'],
-  ]), []);
+  ], moduleFiles.filter((f) => !f.endsWith('TdSelect.vue'))), []);
 });
 
 test('шрифт — только Inter из темы, размеры — по шкале', () => {

@@ -48,7 +48,7 @@
                   <span class="condLabel">{{ COND_LABEL[c.kind] }}</span>
                   <NumInput v-if="c.kind === 'INVESTMENT_GTE'" v-model="c.amount" :decimals="2" :suffix="cur.sign" :aria-label="tt('Порог инвестиций')" style="width: 180px" />
                   <NumInput v-else-if="c.kind === 'GROWTH_GTE'" v-model="c.pct" :decimals="1" suffix="%" :aria-label="tt('Рост инвестиций')" style="width: 120px" />
-                  <q-select v-else-if="c.kind !== 'ROI_BELOW_PRIOR'" v-model="c.ids" :options="idOptions(c.kind)" multiple emit-value map-options use-chips outlined dense options-dense hide-bottom-space
+                  <TdSelect v-else-if="c.kind !== 'ROI_BELOW_PRIOR'" v-model="c.ids" :options="idOptions(c.kind)" multiple use-chips
                     :aria-label="COND_LABEL[c.kind]" style="flex: 1; min-width: 220px" />
                   <span v-if="c.kind === 'INVESTMENT_GTE' && c.amount" class="cellSub">{{ fmtShort(c.amount) }}</span>
                   <button class="iconBtn" :aria-label="tt('Убрать условие')" @click="s.conditions.splice(j, 1)"><Icon id="x-close" :size="14" /></button>
@@ -68,8 +68,8 @@
           <div class="previewCol">
             <div class="panelTitle" style="margin-bottom: 6px">{{ tt('Предпросмотр') }}</div>
             <div class="note" style="margin-bottom: 8px">{{ tt('Выберите кампанию — увидите, какие шаги и какие люди получатся по её текущей версии. Маршрут пересчитывается при каждом изменении шаблона.') }}</div>
-            <q-select v-model="previewCampaign" :options="campaignOptions" outlined dense options-dense emit-value map-options use-input fill-input hide-selected input-debounce="0"
-              :placeholder="tt('Найти кампанию')" :aria-label="tt('Кампания для предпросмотра')" hide-bottom-space popup-content-style="max-width: 420px" @filter="filterCampaigns">
+            <TdSelect v-model="previewCampaign" :options="campaignOptions" use-input fill-input hide-selected input-debounce="0" style="width: 100%"
+              :placeholder="tt('Найти кампанию')" :aria-label="tt('Кампания для предпросмотра')" popup-content-style="max-width: 420px" @filter="filterCampaigns">
               <template #option="scope">
                 <q-item v-bind="scope.itemProps">
                   <q-item-section>
@@ -78,7 +78,7 @@
                   </q-item-section>
                 </q-item>
               </template>
-            </q-select>
+            </TdSelect>
             <div v-if="selectedCaption" class="cellSub" style="margin-top: 4px">{{ selectedCaption }}</div>
             <div v-if="previewBusy" class="cellSub" style="margin-top: 8px">{{ tt('Считаем маршрут…') }}</div>
             <div v-if="previewError" class="formError">{{ previewError }}</div>

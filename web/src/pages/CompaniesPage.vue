@@ -216,7 +216,7 @@
 
 <script setup lang="ts">
 import { tt } from '../i18n';
-import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from 'vue';
+import { computed, defineComponent, h, onMounted, reactive, ref, watch, type PropType } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { announceTitle } from '../store';
@@ -267,9 +267,18 @@ const CompanyFields = defineComponent({
       modelValue: props.form[key], options, style: 'width: 100%', 'aria-label': aria, error: props.err.field === key,
       'onUpdate:modelValue': (v: unknown) => { (props.form as unknown as Record<string, unknown>)[key] = v; onSet?.(v as string); },
     });
+    const sellerOptions = () => [...new Set(props.sellers.filter((s) => s.brand === props.form.brand).map((s) => s.seller_entity))];
+    const sellerShown = ref<string[]>(sellerOptions());
+    // Единственное юрлицо бренда подставляется само; юрлицо другого бренда при смене бренда снимается (как в MDM).
+    const fitSeller = () => {
+      const own = sellerOptions(); const f = props.form;
+      const foreign = props.sellers.some((s) => s.brand !== f.brand && s.seller_entity === f.seller_entity) && !own.includes(f.seller_entity);
+      if (!f.seller_entity || foreign) f.seller_entity = own.length === 1 ? own[0]! : '';
+      sellerShown.value = own;
+    };
+    watch(() => [props.form.brand, props.sellers], fitSeller, { immediate: true });
     return () => {
       const f = props.form;
-      const suggestions = [...new Set(props.sellers.filter((s) => s.brand === f.brand).map((s) => s.seller_entity))];
       return [
         field(tt('Страна'), sel('country', [{ value: 'RU', label: tt('Россия — ИНН') }, { value: 'KZ', label: tt('Казахстан — БИН') }], tt('Страна'),
           (v) => { if (!props.lockedCurrency) f.currency = DEFAULT_CURRENCY[v as Country]; }), tt('Задаёт код юрлиц сетей и валюту по умолчанию.'), true),
@@ -278,11 +287,18 @@ const CompanyFields = defineComponent({
           : sel('currency', [{ value: 'RUB', label: 'RUB, ₽' }, { value: 'KZT', label: 'KZT, ₸' }, { value: 'EUR', label: 'EUR, €' }, { value: 'USD', label: 'USD, $' }], tt('Валюта')), undefined, true),
         field(tt('Бренд публикации'), sel('brand', [{ value: 'TRUEDATA', label: BRAND_LABEL.TRUEDATA }, { value: 'OMNI', label: BRAND_LABEL.OMNI }], tt('Бренд публикации')),
           tt('Компания открывается только по адресу своего бренда.'), true),
-        field(tt('Юрлицо-продавец'), h('div', [
-          h('input', { class: 'tdInput', list: 'sellerList', value: f.seller_entity, maxlength: 200, 'aria-label': tt('Юрлицо-продавец'),
-            'aria-invalid': props.err.field === 'seller_entity', onInput: (e: Event) => { f.seller_entity = (e.target as HTMLInputElement).value; } }),
-          h('datalist', { id: 'sellerList' }, suggestions.map((s) => h('option', { value: s }))),
-        ]), tt('Юрлицо TrueData, от имени которого продаём.'), true),
+        // Юрлица бренда — списком в стиле портала, новое можно вписать (вместо браузерного datalist, 14.12.2026).
+        field(tt('Юрлицо-продавец'), h(TdSelect, {
+          modelValue: f.seller_entity, options: sellerShown.value, style: 'width: 100%', 'aria-label': tt('Юрлицо-продавец'),
+          error: props.err.field === 'seller_entity', placeholder: tt('Выберите или впишите юрлицо'), maxlength: 200,
+          'use-input': true, 'fill-input': true, 'hide-selected': true, 'input-debounce': 0, 'new-value-mode': 'add-unique',
+          onFilter: (val: string, update: (fn: () => void) => void) => update(() => {
+            const q = val.trim().toLowerCase();
+            sellerShown.value = sellerOptions().filter((s) => !q || s.toLowerCase().includes(q));
+          }),
+          'onInputValue': (v: string) => { f.seller_entity = v; },
+          'onUpdate:modelValue': (v: unknown) => { f.seller_entity = String(v ?? ''); },
+        }), tt('Юрлицо TrueData, от имени которого продаём.'), true),
         field(tt('Способ входа'), sel('login_mode', [{ value: 'PLATFORM', label: LOGIN_LABEL.PLATFORM }, { value: 'PLATFORM_AND_PASSWORD', label: LOGIN_LABEL.PLATFORM_AND_PASSWORD }], tt('Способ входа')),
           f.login_mode === 'PLATFORM' ? tt('Пароль модуля не открывает компанию; временные пароли не выдаются.') : tt('Для демо, внутренних проверок и клиентов без платформы.')),
         field(tt('Язык модуля'), sel('locale', [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }], tt('Язык модуля')),

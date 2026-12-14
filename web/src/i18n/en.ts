@@ -1235,6 +1235,7 @@ export const EN: Record<string, string> = {
   "Юрлица сети": "Chain legal entities",
   "Юрлица сети ({tax})": "Chain legal entities ({tax})",
   "Юрлицо": "Legal entity",
+  "Выберите или впишите юрлицо": "Select or type a legal entity",
   "Юрлицо TrueData, от имени которого продаём.": "The TrueData legal entity on whose behalf we sell.",
   "Юрлицо-продавец": "Seller legal entity",
   "Янв_Фев_Мар_Апр_Май_Июн_Июл_Авг_Сен_Окт_Ноя_Дек": "Jan_Feb_Mar_Apr_May_Jun_Jul_Aug_Sep_Oct_Nov_Dec",

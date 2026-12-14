@@ -45,14 +45,14 @@
             <div><label class="fieldLabel">{{ tt('Группа') }}</label>
               <TdSelect v-model="editing.group_id" clearable :options="groupOptions" :placeholder="tt('Без группы')" style="width: 100%" :aria-label="tt('Группа')" /></div>
             <div class="full"><label class="fieldLabel" for="nw-reg">{{ tt('Регионы') }}</label>
-              <q-select for="nw-reg" v-model="editing.regions" :options="regionOptions" multiple use-chips use-input input-debounce="0" outlined dense hide-bottom-space
-                :aria-label="tt('Регионы')" :placeholder="editing.regions.length ? '' : tt('Начните вводить: Москва, Татарстан…')" :error="err.field === 'regions'" @filter="filterRegions">
+              <TdSelect for="nw-reg" v-model="editing.regions" :options="regionOptions" multiple use-chips use-input input-debounce="0" style="width: 100%"
+                :aria-label="tt('Регионы')" :placeholder="tt('Начните вводить: Москва, Татарстан…')" :error="err.field === 'regions'" @filter="filterRegions">
                 <template #selected-item="sc">
                   <q-chip dense removable :tabindex="sc.tabindex" class="regionChip" :class="{ unknown: !knownRegion(sc.opt) }" @remove="sc.removeAtIndex(sc.index)">
                     {{ sc.opt }}<q-tooltip v-if="!knownRegion(sc.opt)">{{ tt('Нет в справочнике регионов — удалите и выберите регион из списка') }}</q-tooltip></q-chip>
                 </template>
                 <template #no-option><div class="q-pa-sm muted">{{ tt('Регион не найден') }}</div></template>
-              </q-select>
+              </TdSelect>
               <div class="fieldHint">{{ tt('Регионы — из справочника страны компании, названия как в MDM.') }}</div></div>
           </div>
           <template v-if="editing.id">
