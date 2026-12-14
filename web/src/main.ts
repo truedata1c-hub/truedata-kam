@@ -5,11 +5,11 @@ import 'quasar/dist/quasar.css';
 import './theme.css';
 import './kam.css';
 import App from './App.vue';
-import { locale, quasarLang, t } from './i18n';
+import { locale, quasarLang, tt } from './i18n';
 
 const app = createApp(App);
-// t() доступна в шаблонах всех компонентов без импорта.
-app.config.globalProperties.t = t;
+// tt() доступна в шаблонах всех компонентов без импорта.
+app.config.globalProperties.tt = tt;
 app
   .use(Quasar, {
     plugins: { Notify, Dialog },

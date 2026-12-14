@@ -1,6 +1,6 @@
 // Язык интерфейса (v0.9.0, решение Сергея 14.12.2026): русский или английский — по настройке компании.
 // Ключ перевода — сам русский текст: русский интерфейс работает без словаря, а непереведённая строка
-// показывается по-русски, а не пустой. Подстановки — {имя}: t('Расхождений с MDM — {n}', { n }).
+// показывается по-русски, а не пустой. Подстановки — {имя}: tt('Расхождений с MDM — {n}', { n }).
 
 import { ref } from 'vue';
 import { Quasar } from 'quasar';
@@ -26,7 +26,7 @@ const fill = (s: string, vars?: Record<string, unknown>) =>
   vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (vars[k] === undefined || vars[k] === null ? m : String(vars[k]))) : s;
 
 /** Перевод строки интерфейса на язык компании. Чтение locale делает шаблоны реактивными. */
-export function t(ru: string, vars?: Record<string, unknown>): string {
+export function tt(ru: string, vars?: Record<string, unknown>): string {
   return fill(locale.value === 'en' ? EN[ru] ?? ru : ru, vars);
 }
 

@@ -1,5 +1,5 @@
 import { cur } from './store';
-import { intlLocale, locale, t } from './i18n';
+import { intlLocale, locale } from './i18n';
 import { groupNumberText } from './numText';
 export const STAGES = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'] as const;
 export const STAGE_LABEL: Record<string, string> = {
