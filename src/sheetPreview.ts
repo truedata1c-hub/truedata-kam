@@ -1,6 +1,7 @@
 // Просмотр Excel-книги документа без скачивания: листы и строки только для чтения.
 // Показываются значения, посчитанные Excel при сохранении, а не формулы. Ссылка на другую книгу помечается.
 
+import { tt } from './i18n.js';
 import { readFile } from 'node:fs/promises';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
@@ -42,7 +43,7 @@ function remember(key: string, book: PBook) {
 }
 
 function unreadable(): never {
-  throw new ApiError(422, 'SHEET_UNREADABLE', 'Файл не открывается как книга Excel (.xlsx). Скачайте его и откройте в Excel.');
+  throw new ApiError(422, 'SHEET_UNREADABLE', tt('Файл не открывается как книга Excel (.xlsx). Скачайте его и откройте в Excel.'));
 }
 
 async function guardZip(buf: Buffer) {
@@ -52,7 +53,7 @@ async function guardZip(buf: Buffer) {
   if (files.length > MAX_ENTRIES) unreadable();
   let total = 0;
   for (const f of files) total += (f as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0;
-  if (total > MAX_UNPACKED) throw new ApiError(413, 'SHEET_TOO_LARGE', 'Книга слишком большая для просмотра. Скачайте её и откройте в Excel.');
+  if (total > MAX_UNPACKED) throw new ApiError(413, 'SHEET_TOO_LARGE', tt('Книга слишком большая для просмотра. Скачайте её и откройте в Excel.'));
   return files.some((f) => f.name.startsWith('xl/externalLinks/'));
 }
 
@@ -129,7 +130,7 @@ function readSheet(ws: ExcelJS.Worksheet): PSheet {
 export async function loadBook(key: string, file: string, size: number): Promise<PBook> {
   const hit = cache.get(key);
   if (hit) { remember(key, hit); return hit; }
-  if (size > PREVIEW_MAX_BYTES) throw new ApiError(413, 'SHEET_TOO_LARGE', 'Книга больше 15 МБ — просмотр недоступен. Скачайте её и откройте в Excel.');
+  if (size > PREVIEW_MAX_BYTES) throw new ApiError(413, 'SHEET_TOO_LARGE', tt('Книга больше 15 МБ — просмотр недоступен. Скачайте её и откройте в Excel.'));
   const buf = await readFile(file);
   const external = await guardZip(buf);
   const wb = new ExcelJS.Workbook();

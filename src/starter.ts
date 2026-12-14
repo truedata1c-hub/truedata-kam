@@ -1,31 +1,32 @@
 // Стартовый набор настроек новой компании (ТЗ §13.4): роли, типы кампаний и маршрут по умолчанию — тот же, что в демо,
 // но без данных. Дальше администратор компании меняет их сам. Повторный вызов ничего не дублирует.
 
+import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 
 export const ROLES = [
-  { key: 'kam', name: 'КАМ', description: 'Ведёт переговорные кампании по закреплённым сетям.', permissions: ['CAMPAIGN_EDIT', 'ANALYTICS'], scope: 'OWN' },
-  { key: 'head', name: 'Руководитель КАМ', description: 'Руководит группой КАМ, согласует кампании подчинённых.', permissions: ['CAMPAIGN_EDIT', 'CAMPAIGN_EDIT_SUBORDINATES', 'APPROVE', 'ANALYTICS'], scope: 'SUBORDINATES' },
-  { key: 'national', name: 'Национальный руководитель', description: 'Руководитель направления аптечных сетей.', permissions: ['CAMPAIGN_EDIT_SUBORDINATES', 'APPROVE', 'ANALYTICS'], scope: 'SUBORDINATES' },
-  { key: 'cfo', name: 'Финансовый директор', description: 'Согласует крупные инвестиции в сети.', permissions: ['APPROVE', 'ANALYTICS'], scope: 'ALL' },
-  { key: 'controller', name: 'Финансовый контролёр', description: 'Проверяет экономику разовых акций.', permissions: ['APPROVE', 'ANALYTICS'], scope: 'ALL' },
-  { key: 'brand', name: 'Бренд-менеджер', description: 'Видит затраты и результаты по своим брендам.', permissions: ['ANALYTICS'], scope: 'BRANDS' },
-  { key: 'admin', name: 'Администратор', description: 'Пользователи, роли, справочники и маршруты.', permissions: ['ADMIN'], scope: 'ALL' },
+  { key: 'kam', get name() { return tt('КАМ'); }, get description() { return tt('Ведёт переговорные кампании по закреплённым сетям.'); }, permissions: ['CAMPAIGN_EDIT', 'ANALYTICS'], scope: 'OWN' },
+  { key: 'head', get name() { return tt('Руководитель КАМ'); }, get description() { return tt('Руководит группой КАМ, согласует кампании подчинённых.'); }, permissions: ['CAMPAIGN_EDIT', 'CAMPAIGN_EDIT_SUBORDINATES', 'APPROVE', 'ANALYTICS'], scope: 'SUBORDINATES' },
+  { key: 'national', get name() { return tt('Национальный руководитель'); }, get description() { return tt('Руководитель направления аптечных сетей.'); }, permissions: ['CAMPAIGN_EDIT_SUBORDINATES', 'APPROVE', 'ANALYTICS'], scope: 'SUBORDINATES' },
+  { key: 'cfo', get name() { return tt('Финансовый директор'); }, get description() { return tt('Согласует крупные инвестиции в сети.'); }, permissions: ['APPROVE', 'ANALYTICS'], scope: 'ALL' },
+  { key: 'controller', get name() { return tt('Финансовый контролёр'); }, get description() { return tt('Проверяет экономику разовых акций.'); }, permissions: ['APPROVE', 'ANALYTICS'], scope: 'ALL' },
+  { key: 'brand', get name() { return tt('Бренд-менеджер'); }, get description() { return tt('Видит затраты и результаты по своим брендам.'); }, permissions: ['ANALYTICS'], scope: 'BRANDS' },
+  { key: 'admin', get name() { return tt('Администратор'); }, get description() { return tt('Пользователи, роли, справочники и маршруты.'); }, permissions: ['ADMIN'], scope: 'ALL' },
 ] as const;
 export type RoleKey = (typeof ROLES)[number]['key'];
 
 export const STARTER_TYPES = [
-  { key: 'annual', name: 'Годовые условия', split: 'QUARTER', days: 30 },
-  { key: 'extra', name: 'Дополнительные условия', split: 'QUARTER', days: 14 },
-  { key: 'assort', name: 'Ассортиментное соглашение', split: 'QUARTER', days: 14 },
-  { key: 'promo', name: 'Разовая акция', split: 'MONTH', days: 7 },
+  { key: 'annual', get name() { return tt('Годовые условия'); }, split: 'QUARTER', days: 30 },
+  { key: 'extra', get name() { return tt('Дополнительные условия'); }, split: 'QUARTER', days: 14 },
+  { key: 'assort', get name() { return tt('Ассортиментное соглашение'); }, split: 'QUARTER', days: 14 },
+  { key: 'promo', get name() { return tt('Разовая акция'); }, split: 'MONTH', days: 7 },
 ] as const;
 
 export const DEFAULT_ROUTE = {
-  name: 'По умолчанию',
-  description: 'Для типов без отдельного правила: согласует руководитель КАМ.',
-  steps: [{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }],
+  get name() { return tt('По умолчанию'); },
+  get description() { return tt('Для типов без отдельного правила: согласует руководитель КАМ.'); },
+  steps: [{ get title() { return tt('Руководитель КАМ'); }, assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }],
 };
 
 /** Роли по названию: существующая (не в архиве) или новая. */

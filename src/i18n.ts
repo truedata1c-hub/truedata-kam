@@ -18,10 +18,19 @@ export function tt(ru: string, vars?: Record<string, unknown>): string {
   return fill(currentLocale() === 'en' ? EN[ru] ?? ru : ru, vars);
 }
 
+/** Словарь подписей: значения переводятся при чтении — на языке текущего запроса, а не загрузки модуля. */
+export function trMap<T extends Record<string, string>>(map: T): T {
+  return new Proxy(map, { get: (o, k) => (typeof k === 'string' && typeof o[k] === 'string' ? tt(o[k] as string) : Reflect.get(o, k)) });
+}
+
 /** Выполнить с языком компании (фоновые задачи, создание компании). */
 export function withLocale<T>(locale: Locale, fn: () => T): T {
   return store.run({ locale }, fn);
 }
+
+/** Язык компаний для запросов: читается из базы не чаще раза в 10 секунд; смена языка сбрасывает запись. */
+export const clientLocaleCache = new Map<string, { locale: Locale; at: number }>();
+export const forgetClientLocale = (clientId: string) => clientLocaleCache.delete(clientId);
 
 /** Начало запроса: язык по умолчанию; обработчик может уточнить его через setRequestLocale. */
 export function enterRequest(fn: () => void) {
@@ -31,6 +40,14 @@ export function setRequestLocale(locale: Locale) {
   const s = store.getStore();
   if (s) s.locale = locale;
 }
+
+/** Заголовок столбца в загружаемом файле — на любом из языков: файл мог быть скачан до смены языка компании. */
+export function headerIs(cell: string, ru: string): boolean {
+  const c = cell.trim().toLowerCase();
+  return c === ru.toLowerCase() || (EN[ru] !== undefined && c === EN[ru]!.toLowerCase());
+}
+/** Лист книги по названию на любом из языков. */
+export const sheetNames = (ru: string): string[] => (EN[ru] && EN[ru] !== ru ? [ru, EN[ru]!] : [ru]);
 
 /** Формы множественного числа: в английском — «единственное|множественное» по ключу «одна|несколько|много». */
 export function plural(n: number, one: string, few: string, many: string): string {

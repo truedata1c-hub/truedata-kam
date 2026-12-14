@@ -2,6 +2,7 @@
 // кварталам и КАМ с прошлым периодом, «пульс переговоров». Всё — в пределах видимости пользователя;
 // бренд-менеджер видит детально только свои бренды, остальные — одной строкой «Прочие бренды».
 
+import { tt } from './i18n.js';
 import { roiOf } from './money.js';
 import { todayIso } from './time.js';
 import type { Tx } from './db.js';
@@ -22,7 +23,7 @@ export const STATUS_STAGES: Record<string, string[]> = {
 const r2 = (x: number) => Math.round(x * 100) / 100;
 const roi = roiOf;
 const growth = (now: number, prior: number) => (prior > 0 ? Math.round((now / prior - 1) * 1000) / 10 : null);
-const QUARTERS = ['I кв.', 'II кв.', 'III кв.', 'IV кв.'];
+const QUARTERS = () => [tt('I кв.'), tt('II кв.'), tt('III кв.'), tt('IV кв.')];
 
 /** Месяцы (1–12) года, которые покрывает ключ периода разбивки. */
 function monthsOf(key: string, year: number, from: string, to: string): number[] {
@@ -152,10 +153,10 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
   const brands = new Map<string, { brand_id: string | null; name: string; investment: number; turnover: number; prior_fact_investment: number; prior_fact_turnover: number; prior_plan_turnover: number }>();
   const brandRow = (id: string, name: string) => {
     const k = brandKey(id);
-    if (!brands.has(k)) brands.set(k, { brand_id: k === OTHER ? null : id, name: k === OTHER ? 'Прочие бренды' : name, investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0, prior_plan_turnover: 0 });
+    if (!brands.has(k)) brands.set(k, { brand_id: k === OTHER ? null : id, name: k === OTHER ? tt('Прочие бренды') : name, investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0, prior_plan_turnover: 0 });
     return brands.get(k)!;
   };
-  const quarters = QUARTERS.map((label, i) => ({ quarter: i + 1, label, investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0 }));
+  const quarters = QUARTERS().map((label, i) => ({ quarter: i + 1, label, investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0 }));
   for (const x of cells) {
     const c = byCamp.get(x.campaign_id)!;
     if (c.stage === 'CANCELLED') continue;

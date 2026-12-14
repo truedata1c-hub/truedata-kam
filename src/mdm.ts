@@ -3,6 +3,7 @@
 // хранится зашифрованным, наружу — только префикс. Проверка подключения: кто этот клиент в MDM, опубликован ли каталог,
 // сколько регионов уровня 1 видно. Синхронизация справочников (регионы → бренды → SKU → сети) — следующими шагами.
 
+import { tt } from './i18n.js';
 import { withTx, type Db, type Tx } from './db.js';
 import { ApiError, invalid, notFound } from './errors.js';
 import { isUuid, type CommandResult } from './commands.js';
@@ -39,7 +40,7 @@ interface GeoList { revision: string; total?: number; complete?: boolean; items:
  */
 export async function syncRegions(tx: Tx, clientId: string, geo: GeoList): Promise<NonNullable<MdmStatus['geo']>> {
   const items = (geo.items ?? []).filter((g) => g.level === 1 && g.official_code && g.name_ru);
-  if (!geo.revision || !items.length || geo.complete === false) throw new Error('MDM вернул неполный справочник регионов — копия не обновлена.');
+  if (!geo.revision || !items.length || geo.complete === false) throw new Error(tt('MDM вернул неполный справочник регионов — копия не обновлена.'));
   const cur = (await tx.query<{ rev: string | null; n: number }>(
     'select mdm_geo_revision rev, (select count(*)::int from kam.region r where r.client_id = c.id) n from kam.client c where c.id=$1', [clientId])).rows[0]!;
   if (cur.rev === geo.revision && cur.n > 0) {
@@ -84,10 +85,10 @@ export async function saveMdm(tx: Tx, p: Principal, requestId: string, clientId:
     return { status: 200, body: { id: clientId, mdm_url: null, mdm_key_prefix: null } };
   }
   const url = typeof b.url === 'string' ? b.url.trim().replace(/\/+$/, '') : '';
-  if (!/^https:\/\/[^\s/]+$/.test(url) || url.length > 200) throw invalid('url', 'Укажите адрес MDM вида https://mdm-app.demo.truedata.tech — без пути.');
+  if (!/^https:\/\/[^\s/]+$/.test(url) || url.length > 200) throw invalid('url', tt('Укажите адрес MDM вида https://mdm-app.demo.truedata.tech — без пути.'));
   const key = typeof b.key === 'string' ? b.key.trim() : '';
-  if (key && !/^mdmk_[A-Za-z0-9_-]{20,200}$/.test(key)) throw invalid('key', 'Ключ MDM начинается с «mdmk_». Скопируйте его целиком на странице MDM «Проверка и выпуск» → «Внешние системы».');
-  if (!key && !cur.mdm_key_prefix) throw invalid('key', 'Вставьте ключ API клиента MDM.');
+  if (key && !/^mdmk_[A-Za-z0-9_-]{20,200}$/.test(key)) throw invalid('key', tt('Ключ MDM начинается с «mdmk_». Скопируйте его целиком на странице MDM «Проверка и выпуск» → «Внешние системы».'));
+  if (!key && !cur.mdm_key_prefix) throw invalid('key', tt('Вставьте ключ API клиента MDM.'));
   const prefix = key ? `${key.slice(0, 10)}…` : cur.mdm_key_prefix;
   if (key) await tx.query('update kam.client set mdm_url=$2, mdm_key=$3, mdm_key_prefix=$4, mdm_status=null where id=$1', [clientId, url, sealSecret(key), prefix]);
   else await tx.query('update kam.client set mdm_url=$2, mdm_status=null where id=$1', [clientId, url]);
@@ -100,12 +101,12 @@ async function get<T>(url: string, key: string): Promise<T> {
   try {
     res = await fetch(url, { headers: { authorization: `Bearer ${key}`, accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (e) {
-    throw new Error((e as Error).name === 'TimeoutError' ? 'MDM не ответил за 10 секунд.' : 'MDM недоступен по этому адресу.');
+    throw new Error((e as Error).name === 'TimeoutError' ? tt('MDM не ответил за 10 секунд.') : tt('MDM недоступен по этому адресу.'));
   }
-  if (res.status === 401) throw new Error('MDM не принял ключ: он отозван или скопирован не целиком. Выпустите новый ключ.');
-  if (res.status === 403) throw new Error('Ключу MDM запрещено это чтение.');
-  if (res.status === 404) throw new Error('MDM не нашёл клиента этого ключа по адресу запроса.');
-  if (!res.ok) throw new Error(`MDM ответил ошибкой ${res.status}.`);
+  if (res.status === 401) throw new Error(tt('MDM не принял ключ: он отозван или скопирован не целиком. Выпустите новый ключ.'));
+  if (res.status === 403) throw new Error(tt('Ключу MDM запрещено это чтение.'));
+  if (res.status === 404) throw new Error(tt('MDM не нашёл клиента этого ключа по адресу запроса.'));
+  if (!res.ok) throw new Error(tt('MDM ответил ошибкой {status}.', { status: res.status }));
   return (await res.json()) as T;
 }
 
@@ -119,7 +120,7 @@ async function pages<T>(url: string, key: string): Promise<{ items: T[]; first: 
     items.push(...(r.items ?? []));
     if (!r.items?.length || items.length >= r.total) return { items, first };
   }
-  throw new Error('MDM вернул слишком длинный список.');
+  throw new Error(tt('MDM вернул слишком длинный список.'));
 }
 
 /**
@@ -131,15 +132,15 @@ export async function refreshMdm(tx: Tx, clientId: string): Promise<MdmStatus> {
   const c = (await tx.query<{ code: string; country: string; mdm_url: string | null; mdm_key: string | null }>(
     'select code, country, mdm_url, mdm_key from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!c) throw notFound();
-  if (!c.mdm_url || !c.mdm_key) throw new ApiError(422, 'MDM_NOT_CONFIGURED', 'Сначала сохраните адрес MDM и ключ.', undefined, 'key');
+  if (!c.mdm_url || !c.mdm_key) throw new ApiError(422, 'MDM_NOT_CONFIGURED', tt('Сначала сохраните адрес MDM и ключ.'), undefined, 'key');
   const key = openSecret(c.mdm_key);
-  if (!key) throw new ApiError(422, 'MDM_KEY_UNREADABLE', 'Ключ сохранён с другим ключом шифрования сервера — вставьте ключ MDM заново.', undefined, 'key');
+  if (!key) throw new ApiError(422, 'MDM_KEY_UNREADABLE', tt('Ключ сохранён с другим ключом шифрования сервера — вставьте ключ MDM заново.'), undefined, 'key');
   const status: MdmStatus = { ok: false, at: new Date().toISOString() };
   try {
     const me = await get<{ companies?: { id: string; code: string; name: string }[] }>(`${c.mdm_url}${API}/me`, key);
     const list = me.companies ?? [];
     const client = list.find((x) => x.code === c.code) ?? (list.length === 1 ? list[0] : undefined);
-    if (!client) throw new Error(list.length ? `Ключ выдан клиенту MDM «${list.map((x) => x.code).join(', ')}», а код компании — «${c.code}».` : 'Ключ не видит ни одного клиента MDM.');
+    if (!client) throw new Error(list.length ? tt('Ключ выдан клиенту MDM «{p0}», а код компании — «{code}».', { p0: list.map((x) => x.code).join(', '), code: c.code }) : tt('Ключ не видит ни одного клиента MDM.'));
     status.client = { id: client.id, code: client.code, name: client.name };
     const base = `${c.mdm_url}${API}/companies/${client.id}`;
     const active = await get<{ state: string; catalog_version_id?: string; number?: number; published_at?: string; content_hash?: string }>(`${base}/master-data/active`, key);
@@ -149,7 +150,7 @@ export async function refreshMdm(tx: Tx, clientId: string): Promise<MdmStatus> {
     await tx.query('savepoint mdm_geo');
     try { status.geo = await syncRegions(tx, clientId, geo); await tx.query('release savepoint mdm_geo'); }
     catch (e) { await tx.query('rollback to savepoint mdm_geo'); throw e; }
-    if (active.state !== 'PUBLISHED' || !active.catalog_version_id || !active.content_hash) throw new Error('В MDM ещё нет опубликованного справочника — бренды и SKU не обновлены.');
+    if (active.state !== 'PUBLISHED' || !active.catalog_version_id || !active.content_hash) throw new Error(tt('В MDM ещё нет опубликованного справочника — бренды и SKU не обновлены.'));
     const today = todayIso();
     if (await catalogDue(tx, clientId, active.content_hash, today)) {
       const v = `${base}/catalogs/${active.catalog_version_id}`;

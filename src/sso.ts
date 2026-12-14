@@ -2,6 +2,7 @@
 // модуль проверяет подпись открытым ключом платформы, срок, издателя, адресата и одноразовость jti,
 // находит или создаёт учётную запись и членство в клиенте и открывает собственную сессию.
 
+import { tt } from './i18n.js';
 import { createPrivateKey, createPublicKey, randomUUID, sign, verify, type KeyObject } from 'node:crypto';
 import type { Db } from './db.js';
 import { withTx } from './db.js';
@@ -51,7 +52,7 @@ export function signToken(privateKeyPem: string, claims: Omit<SsoClaims, 'iat' |
   return `${head}.${body}.${b64u(sig)}`;
 }
 
-export const reject = (reason: string) => new ApiError(401, 'SSO_REJECTED', 'Не удалось выполнить вход из платформы. Откройте раздел заново.', { reason });
+export const reject = (reason: string) => new ApiError(401, 'SSO_REJECTED', tt('Не удалось выполнить вход из платформы. Откройте раздел заново.'), { reason });
 
 export function verifyToken(cfg: SsoConfig, token: string, nowS = Math.floor(Date.now() / 1000)): SsoClaims {
   const parts = token.split('.');
@@ -87,10 +88,10 @@ export async function consumeToken(db: Db, cfg: SsoConfig, token: string, brand?
       [c.iss, c.jti, c.exp]);
     if (!used.rowCount) throw reject('replay');
     const client = (await tx.query<{ id: string; disabled: boolean; brand: BrandCode }>('select id, disabled, brand from kam.client where upper(code)=upper($1) order by code=$1 desc limit 1', [c.client])).rows[0];
-    if (!client) throw new ApiError(403, 'SSO_UNKNOWN_CLIENT', 'Компания не подключена к модулю переговоров. Обратитесь к администратору.');
-    if (client.disabled) throw new ApiError(403, 'CLIENT_DISABLED', 'Компания отключена. Обратитесь к администратору TrueData.');
+    if (!client) throw new ApiError(403, 'SSO_UNKNOWN_CLIENT', tt('Компания не подключена к модулю переговоров. Обратитесь к администратору.'));
+    if (client.disabled) throw new ApiError(403, 'CLIENT_DISABLED', tt('Компания отключена. Обратитесь к администратору TrueData.'));
     if (brand && client.brand !== brand) {
-      throw new ApiError(403, 'CLIENT_OTHER_BRAND', `Компания открывается по адресу ${BRANDS[client.brand].company}. Откройте раздел из своей платформы.`);
+      throw new ApiError(403, 'CLIENT_OTHER_BRAND', tt('Компания открывается по адресу {p0}. Откройте раздел из своей платформы.', { p0: BRANDS[client.brand].company }));
     }
     const email = c.email.trim().toLowerCase();
     let userId = (await tx.query<{ user_id: string }>('select user_id from kam.external_identity where issuer=$1 and subject=$2', [c.iss, c.sub])).rows[0]?.user_id;
@@ -103,10 +104,10 @@ export async function consumeToken(db: Db, cfg: SsoConfig, token: string, brand?
       await tx.query('insert into kam.external_identity(issuer, subject, user_id) values ($1,$2,$3)', [c.iss, c.sub, userId]);
     }
     const u = (await tx.query<{ disabled: boolean }>('select disabled from kam.app_user where id=$1', [userId])).rows[0]!;
-    if (u.disabled) throw new ApiError(403, 'USER_DISABLED', 'Учётная запись заблокирована. Обратитесь к администратору.');
+    if (u.disabled) throw new ApiError(403, 'USER_DISABLED', tt('Учётная запись заблокирована. Обратитесь к администратору.'));
     const m = (await tx.query<{ active: boolean }>('select active from kam.membership where client_id=$1 and user_id=$2', [client.id, userId])).rows[0];
     if (!m) await tx.query('insert into kam.membership(client_id, user_id) values ($1,$2)', [client.id, userId]);
-    else if (!m.active) throw new ApiError(403, 'MEMBERSHIP_DISABLED', 'Доступ к модулю отключён администратором.');
+    else if (!m.active) throw new ApiError(403, 'MEMBERSHIP_DISABLED', tt('Доступ к модулю отключён администратором.'));
     if (Math.random() < 0.05) await tx.query("delete from kam.sso_token_use where expires_at < now() - interval '1 day'");
     return { userId, clientId: client.id };
   });

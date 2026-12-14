@@ -1,6 +1,7 @@
 // Кампании и портфель (ТЗ §4). Шаг 1: создание, правка реквизитов, юрлица, переход в переговоры, отмена, история.
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
+import { trMap, tt } from './i18n.js';
 import { normalizeOfferProfile, offerProfile } from './settings.js';
 import { campaignPriceList } from './offer.js';
 import { checkBase, linkInfo, networkTotals, type LinkMode } from './linked.js';
@@ -24,7 +25,7 @@ const CANCELLABLE: Stage[] = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED'
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 function dateField(v: unknown, field: string, optional = false): string | null {
   if ((v === undefined || v === null || v === '') && optional) return null;
-  if (typeof v !== 'string' || !DATE.test(v) || Number.isNaN(Date.parse(v + 'T00:00:00Z'))) throw invalid(field, 'Укажите дату в формате ГГГГ-ММ-ДД.');
+  if (typeof v !== 'string' || !DATE.test(v) || Number.isNaN(Date.parse(v + 'T00:00:00Z'))) throw invalid(field, tt('Укажите дату в формате ГГГГ-ММ-ДД.'));
   return v;
 }
 function textField(v: unknown, field: string, max: number, label: string): string {
@@ -268,22 +269,22 @@ export async function getCampaign(ctx: Ctx, id: string) {
 /** Старые формы передают owner_id. Сверяем его с сетью, чтобы не принять устаревшее назначение. */
 function checkSubmittedOwner(value: unknown, current: string | null) {
   if (value !== undefined && value !== current) {
-    throw invalid('owner_id', 'Ответственного определяет закрепление аптечной сети. Обновите карточку.', 'OWNER_FROM_NETWORK');
+    throw invalid('owner_id', tt('Ответственного определяет закрепление аптечной сети. Обновите карточку.'), 'OWNER_FROM_NETWORK');
   }
 }
 
 async function checkEntities(tx: Tx, ctx: Ctx, networkId: string, ids: unknown): Promise<string[]> {
   if (ids === undefined) {
     const { rows } = await tx.query<{ id: string }>('select id from kam.legal_entity where client_id=$1 and network_id=$2 and active order by name', [ctx.clientId, networkId]);
-    if (!rows.length) throw invalid('legal_entity_ids', 'У сети нет действующих юрлиц. Добавьте ИНН в справочнике сетей.', 'NO_LEGAL_ENTITIES');
+    if (!rows.length) throw invalid('legal_entity_ids', tt('У сети нет действующих юрлиц. Добавьте ИНН в справочнике сетей.'), 'NO_LEGAL_ENTITIES');
     return rows.map((r) => r.id);
   }
   if (!Array.isArray(ids) || !ids.every(isUuid)) throw malformed('legal_entity_ids');
   const uniq = [...new Set(ids)];
-  if (!uniq.length) throw invalid('legal_entity_ids', 'Выберите хотя бы одно юрлицо сети.', 'NO_LEGAL_ENTITIES');
+  if (!uniq.length) throw invalid('legal_entity_ids', tt('Выберите хотя бы одно юрлицо сети.'), 'NO_LEGAL_ENTITIES');
   const { rows } = await tx.query<{ id: string }>(
     'select id from kam.legal_entity where client_id=$1 and network_id=$2 and active and id = any($3::uuid[])', [ctx.clientId, networkId, uniq]);
-  if (rows.length !== uniq.length) throw invalid('legal_entity_ids', 'Выбранное юрлицо не относится к этой сети или отключено. Обновите список юрлиц.');
+  if (rows.length !== uniq.length) throw invalid('legal_entity_ids', tt('Выбранное юрлицо не относится к этой сети или отключено. Обновите список юрлиц.'));
   return uniq;
 }
 
@@ -294,10 +295,10 @@ async function overlaps(tx: Tx, ctx: Ctx, c: { id: string | null; network_id: st
         and stage <> all(array['CANCELLED','CLOSED'])
         and daterange(period_from, period_to, '[]') && daterange($5::date, $6::date, '[]')
       order by number`, [ctx.clientId, c.network_id, c.type_id, c.id, c.period_from, c.period_to]);
-  return rows.length ? [{ code: 'PERIOD_OVERLAP', message: 'У сети уже есть кампания этого типа на пересекающийся период.', campaigns: rows }] : [];
+  return rows.length ? [{ code: 'PERIOD_OVERLAP', message: tt('У сети уже есть кампания этого типа на пересекающийся период.'), campaigns: rows }] : [];
 }
 
-const STAGE_RU: Record<string, string> = { NEGOTIATION: 'переговоры с сетью', APPROVAL: 'внутреннее согласование', APPROVED: 'согласовано внутри', CONFIRMED: 'подтверждено сетью', FINAL: 'финальные условия' };
+const STAGE_RU: Record<string, string> = trMap({ NEGOTIATION: 'переговоры с сетью', APPROVAL: 'внутреннее согласование', APPROVED: 'согласовано внутри', CONFIRMED: 'подтверждено сетью', FINAL: 'финальные условия' });
 /**
  * Тип «одна кампания на сеть и период»: вторая открытая кампания этого типа у сети на пересекающийся период запрещена.
  * Сообщение называет имеющуюся кампанию и что делать (решение Сергея 09.12.2026).
@@ -315,37 +316,37 @@ async function forbidDuplicate(tx: Tx, ctx: Ctx, c: { id: string | null; network
       order by c.number limit 1`, [ctx.clientId, c.network_id, c.type_id, c.id, c.period_from, c.period_to]);
   const d = rows[0];
   if (!d) return;
-  const no = `К-${String(d.number).padStart(4, '0')}`;
+  const no = tt('К-{p0}', { p0: String(d.number).padStart(4, '0') });
   throw new ApiError(409, 'DUPLICATE_CAMPAIGN',
-    `У сети «${d.network}» уже есть кампания «${d.title}» (${no}, ${STAGE_RU[d.stage] ?? d.stage}${d.owner ? `, ведёт ${d.owner}` : ''}) того же типа «${one.name}» на пересекающийся период. `
-    + 'Продолжите работу в ней или отмените её, если нужно начать заново.',
+    tt('У сети «{network}» уже есть кампания «{title}» ({no}, {p0}{p1}) того же типа «{name}» на пересекающийся период. ', { network: d.network, title: d.title, no: no, p0: STAGE_RU[d.stage] ?? d.stage, p1: d.owner ? tt(', ведёт {owner}', { owner: d.owner }) : '', name: one.name })
+    + tt('Продолжите работу в ней или отмените её, если нужно начать заново.'),
     { campaign: { id: d.id, number: d.number, title: d.title } }, 'type_id');
 }
 
 // Команды -------------------------------------------------------------------
 
 export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
-  if (!ctx.access.permissions.has('CAMPAIGN_EDIT') && !ctx.access.permissions.has('CAMPAIGN_EDIT_SUBORDINATES')) throw forbidden('В вашей роли нельзя создавать кампании.');
-  if (!isUuid(b.network_id)) throw required('network_id', 'Выберите аптечную сеть.');
-  if (!isUuid(b.type_id)) throw required('type_id', 'Выберите тип кампании.');
+  if (!ctx.access.permissions.has('CAMPAIGN_EDIT') && !ctx.access.permissions.has('CAMPAIGN_EDIT_SUBORDINATES')) throw forbidden(tt('В вашей роли нельзя создавать кампании.'));
+  if (!isUuid(b.network_id)) throw required('network_id', tt('Выберите аптечную сеть.'));
+  if (!isUuid(b.type_id)) throw required('type_id', tt('Выберите тип кампании.'));
   const net = (await tx.query<{ archived: boolean }>('select archived from kam.network where client_id=$1 and id=$2 for share', [ctx.clientId, b.network_id])).rows[0];
-  if (!net || net.archived) throw invalid('network_id', 'Выбранная сеть удалена или в архиве. Обновите страницу.');
+  if (!net || net.archived) throw invalid('network_id', tt('Выбранная сеть удалена или в архиве. Обновите страницу.'));
   const type = (await tx.query<{ control_days: number; archived: boolean; link_mode: LinkMode }>('select control_days, archived, link_mode from kam.campaign_type where client_id=$1 and id=$2', [ctx.clientId, b.type_id])).rows[0];
-  if (!type || type.archived) throw invalid('type_id', 'Выбранный тип кампании удалён или в архиве. Обновите страницу и выберите другой.');
-  const title = textField(b.title, 'title', 200, 'Название кампании');
+  if (!type || type.archived) throw invalid('type_id', tt('Выбранный тип кампании удалён или в архиве. Обновите страницу и выберите другой.'));
+  const title = textField(b.title, 'title', 200, tt('Название кампании'));
   const from = dateField(b.period_from, 'period_from')!;
   const to = dateField(b.period_to, 'period_to')!;
-  if (to < from) throw invalid('period_to', 'Дата окончания периода раньше даты начала.');
+  if (to < from) throw invalid('period_to', tt('Дата окончания периода раньше даты начала.'));
   const control = dateField(b.control_date, 'control_date', true) ?? addDays(from, -type.control_days);
-  if (control > to) throw invalid('control_date', 'Контрольная дата должна быть не позже окончания периода.');
+  if (control > to) throw invalid('control_date', tt('Контрольная дата должна быть не позже окончания периода.'));
   const ownerId = (await tx.query<{ user_id: string }>(
     'select user_id from kam.kam_assignment where client_id=$1 and network_id=$2 and valid @> current_date',
     [ctx.clientId, b.network_id])).rows[0]?.user_id;
   if (!ownerId || !canEditFor(ctx, ownerId)) {
     if (ownerId && ctx.access.permissions.has('CAMPAIGN_EDIT_SUBORDINATES')) {
-      throw invalid('network_id', 'Эта сеть не закреплена ни за вами, ни за вашими подчинёнными.', 'OWNER_NOT_ALLOWED');
+      throw invalid('network_id', tt('Эта сеть не закреплена ни за вами, ни за вашими подчинёнными.'), 'OWNER_NOT_ALLOWED');
     }
-    throw invalid('network_id', 'Выберите сеть, закреплённую за вами или вашим подчинённым.', 'NETWORK_NOT_ASSIGNED');
+    throw invalid('network_id', tt('Выберите сеть, закреплённую за вами или вашим подчинённым.'), 'NETWORK_NOT_ASSIGNED');
   }
   checkSubmittedOwner(b.owner_id, ownerId);
   const entities = await checkEntities(tx, ctx, b.network_id, b.legal_entity_ids);
@@ -380,15 +381,15 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
   const before = await loadVisible(ctx, id, tx);
   if (!canEditFor(ctx, before.owner_id, before.last_owner_id)) throw forbidden();
   checkSubmittedOwner(b.owner_id, before.owner_id);
-  if (!EDITABLE_STAGES.includes(before.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Реквизиты меняются только на этапе «Переговоры с сетью».');
+  if (!EDITABLE_STAGES.includes(before.stage)) throw new ApiError(409, 'STAGE_LOCKED', tt('Реквизиты меняются только на этапе «Переговоры с сетью».'));
   const next = {
-    title: b.title === undefined ? before.title : textField(b.title, 'title', 200, 'Название кампании'),
+    title: b.title === undefined ? before.title : textField(b.title, 'title', 200, tt('Название кампании')),
     period_from: b.period_from === undefined ? before.period_from : dateField(b.period_from, 'period_from')!,
     period_to: b.period_to === undefined ? before.period_to : dateField(b.period_to, 'period_to')!,
     control_date: b.control_date === undefined ? before.control_date : dateField(b.control_date, 'control_date')!,
   };
-  if (next.period_to < next.period_from) throw invalid('period_to', 'Дата окончания периода раньше даты начала.');
-  if (next.control_date > next.period_to) throw invalid('control_date', 'Контрольная дата должна быть не позже окончания периода.');
+  if (next.period_to < next.period_from) throw invalid('period_to', tt('Дата окончания периода раньше даты начала.'));
+  if (next.control_date > next.period_to) throw invalid('control_date', tt('Контрольная дата должна быть не позже окончания периода.'));
   await tx.query(
     // Перенос контрольной даты снова включает уведомление о её просрочке.
     `update kam.campaign set title=$3, period_from=$4, period_to=$5, control_date=$6,
@@ -403,10 +404,10 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
   }
   const rev = await bumpCampaign(tx, ctx, id);
   const changes: string[] = [];
-  if (next.title !== before.title) changes.push('название');
-  if (next.period_from !== before.period_from || next.period_to !== before.period_to) changes.push('период');
-  if (next.control_date !== before.control_date) changes.push('контрольная дата');
-  if (entities) changes.push('юрлица');
+  if (next.title !== before.title) changes.push(tt('название'));
+  if (next.period_from !== before.period_from || next.period_to !== before.period_to) changes.push(tt('период'));
+  if (next.control_date !== before.control_date) changes.push(tt('контрольная дата'));
+  if (entities) changes.push(tt('юрлица'));
   if (changes.length) await campaignEvent(tx, ctx, id, 'UPDATED', { payload: { changes } });
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'UPDATE',
     before: { title: before.title, period_from: before.period_from, period_to: before.period_to, control_date: before.control_date },
@@ -417,8 +418,8 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
 }
 
 const STAGE_DOCS: Record<string, { kinds: string[]; code: string; message: string }> = {
-  CONFIRM: { kinds: ['NETWORK_CONFIRMATION', 'SIGNED_CONTRACT'], code: 'CONFIRMATION_DOCUMENT_REQUIRED', message: 'Приложите подтверждение сети: документ типа «Подтверждение сети» или «Подписанный договор».' },
-  FINALIZE: { kinds: ['FINAL_TERMS', 'SIGNED_CONTRACT'], code: 'FINAL_DOCUMENT_REQUIRED', message: 'Приложите финальный файл условий: документ типа «Финальные условия» или «Подписанный договор».' },
+  CONFIRM: { kinds: ['NETWORK_CONFIRMATION', 'SIGNED_CONTRACT'], code: 'CONFIRMATION_DOCUMENT_REQUIRED', get message() { return tt('Приложите подтверждение сети: документ типа «Подтверждение сети» или «Подписанный договор».'); } },
+  FINALIZE: { kinds: ['FINAL_TERMS', 'SIGNED_CONTRACT'], code: 'FINAL_DOCUMENT_REQUIRED', get message() { return tt('Приложите финальный файл условий: документ типа «Финальные условия» или «Подписанный договор».'); } },
 };
 
 export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string | undefined, b: { action?: unknown; comment?: unknown; document_id?: unknown }): Promise<CommandResult> {
@@ -426,12 +427,12 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
   await loadVisible(ctx, id, tx);
   const action = b.action;
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
+  if (comment.length > 2000) throw tooLong('comment', tt('Комментарий'), 2000);
   const allowed = actionsFor(ctx, { stage: locked.stage as Stage, owner_id: locked.owner_id, last_owner_id: locked.last_owner_id });
-  if (typeof action !== 'string' || !['CANCEL', 'CLOSE', 'CONFIRM', 'FINALIZE'].includes(action)) throw invalid('action', 'Это действие недоступно. Обновите карточку.');
+  if (typeof action !== 'string' || !['CANCEL', 'CLOSE', 'CONFIRM', 'FINALIZE'].includes(action)) throw invalid('action', tt('Это действие недоступно. Обновите карточку.'));
   if (!allowed.includes(action)) {
     if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
-    throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Это действие недоступно на текущем этапе кампании. Обновите карточку.', { stage: locked.stage });
+    throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', tt('Это действие недоступно на текущем этапе кампании. Обновите карточку.'), { stage: locked.stage });
   }
   let to: Stage;
   let doc: { id: string; file_name: string } | undefined;
@@ -447,7 +448,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
   else if (action === 'FINALIZE') to = 'FINAL';
   else if (action === 'CLOSE') to = 'CLOSED';
   else {
-    if (!comment) throw required('comment', 'Укажите причину отмены.');
+    if (!comment) throw required('comment', tt('Укажите причину отмены.'));
     to = 'CANCELLED';
   }
   // Исполнители шага, который сейчас ждёт решения: при отмене они узнают, что решать больше нечего.
@@ -465,7 +466,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
   if (action === 'CONFIRM' || action === 'FINALIZE') {
     version = (await tx.query<{ id: string; number: number }>(
       'select id, number from kam.offer_version where client_id=$1 and campaign_id=$2 order by number desc limit 1', [ctx.clientId, id])).rows[0];
-    if (!version) throw new ApiError(422, 'VERSION_REQUIRED', 'У кампании нет версии предложения.');
+    if (!version) throw new ApiError(422, 'VERSION_REQUIRED', tt('У кампании нет версии предложения.'));
   }
   if (action === 'CONFIRM') await tx.query('update kam.campaign set confirmation_document_id=$3, confirmed_at=now(), confirmed_version_id=$4 where client_id=$1 and id=$2', [ctx.clientId, id, doc!.id, version!.id]);
   if (action === 'FINALIZE') await tx.query('update kam.campaign set final_document_id=$3, finalized_at=now(), final_version_id=$4 where client_id=$1 and id=$2', [ctx.clientId, id, doc!.id, version!.id]);
@@ -480,7 +481,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
     const mgr = (await tx.query<{ m: string }>('select manager_id m from kam.user_manager where client_id=$1 and user_id=$2 and valid @> current_date', [ctx.clientId, locked.owner_id])).rows[0]?.m;
     const names = (await tx.query<{ title: string; network: string }>('select c.title, n.name network from kam.campaign c join kam.network n on n.client_id=c.client_id and n.id=c.network_id where c.client_id=$1 and c.id=$2', [ctx.clientId, id])).rows[0]!;
     await notify(tx, ctx.clientId, { kind: 'CONFIRMED', users: [...rows.map((r) => r.u), mgr], campaignId: id, actorId: ctx.principal.userId,
-      title: `Сеть подтвердила условия: ${names.network} — ${names.title}`, body: `Подтверждение: ${doc!.file_name}` });
+      title: tt('Сеть подтвердила условия: {network} — {title}', { network: names.network, title: names.title }), body: tt('Подтверждение: {p0}', { p0: doc!.file_name }) });
   }
   if (to === 'CANCELLED') {
     // Отмена — не молча: узнают ответственный КАМ, его руководитель и согласующие идущего раунда (кроме отменившего).
@@ -489,7 +490,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
       `select c.title, n.name network, (select display_name from kam.employee_profile u where u.client_id = c.client_id and u.id = $3) actor
          from kam.campaign c join kam.network n on n.client_id=c.client_id and n.id=c.network_id where c.client_id=$1 and c.id=$2`, [ctx.clientId, id, ctx.principal.userId])).rows[0]!;
     await notify(tx, ctx.clientId, { kind: 'CANCELLED', users: [locked.owner_id, mgr, ...activeApprovers], campaignId: id, actorId: ctx.principal.userId,
-      title: `Кампания отменена: ${names.network} — ${names.title}`, body: `${names.actor ?? 'Сотрудник'}: ${comment}` });
+      title: tt('Кампания отменена: {network} — {title}', { network: names.network, title: names.title }), body: `${names.actor ?? tt('Сотрудник')}: ${comment}` });
   }
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action, before: { stage: locked.stage }, after: { stage: to }, reason: comment || null });
   return { status: 200, body: { id, stage: to, revision: rev }, etag: campaignEtag(id, rev, locked.owner_id) };
@@ -505,7 +506,7 @@ export async function transition(tx: Tx, ctx: Ctx, id: string, ifMatch: string |
 export async function finalSnapshot(ctx: Ctx, id: string) {
   const c = await loadVisible(ctx, id);
   if (!['FINAL', 'CLOSED'].includes(c.stage) || !c.final_version_id) {
-    throw new ApiError(409, 'NOT_FINAL', 'Финальные условия ещё не зафиксированы: кампания не на этапе «Финальные условия».');
+    throw new ApiError(409, 'NOT_FINAL', tt('Финальные условия ещё не зафиксированы: кампания не на этапе «Финальные условия».'));
   }
   const { rows: entities } = await ctx.db.query<{ inn: string; name: string }>(
     `select le.inn, le.name from kam.campaign_legal_entity ce join kam.legal_entity le on le.client_id = ce.client_id and le.id = ce.legal_entity_id

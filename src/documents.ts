@@ -1,6 +1,7 @@
 // Документы кампании (ТЗ §6.1): любой формат до 50 МБ, тип выбирает пользователь, хранение неизменяемо,
 // удаление — архив с причиной. Документы не разбираются в условия.
 
+import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { rm } from 'node:fs/promises';
@@ -51,32 +52,32 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   const c = await visibleCampaign(ctx, campaignId);
   const locked = (stage: string) => (o.forContract ? stage === 'CANCELLED' : CLOSED.includes(stage));
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (locked(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
-  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
+  if (locked(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', tt('Кампания отменена или завершена — документы не добавляются.'));
+  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', tt('Не удалось загрузить файл. Выберите файл и повторите.'));
   const part = await req.file({ limits: { fileSize: MAX_FILE_BYTES, files: 1, fields: 5, fieldSize: 4000 } });
-  if (!part) throw required('file', 'Выберите файл.');
+  if (!part) throw required('file', tt('Выберите файл.'));
   const field = (k: string) => {
     const f = part.fields[k] as { value?: unknown } | undefined;
     return typeof f?.value === 'string' ? f.value : '';
   };
   const kind = o.forContract ? 'CONTRACT_FILE' : field('kind') || 'OTHER';
-  if (!(DOC_KINDS as readonly string[]).includes(kind)) throw invalid('kind', 'Выберите тип документа.');
+  if (!(DOC_KINDS as readonly string[]).includes(kind)) throw invalid('kind', tt('Выберите тип документа.'));
   const comment = field('comment').trim();
-  if (comment.length > 1000) throw tooLong('comment', 'Комментарий', 1000);
+  if (comment.length > 1000) throw tooLong('comment', tt('Комментарий'), 1000);
   const name = safeName(part.filename || 'file');
   // Пустой и запрещённый файл отклоняется сразу. Принятый файл переносится в хранилище только внутри транзакции,
   // после всех проверок и записи документа: при отказе (права, этап, ошибка базы) на диске не остаётся неучтённых файлов.
   const stored = await stageStream(filesDir(), ctx.clientId, part.file, MAX_FILE_BYTES, (f) => !part.file.truncated && f.size > 0 && !blocked(name, f.head));
   try {
-    if (stored.truncated || part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 50 МБ. Сожмите его (например, сохраните PDF с меньшим качеством картинок) или разделите на части.', {}, 'file');
-    if (!stored.size) throw invalid('file', 'Файл пустой. Выберите файл с содержимым.');
-    if (stored.rejected) throw invalid('file', 'Исполняемые файлы и веб-страницы не принимаются. Загрузите документ в обычном формате: PDF, Excel, Word или картинку.', 'FILE_TYPE_BLOCKED');
+    if (stored.truncated || part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', tt('Файл больше 50 МБ. Сожмите его (например, сохраните PDF с меньшим качеством картинок) или разделите на части.'), {}, 'file');
+    if (!stored.size) throw invalid('file', tt('Файл пустой. Выберите файл с содержимым.'));
+    if (stored.rejected) throw invalid('file', tt('Исполняемые файлы и веб-страницы не принимаются. Загрузите документ в обычном формате: PDF, Excel, Word или картинку.'), 'FILE_TYPE_BLOCKED');
 
     return await withTx(ctx.db, async (tx) => {
       if (o.beforeWrite) await o.beforeWrite(tx);
       const lockedRow = await lockCampaignRecord(tx, ctx.clientId, campaignId);
       if (!canEditFor(ctx, lockedRow.owner_id, lockedRow.last_owner_id)) throw forbidden();
-      if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена — документы не добавляются.');
+      if (locked(lockedRow.stage)) throw new ApiError(409, 'STAGE_LOCKED', tt('Кампания отменена или завершена — документы не добавляются.'));
       const dup = (await tx.query<{ id: string; file_name: string; kind: string; uploaded_at: string }>(
         'select id, file_name, kind, uploaded_at from kam.document where client_id=$1 and campaign_id=$2 and sha256=$3 and archived_at is null limit 1',
         [ctx.clientId, campaignId, stored.sha256])).rows[0];
@@ -102,7 +103,7 @@ export async function upload(ctx: Ctx, campaignId: string, req: FastifyRequest, 
   } catch (e) {
     // Транзакция не зафиксировалась (отказ базы при COMMIT и т. п.), а файл в хранилище уже создан этой загрузкой:
     // сверяем его с базой и удаляем, только если на эти байты не ссылается ни один документ компании.
-    if (stored.created) await dropOrphanBlob(ctx.db, ctx.clientId, stored.sha256).catch((err) => console.error('files: сверка файла не выполнена:', (err as Error).message));
+    if (stored.created) await dropOrphanBlob(ctx.db, ctx.clientId, stored.sha256).catch((err) => console.error(tt('files: сверка файла не выполнена:'), (err as Error).message));
     throw e;
   } finally {
     await stored.discard();
@@ -130,15 +131,15 @@ export async function archive(tx: Tx, ctx: Ctx, campaignId: string, docId: strin
   const c = await lockCampaignRecord(tx, ctx.clientId, campaignId);
   await visibleCampaign(ctx, campaignId, tx);
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (CLOSED.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена.');
+  if (CLOSED.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', tt('Кампания отменена или завершена.'));
   if (!isUuid(docId)) throw notFound();
   const reason = typeof b.reason === 'string' ? b.reason.trim() : '';
-  if (!reason) throw required('reason', 'Укажите причину.');
-  if (reason.length > 1000) throw tooLong('reason', 'Причина', 1000);
+  if (!reason) throw required('reason', tt('Укажите причину.'));
+  if (reason.length > 1000) throw tooLong('reason', tt('Причина'), 1000);
   const d = (await tx.query<{ file_name: string; archived_at: string | null }>('select file_name, archived_at from kam.document where client_id=$1 and campaign_id=$2 and id=$3 for update',
     [ctx.clientId, campaignId, docId])).rows[0];
   if (!d) throw notFound();
-  if (d.archived_at) throw new ApiError(409, 'ALREADY_ARCHIVED', 'Документ уже в архиве.');
+  if (d.archived_at) throw new ApiError(409, 'ALREADY_ARCHIVED', tt('Документ уже в архиве.'));
   await tx.query('update kam.document set archived_at=now(), archived_by=$3, archive_reason=$4 where client_id=$1 and id=$2', [ctx.clientId, docId, ctx.principal.userId, reason]);
   await campaignEvent(tx, ctx, campaignId, 'DOCUMENT_ARCHIVED', { comment: reason, payload: { document_id: docId, file_name: d.file_name } });
   await audit(tx, ctx, { entityType: 'document', entityId: docId, action: 'ARCHIVE', reason });
@@ -171,7 +172,7 @@ export async function sheetView(ctx: Ctx, campaignId: string, docId: string, q: 
   const d = (await ctx.db.query<{ file_name: string; sha256: string; size_bytes: string }>(
     'select file_name, sha256, size_bytes from kam.document where client_id=$1 and campaign_id=$2 and id=$3', [ctx.clientId, campaignId, docId])).rows[0];
   if (!d) throw notFound();
-  if (!SHEET_EXT.has(extOf(d.file_name))) throw new ApiError(415, 'SHEET_UNSUPPORTED', 'Просмотр доступен для книг .xlsx и .xlsm. Скачайте файл, чтобы открыть его.');
+  if (!SHEET_EXT.has(extOf(d.file_name))) throw new ApiError(415, 'SHEET_UNSUPPORTED', tt('Просмотр доступен для книг .xlsx и .xlsm. Скачайте файл, чтобы открыть его.'));
   const book = await loadBook(`${ctx.clientId}:${d.sha256}`, blobPath(filesDir(), ctx.clientId, d.sha256), Number(d.size_bytes));
   return page(book, Number(q.sheet ?? 0), Number(q.offset ?? 0));
 }

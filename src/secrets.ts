@@ -2,6 +2,7 @@
 // в .env сервера, поэтому дамп базы и резервные копии не раскрывают пароль. Без ключа значение хранится как раньше —
 // открытым текстом (для разработки и тестов); с ключом новые и изменённые секреты сохраняются зашифрованными.
 
+import { tt } from './i18n.js';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 
 const PREFIX = 'enc:v1:';
@@ -10,7 +11,7 @@ function key(): Buffer | null {
   const v = process.env.SETTINGS_KEY;
   if (!v) return null;
   const k = Buffer.from(v, 'base64');
-  if (k.length !== 32) throw new Error('SETTINGS_KEY должен быть 32 байтами в base64 (openssl rand -base64 32)');
+  if (k.length !== 32) throw new Error(tt('SETTINGS_KEY должен быть 32 байтами в base64 (openssl rand -base64 32)'));
   return k;
 }
 

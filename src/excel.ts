@@ -1,6 +1,7 @@
 // Шаблоны Excel модуля со строгой структурой (ТЗ §6.2, §6.3): разбивка версии и данные прошлого года.
 // Это не разбор произвольных документов: модуль читает только свои шаблоны и сообщает ошибки по ячейкам.
 
+import { headerIs, sheetNames, tt } from './i18n.js';
 import ExcelJS from 'exceljs';
 import { CURRENCY_IN, CURRENCY_SIGN, type Currency } from './money.js';
 import type { Period } from './periods.js';
@@ -33,7 +34,7 @@ function num(v: ExcelJS.CellValue): number | null | 'bad' | 'formula' {
   return 'bad';
 }
 
-const FORMULA_MESSAGE = 'Формула без вычисленного значения: откройте файл в Excel, сохраните и загрузите снова.';
+const formulaMessage = () => tt('Формула без вычисленного значения: откройте файл в Excel, сохраните и загрузите снова.');
 
 const text = (v: ExcelJS.CellValue) => (v === null || v === undefined ? '' : typeof v === 'object' && 'text' in (v as object) ? String((v as { text: unknown }).text) : String(v)).trim();
 
@@ -47,11 +48,11 @@ export async function versionTemplate(o: { title: string; periods: Period[]; bra
   const cur = o.currency ?? 'RUB';
   const sign = CURRENCY_SIGN[cur];
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Переговоры';
-  const ws = wb.addWorksheet('Разбивка', { views: [{ state: 'frozen', xSplit: 2, ySplit: 2 }] });
+  wb.creator = tt('Переговоры');
+  const ws = wb.addWorksheet(tt('Разбивка'), { views: [{ state: 'frozen', xSplit: 2, ySplit: 2 }] });
   const keys = ['brand_id', 'brand', ...o.periods.flatMap((p) => [`inv:${p.key}`, `turn:${p.key}`])];
   ws.addRow(keys);
-  ws.addRow(['', 'Бренд', ...o.periods.flatMap((p) => [`${p.label} · инвестиции, ${sign}`, `${p.label} · оборот, ${sign}`])]);
+  ws.addRow(['', tt('Бренд'), ...o.periods.flatMap((p) => [tt('{label} · инвестиции, {sign}', { label: p.label, sign: sign }), tt('{label} · оборот, {sign}', { label: p.label, sign: sign })])]);
   ws.getRow(1).hidden = true;
   ws.getRow(2).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
   ws.getRow(2).height = 32;
@@ -65,14 +66,14 @@ export async function versionTemplate(o: { title: string; periods: Period[]; bra
       return [c?.investment || null, c?.turnover || null];
     })]);
   }
-  const info = wb.addWorksheet('Как заполнять');
+  const info = wb.addWorksheet(tt('Как заполнять'));
   info.getColumn(1).width = 100;
   for (const line of [
     o.title,
     '',
-    `Заполните суммы инвестиций и ожидаемого оборота ${CURRENCY_IN[cur]} на листе «Разбивка». Пустая ячейка — ноль.`,
-    'Бренды без сумм в версию не попадут. Не меняйте скрытые строку 1 и столбец A, не переименовывайте и не переставляйте столбцы.',
-    'Загрузите файл в окне новой версии кнопкой «Загрузить из Excel» — проверьте значения и сохраните версию.',
+    tt('Заполните суммы инвестиций и ожидаемого оборота {p0} на листе «Разбивка». Пустая ячейка — ноль.', { p0: CURRENCY_IN[cur] }),
+    tt('Бренды без сумм в версию не попадут. Не меняйте скрытые строку 1 и столбец A, не переименовывайте и не переставляйте столбцы.'),
+    tt('Загрузите файл в окне новой версии кнопкой «Загрузить из Excel» — проверьте значения и сохраните версию.'),
   ]) info.addRow([line]);
   info.getRow(1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -130,14 +131,15 @@ function currencyIssue(ws: ExcelJS.Worksheet, currency: Currency, moneyCols: num
   const all = [...new Set(hits.flatMap((h) => h.found))].join(', ');
   const where = hits.slice(0, 3).map((h) => `${h.column}${h.row}`).join(', ');
   return { row: hits[0]!.row, column: hits[0]!.column,
-    message: `В файле суммы в другой валюте (${all}; ячейки ${where}${hits.length > 3 ? ' и другие' : ''}): компания ведёт суммы ${CURRENCY_IN[currency]}. Суммы не пересчитываются — файл не загружен, данные не изменены.` };
+    message: tt('В файле суммы в другой валюте ({all}; ячейки {cells}{more}): компания ведёт суммы {currency}. Суммы не пересчитываются — файл не загружен, данные не изменены.',
+      { all, cells: where, more: hits.length > 3 ? tt(' и другие') : '', currency: CURRENCY_IN[currency] }) };
 }
 
 export async function parseVersion(buf: Buffer, periods: Period[], brands: { id: string; name: string }[], currency: Currency = 'RUB'): Promise<{ cells: CellOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { cells: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
-  const ws = wb.getWorksheet('Разбивка') ?? wb.worksheets[0];
-  if (!ws) return { cells: [], issues: [{ row: 0, column: '', message: 'В файле нет листа «Разбивка».' }] };
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { cells: [], issues: [{ row: 0, column: '', message: tt('Файл не читается как Excel (.xlsx).') }] }; }
+  const ws = wb.getWorksheet(tt('Разбивка')) ?? wb.worksheets[0];
+  if (!ws) return { cells: [], issues: [{ row: 0, column: '', message: tt('В файле нет листа «Разбивка».') }] };
   const issues: ParseIssue[] = [];
   const keyRow = ws.getRow(1);
   const cols = new Map<number, { kind: 'investment' | 'turnover'; period: string }>();
@@ -146,11 +148,11 @@ export async function parseVersion(buf: Buffer, periods: Period[], brands: { id:
     const m = /^(inv|turn):(.+)$/.exec(text(c.value));
     if (m && known.has(m[2]!)) cols.set(col, { kind: m[1] === 'inv' ? 'investment' : 'turnover', period: m[2]! });
   });
-  if (!cols.size) return { cells: [], issues: [{ row: 1, column: '', message: 'Это не шаблон этой кампании: не найдены служебные ключи периодов. Скачайте шаблон заново.' }] };
+  if (!cols.size) return { cells: [], issues: [{ row: 1, column: '', message: tt('Это не шаблон этой кампании: не найдены служебные ключи периодов. Скачайте шаблон заново.') }] };
   const wrong = currencyIssue(ws, currency, [...cols.keys()], 3);
   if (wrong) return { cells: [], issues: [wrong] };
   const missing = periods.filter((p) => ![...cols.values()].some((c) => c.period === p.key));
-  if (missing.length) issues.push({ row: 1, column: '', message: `В файле нет периодов: ${missing.map((p) => p.label).join(', ')}. Шаблон устарел — скачайте его заново.` });
+  if (missing.length) issues.push({ row: 1, column: '', message: tt('В файле нет периодов: {p0}. Шаблон устарел — скачайте его заново.', { p0: missing.map((p) => p.label).join(', ') }) });
   const byId = new Map(brands.map((b) => [b.id, b]));
   const byName = new Map(brands.map((b) => [b.name.toLowerCase(), b]));
   const cells = new Map<string, CellOut>();
@@ -167,20 +169,20 @@ export async function parseVersion(buf: Buffer, periods: Period[], brands: { id:
       const cell = row.getCell(col);
       const v = num(cell.value);
       if (v === 'formula') {
-        issues.push({ row: r, column: cell.address.replace(/\d+$/, ''), message: FORMULA_MESSAGE });
+        issues.push({ row: r, column: cell.address.replace(/\d+$/, ''), message: formulaMessage() });
         continue;
       }
       if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > 1e12))) {
-        issues.push({ row: r, column: cell.address.replace(/\d+$/, ''), message: `Не число или отрицательное значение: «${text(cell.value)}».` });
+        issues.push({ row: r, column: cell.address.replace(/\d+$/, ''), message: tt('Не число или отрицательное значение: «{p0}».', { p0: text(cell.value) }) });
         continue;
       }
       if (v) { any = true; vals.push({ ...meta, v }); }
     }
     if (!any) return;
-    if (!brand) { issues.push({ row: r, column: 'B', message: `Бренд «${name}» не найден в справочнике.` }); return; }
+    if (!brand) { issues.push({ row: r, column: 'B', message: tt('Бренд «{name}» не найден в справочнике.', { name: name }) }); return; }
     // Повтор бренда — ошибка, а не тихая перезапись первой строки.
     const first = brandRow.get(brand.id);
-    if (first !== undefined) { issues.push({ row: r, column: 'B', message: `Бренд «${brand.name}» уже указан в строке ${first} — оставьте одну строку.` }); return; }
+    if (first !== undefined) { issues.push({ row: r, column: 'B', message: tt('Бренд «{name}» уже указан в строке {first} — оставьте одну строку.', { name: brand.name, first: first }) }); return; }
     brandRow.set(brand.id, r);
     for (const x of vals) {
       const k = `${brand.id}|${x.period}`;
@@ -209,15 +211,15 @@ export async function positionTemplate(o: { title: string; periods: Period[]; pr
   const sign = CURRENCY_SIGN[cur];
   const sku = o.profile.rows === 'SKU', qty = o.profile.volume === 'QTY', pct = o.profile.invest === 'PCT';
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Переговоры';
-  const lead = sku ? ['', 'Бренд', 'SKU', 'Код', ...(qty ? [`Цена, ${sign}`] : [])] : ['', 'Бренд'];
-  const ws = wb.addWorksheet(POS_SHEET, { views: [{ state: 'frozen', xSplit: lead.length, ySplit: 2 }] });
+  wb.creator = tt('Переговоры');
+  const lead = sku ? ['', tt('Бренд'), 'SKU', tt('Код'), ...(qty ? [tt('Цена, {sign}', { sign: sign })] : [])] : ['', tt('Бренд')];
+  const ws = wb.addWorksheet(tt(POS_SHEET), { views: [{ state: 'frozen', xSplit: lead.length, ySplit: 2 }] });
   const leadKeys = [`profile:${o.profile.rows}:${o.profile.volume}:${o.profile.invest}`, 'brand', ...(sku ? ['sku', 'code', ...(qty ? ['price'] : [])] : [])];
   const perKeys = o.periods.flatMap((p) => [`vol:${p.key}`, ...(pct ? [] : [`inv:${p.key}`])]);
   const keys = [...leadKeys, ...perKeys, ...(pct ? ['pct'] : [])];
   ws.addRow(keys);
-  const volHead = qty ? 'упаковки' : `оборот, ${sign}`;
-  ws.addRow([...lead, ...o.periods.flatMap((p) => [`${p.label} · ${volHead}`, ...(pct ? [] : [`${p.label} · инвестиции, ${sign}`])]), ...(pct ? ['Инвестиции, % от оборота'] : [])]);
+  const volHead = qty ? tt('упаковки') : tt('оборот, {sign}', { sign: sign });
+  ws.addRow([...lead, ...o.periods.flatMap((p) => [`${p.label} · ${volHead}`, ...(pct ? [] : [tt('{label} · инвестиции, {sign}', { label: p.label, sign: sign })])]), ...(pct ? [tt('Инвестиции, % от оборота')] : [])]);
   ws.getRow(1).hidden = true;
   ws.getRow(2).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
   ws.getRow(2).height = 32;
@@ -236,16 +238,16 @@ export async function positionTemplate(o: { title: string; periods: Period[]; pr
     ws.addRow([r.id, r.brand, ...(sku ? [r.name ?? '', r.code ?? '', ...(qty ? [r.price ?? null] : [])] : []),
       ...cells.flatMap((c) => [c?.volume || null, ...(pct ? [] : [c?.investment || null])]), ...(pct ? [rowPct] : [])]);
   }
-  const info = wb.addWorksheet('Как заполнять');
+  const info = wb.addWorksheet(tt('Как заполнять'));
   info.getColumn(1).width = 100;
   for (const line of [
     o.title,
     '',
-    qty ? `Укажите упаковки по периодам — целые числа. Оборот посчитает система: упаковки × цена справочника${o.priceList ? ` «${o.priceList}»` : ''}. Столбец цены — для сведения, его изменение не учитывается.`
-      : `Укажите ожидаемый оборот ${CURRENCY_IN[cur]} по периодам.`,
-    pct ? 'Инвестиции — процент от оборота строки, от 0 до 100; сумму посчитает система.' : `Инвестиции — суммы ${CURRENCY_IN[cur]} по периодам.`,
-    'Пустая ячейка — ноль. Строки без значений в версию не попадут. Не меняйте скрытые строку 1 и столбец A, не переставляйте столбцы.',
-    'Загрузите файл в окне новой версии кнопкой «Загрузить из Excel» — проверьте значения и сохраните версию.',
+    qty ? tt('Укажите упаковки по периодам — целые числа. Оборот посчитает система: упаковки × цена справочника{p0}. Столбец цены — для сведения, его изменение не учитывается.', { p0: o.priceList ? ` «${o.priceList}»` : '' })
+      : tt('Укажите ожидаемый оборот {p0} по периодам.', { p0: CURRENCY_IN[cur] }),
+    pct ? tt('Инвестиции — процент от оборота строки, от 0 до 100; сумму посчитает система.') : tt('Инвестиции — суммы {p0} по периодам.', { p0: CURRENCY_IN[cur] }),
+    tt('Пустая ячейка — ноль. Строки без значений в версию не попадут. Не меняйте скрытые строку 1 и столбец A, не переставляйте столбцы.'),
+    tt('Загрузите файл в окне новой версии кнопкой «Загрузить из Excel» — проверьте значения и сохраните версию.'),
   ]) info.addRow([line]);
   info.getRow(1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -253,13 +255,13 @@ export async function positionTemplate(o: { title: string; periods: Period[]; pr
 
 export async function parsePositions(buf: Buffer, periods: Period[], profile: PositionProfile, rows: PositionRowIn[], currency: Currency = 'RUB'): Promise<{ cells: PositionCellOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { cells: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
-  const ws = wb.getWorksheet(POS_SHEET) ?? wb.worksheets[0];
-  if (!ws) return { cells: [], issues: [{ row: 0, column: '', message: `В файле нет листа «${POS_SHEET}».` }] };
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { cells: [], issues: [{ row: 0, column: '', message: tt('Файл не читается как Excel (.xlsx).') }] }; }
+  const ws = sheetNames(POS_SHEET).map((n) => wb.getWorksheet(n)).find(Boolean) ?? wb.worksheets[0];
+  if (!ws) return { cells: [], issues: [{ row: 0, column: '', message: tt('В файле нет листа «{POS_SHEET}».', { POS_SHEET: tt(POS_SHEET) }) }] };
   const sku = profile.rows === 'SKU', qty = profile.volume === 'QTY', pct = profile.invest === 'PCT';
   const marker = text(ws.getRow(1).getCell(1).value);
   if (marker !== `profile:${profile.rows}:${profile.volume}:${profile.invest}`) {
-    return { cells: [], issues: [{ row: 1, column: '', message: marker.startsWith('profile:') ? 'Шаблон скачан при другой структуре условий. Скачайте шаблон этой кампании заново.' : 'Это не шаблон позиций этой кампании. Скачайте шаблон заново.' }] };
+    return { cells: [], issues: [{ row: 1, column: '', message: marker.startsWith('profile:') ? tt('Шаблон скачан при другой структуре условий. Скачайте шаблон этой кампании заново.') : tt('Это не шаблон позиций этой кампании. Скачайте шаблон заново.') }] };
   }
   const known = new Set(periods.map((p) => p.key));
   const cols = new Map<number, { kind: 'volume' | 'investment' | 'pct'; period: string | null }>();
@@ -271,7 +273,7 @@ export async function parsePositions(buf: Buffer, periods: Period[], profile: Po
   });
   const missing = periods.filter((p) => ![...cols.values()].some((c) => c.period === p.key));
   const issues: ParseIssue[] = [];
-  if (missing.length) issues.push({ row: 1, column: '', message: `В файле нет периодов: ${missing.map((p) => p.label).join(', ')}. Шаблон устарел — скачайте его заново.` });
+  if (missing.length) issues.push({ row: 1, column: '', message: tt('В файле нет периодов: {p0}. Шаблон устарел — скачайте его заново.', { p0: missing.map((p) => p.label).join(', ') }) });
   const moneyCols = [...cols].filter(([, m]) => m.kind === 'investment' || (m.kind === 'volume' && !qty)).map(([c]) => c);
   const wrong = currencyIssue(ws, currency, moneyCols, 3);
   if (wrong) return { cells: [], issues: [wrong] };
@@ -290,20 +292,20 @@ export async function parsePositions(buf: Buffer, periods: Period[], profile: Po
       const cell = row.getCell(col);
       const v = num(cell.value);
       const at = cell.address.replace(/\d+$/, '');
-      if (v === 'formula') { issues.push({ row: r, column: at, message: FORMULA_MESSAGE }); continue; }
+      if (v === 'formula') { issues.push({ row: r, column: at, message: formulaMessage() }); continue; }
       const max = meta.kind === 'pct' ? 100 : 1e12;
       if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > max))) {
-        issues.push({ row: r, column: at, message: meta.kind === 'pct' ? `Процент — число от 0 до 100: «${text(cell.value)}».` : `Не число или отрицательное значение: «${text(cell.value)}».` });
+        issues.push({ row: r, column: at, message: meta.kind === 'pct' ? tt('Процент — число от 0 до 100: «{p0}».', { p0: text(cell.value) }) : tt('Не число или отрицательное значение: «{p0}».', { p0: text(cell.value) }) });
         continue;
       }
-      if (typeof v === 'number' && meta.kind === 'volume' && qty && !Number.isInteger(v)) { issues.push({ row: r, column: at, message: `Упаковки — целое число: «${text(cell.value)}».` }); continue; }
+      if (typeof v === 'number' && meta.kind === 'volume' && qty && !Number.isInteger(v)) { issues.push({ row: r, column: at, message: tt('Упаковки — целое число: «{p0}».', { p0: text(cell.value) }) }); continue; }
       if (v) vals.push({ ...meta, v });
     }
     if (!vals.some((x) => x.kind !== 'pct')) return;
     const hit = byId.get(id) ?? (code ? byCode.get(code.toLowerCase()) : undefined) ?? byName.get((sku ? `${brand}|${name}` : brand).toLowerCase());
-    if (!hit) { issues.push({ row: r, column: sku ? 'C' : 'B', message: sku ? `SKU «${name || code}» не найден в справочнике SKU.` : `Бренд «${brand}» не найден в справочнике.` }); return; }
+    if (!hit) { issues.push({ row: r, column: sku ? 'C' : 'B', message: sku ? tt('SKU «{p0}» не найден в справочнике SKU.', { p0: name || code }) : tt('Бренд «{brand}» не найден в справочнике.', { brand: brand }) }); return; }
     const first = seen.get(hit.id);
-    if (first !== undefined) { issues.push({ row: r, column: sku ? 'C' : 'B', message: `«${sku ? hit.name : hit.brand}» уже указан в строке ${first} — оставьте одну строку.` }); return; }
+    if (first !== undefined) { issues.push({ row: r, column: sku ? 'C' : 'B', message: tt('«{p0}» уже указан в строке {first} — оставьте одну строку.', { p0: sku ? hit.name : hit.brand, first: first }) }); return; }
     seen.set(hit.id, r);
     const rowPct = vals.find((x) => x.kind === 'pct')?.v ?? 0;
     for (const p of periods) {
@@ -320,7 +322,7 @@ export async function parsePositions(buf: Buffer, periods: Period[], profile: Po
 // Данные прошлого года ------------------------------------------------------
 export const PRIOR_SHEET = 'Данные прошлого года';
 
-export const priorColumns = (sign = '₽') => ['Сеть', 'Бренд', 'Год', 'Квартал', `План инвестиций, ${sign}`, `Факт инвестиций, ${sign}`, `План оборота, ${sign}`, `Факт оборота, ${sign}`];
+export const priorColumns = (sign = '₽') => [tt('Сеть'), tt('Бренд'), tt('Год'), tt('Квартал'), tt('План инвестиций, {sign}', { sign: sign }), tt('Факт инвестиций, {sign}', { sign: sign }), tt('План оборота, {sign}', { sign: sign }), tt('Факт оборота, {sign}', { sign: sign })];
 export const PRIOR_COLUMNS = priorColumns();
 
 export interface PriorRowOut { network: string; brand: string; year: number; quarter: number; plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null; row: number }
@@ -328,24 +330,24 @@ export interface PriorRowOut { network: string; brand: string; year: number; qua
 export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, 'row'>[]; networks: string[]; brands: string[]; currency?: Currency }): Promise<Buffer> {
   const cur = o.currency ?? 'RUB';
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(PRIOR_SHEET, { views: [{ state: 'frozen', ySplit: 1 }] });
+  const ws = wb.addWorksheet(tt(PRIOR_SHEET), { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.addRow(priorColumns(CURRENCY_SIGN[cur]));
   ws.getRow(1).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; });
   [26, 22, 8, 10, 20, 20, 20, 20].forEach((w, i) => { ws.getColumn(i + 1).width = w; if (i >= 4) ws.getColumn(i + 1).numFmt = MONEY; });
   for (const r of o.rows) ws.addRow([r.network, r.brand, r.year, r.quarter, r.plan_investment, r.fact_investment, r.plan_turnover, r.fact_turnover]);
-  const ref = wb.addWorksheet('Справочники');
-  ref.addRow(['Сети', 'Бренды']);
+  const ref = wb.addWorksheet(tt('Справочники'));
+  ref.addRow([tt('Сети'), tt('Бренды')]);
   ref.getRow(1).font = { bold: true };
   for (let i = 0; i < Math.max(o.networks.length, o.brands.length); i++) ref.addRow([o.networks[i] ?? null, o.brands[i] ?? null]);
   ref.getColumn(1).width = 30;
   ref.getColumn(2).width = 30;
-  const info = wb.addWorksheet('Как заполнять');
+  const info = wb.addWorksheet(tt('Как заполнять'));
   info.getColumn(1).width = 100;
   for (const line of [
-    `План и факт ${o.year} года по сети, бренду и кварталу`,
+    tt('План и факт {year} года по сети, бренду и кварталу', { year: o.year }),
     '',
-    'Одна строка — сеть × бренд × квартал. Названия сетей и брендов — как на листе «Справочники».',
-    `Суммы ${CURRENCY_IN[cur]}; пустая ячейка — данных нет. Загрузка заменяет все данные выбранного года.`,
+    tt('Одна строка — сеть × бренд × квартал. Названия сетей и брендов — как на листе «Справочники».'),
+    tt('Суммы {p0}; пустая ячейка — данных нет. Загрузка заменяет все данные выбранного года.', { p0: CURRENCY_IN[cur] }),
   ]) info.addRow([line]);
   info.getRow(1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -353,13 +355,13 @@ export async function priorTemplate(o: { year: number; rows: Omit<PriorRowOut, '
 
 export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promise<{ rows: PriorRowOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: tt('Файл не читается как Excel (.xlsx).') }] }; }
   // Шаблоны до v0.7.14 назывались «Прошлый период» — принимаем оба названия листа.
-  const ws = wb.getWorksheet(PRIOR_SHEET) ?? wb.getWorksheet('Прошлый период') ?? wb.worksheets[0];
-  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: `В файле нет листа «${PRIOR_SHEET}».` }] };
+  const ws = [...sheetNames(PRIOR_SHEET), 'Прошлый период'].map((n) => wb.getWorksheet(n)).find(Boolean) ?? wb.worksheets[0];
+  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: tt('В файле нет листа «{PRIOR_SHEET}».', { PRIOR_SHEET: tt(PRIOR_SHEET) }) }] };
   const head = PRIOR_COLUMNS.map((_, i) => text(ws.getRow(1).getCell(i + 1).value).toLowerCase());
-  if (head[0] !== 'сеть' || head[1] !== 'бренд' || head[2] !== 'год' || head[3] !== 'квартал') {
-    return { rows: [], issues: [{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: ' + priorColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };
+  if (!headerIs(head[0]!, 'Сеть') || !headerIs(head[1]!, 'Бренд') || !headerIs(head[2]!, 'Год') || !headerIs(head[3]!, 'Квартал')) {
+    return { rows: [], issues: [{ row: 1, column: '', message: tt('Первая строка должна содержать столбцы: ') + priorColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };
   }
   const wrong = currencyIssue(ws, currency, [5, 6, 7, 8], 2);
   if (wrong) return { rows: [], issues: [wrong] };
@@ -372,15 +374,15 @@ export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promi
     if (!network && !brand) return;
     const year = num(row.getCell(3).value);
     const quarter = num(row.getCell(4).value);
-    if (!network) issues.push({ row: r, column: 'A', message: 'Не указана сеть.' });
-    if (!brand) issues.push({ row: r, column: 'B', message: 'Не указан бренд.' });
-    if (typeof year !== 'number' || !Number.isInteger(year)) issues.push({ row: r, column: 'C', message: 'Год — целое число.' });
-    if (typeof quarter !== 'number' || ![1, 2, 3, 4].includes(quarter)) issues.push({ row: r, column: 'D', message: 'Квартал — 1, 2, 3 или 4.' });
+    if (!network) issues.push({ row: r, column: 'A', message: tt('Не указана сеть.') });
+    if (!brand) issues.push({ row: r, column: 'B', message: tt('Не указан бренд.') });
+    if (typeof year !== 'number' || !Number.isInteger(year)) issues.push({ row: r, column: 'C', message: tt('Год — целое число.') });
+    if (typeof quarter !== 'number' || ![1, 2, 3, 4].includes(quarter)) issues.push({ row: r, column: 'D', message: tt('Квартал — 1, 2, 3 или 4.') });
     const vals: (number | null)[] = [];
     for (let i = 0; i < 4; i++) {
       const v = num(row.getCell(5 + i).value);
-      if (v === 'formula') { issues.push({ row: r, column: String.fromCharCode(69 + i), message: FORMULA_MESSAGE }); vals.push(null); }
-      else if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > 1e12))) { issues.push({ row: r, column: String.fromCharCode(69 + i), message: 'Сумма — неотрицательное число не больше триллиона.' }); vals.push(null); }
+      if (v === 'formula') { issues.push({ row: r, column: String.fromCharCode(69 + i), message: formulaMessage() }); vals.push(null); }
+      else if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > 1e12))) { issues.push({ row: r, column: String.fromCharCode(69 + i), message: tt('Сумма — неотрицательное число не больше триллиона.') }); vals.push(null); }
       else vals.push(v === null ? null : Math.round(v * 100) / 100);
     }
     rows.push({ network, brand, year: Number(year), quarter: Number(quarter), plan_investment: vals[0]!, fact_investment: vals[1]!, plan_turnover: vals[2]!, fact_turnover: vals[3]!, row: r });
@@ -390,8 +392,8 @@ export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promi
 
 // Прошлый год по SKU (ТЗ v0.3) ------------------------------------------------
 export const PRIOR_SKU_SHEET = 'Прошлый год по SKU';
-export const priorSkuColumns = (sign = '₽') => ['Сеть', 'Бренд', 'SKU', 'Код', 'Год', 'Квартал', 'План, уп.', 'Факт, уп.',
-  `План инвестиций, ${sign}`, `Факт инвестиций, ${sign}`, `План оборота, ${sign}`, `Факт оборота, ${sign}`];
+export const priorSkuColumns = (sign = '₽') => [tt('Сеть'), tt('Бренд'), 'SKU', tt('Код'), tt('Год'), tt('Квартал'), tt('План, уп.'), tt('Факт, уп.'),
+  tt('План инвестиций, {sign}', { sign: sign }), tt('Факт инвестиций, {sign}', { sign: sign }), tt('План оборота, {sign}', { sign: sign }), tt('Факт оборота, {sign}', { sign: sign })];
 const SKU_VALS = ['plan_qty', 'fact_qty', 'plan_investment', 'fact_investment', 'plan_turnover', 'fact_turnover'] as const;
 export interface PriorSkuRowOut {
   network: string; brand: string; sku: string; code: string; year: number; quarter: number; row: number;
@@ -401,25 +403,25 @@ export interface PriorSkuRowOut {
 export async function priorSkuTemplate(o: { year: number; rows: Omit<PriorSkuRowOut, 'row'>[]; networks: string[]; skus: { brand: string; name: string; code: string | null }[]; currency?: Currency }): Promise<Buffer> {
   const cur = o.currency ?? 'RUB';
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet(PRIOR_SKU_SHEET, { views: [{ state: 'frozen', ySplit: 1 }] });
+  const ws = wb.addWorksheet(tt(PRIOR_SKU_SHEET), { views: [{ state: 'frozen', ySplit: 1 }] });
   ws.addRow(priorSkuColumns(CURRENCY_SIGN[cur]));
   ws.getRow(1).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
   ws.getRow(1).height = 32;
   [24, 20, 34, 12, 8, 9, 12, 12, 18, 18, 18, 18].forEach((w, i) => { ws.getColumn(i + 1).width = w; if (i >= 6) ws.getColumn(i + 1).numFmt = i < 8 ? '#,##0' : MONEY; });
   for (const r of o.rows) ws.addRow([r.network, r.brand, r.sku, r.code || null, r.year, r.quarter, ...SKU_VALS.map((k) => r[k])]);
-  const ref = wb.addWorksheet('Справочники');
-  ref.addRow(['Сети', 'Бренд', 'SKU', 'Код']);
+  const ref = wb.addWorksheet(tt('Справочники'));
+  ref.addRow([tt('Сети'), tt('Бренд'), 'SKU', tt('Код')]);
   ref.getRow(1).font = { bold: true };
   for (let i = 0; i < Math.max(o.networks.length, o.skus.length); i++) ref.addRow([o.networks[i] ?? null, o.skus[i]?.brand ?? null, o.skus[i]?.name ?? null, o.skus[i]?.code ?? null]);
   [30, 22, 36, 14].forEach((w, i) => { ref.getColumn(i + 1).width = w; });
-  const info = wb.addWorksheet('Как заполнять');
+  const info = wb.addWorksheet(tt('Как заполнять'));
   info.getColumn(1).width = 100;
   for (const line of [
-    `План и факт ${o.year} года по сети, SKU и кварталу`,
+    tt('План и факт {year} года по сети, SKU и кварталу', { year: o.year }),
     '',
-    'Одна строка — сеть × SKU × квартал. SKU ищется по коду, если он указан, иначе по бренду и названию — как на листе «Справочники».',
-    `Упаковки — целые числа; суммы ${CURRENCY_IN[cur]}; пустая ячейка — данных нет.`,
-    'Строки по брендам система посчитает суммой SKU. Загрузка заменяет все данные выбранного года.',
+    tt('Одна строка — сеть × SKU × квартал. SKU ищется по коду, если он указан, иначе по бренду и названию — как на листе «Справочники».'),
+    tt('Упаковки — целые числа; суммы {p0}; пустая ячейка — данных нет.', { p0: CURRENCY_IN[cur] }),
+    tt('Строки по брендам система посчитает суммой SKU. Загрузка заменяет все данные выбранного года.'),
   ]) info.addRow([line]);
   info.getRow(1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -429,17 +431,17 @@ export async function priorSkuTemplate(o: { year: number; rows: Omit<PriorSkuRow
 export async function hasPriorSkuSheet(buf: Buffer): Promise<boolean> {
   const wb = new ExcelJS.Workbook();
   try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return false; }
-  return Boolean(wb.getWorksheet(PRIOR_SKU_SHEET));
+  return sheetNames(PRIOR_SKU_SHEET).some((n) => wb.getWorksheet(n));
 }
 
 export async function parsePriorSku(buf: Buffer, currency: Currency = 'RUB'): Promise<{ rows: PriorSkuRowOut[]; issues: ParseIssue[] }> {
   const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: 'Файл не читается как Excel (.xlsx).' }] }; }
-  const ws = wb.getWorksheet(PRIOR_SKU_SHEET);
-  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: `В файле нет листа «${PRIOR_SKU_SHEET}».` }] };
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { return { rows: [], issues: [{ row: 0, column: '', message: tt('Файл не читается как Excel (.xlsx).') }] }; }
+  const ws = sheetNames(PRIOR_SKU_SHEET).map((n) => wb.getWorksheet(n)).find(Boolean);
+  if (!ws) return { rows: [], issues: [{ row: 0, column: '', message: tt('В файле нет листа «{PRIOR_SKU_SHEET}».', { PRIOR_SKU_SHEET: tt(PRIOR_SKU_SHEET) }) }] };
   const head = [1, 2, 3, 5, 6].map((i) => text(ws.getRow(1).getCell(i).value).toLowerCase());
-  if (head.join('|') !== 'сеть|бренд|sku|год|квартал') {
-    return { rows: [], issues: [{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: ' + priorSkuColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };
+  if (!headerIs(head[0]!, 'Сеть') || !headerIs(head[1]!, 'Бренд') || head[2] !== 'sku' || !headerIs(head[3]!, 'Год') || !headerIs(head[4]!, 'Квартал')) {
+    return { rows: [], issues: [{ row: 1, column: '', message: tt('Первая строка должна содержать столбцы: ') + priorSkuColumns(CURRENCY_SIGN[currency]).join(', ') + '.' }] };
   }
   const wrong = currencyIssue(ws, currency, [9, 10, 11, 12], 2);
   if (wrong) return { rows: [], issues: [wrong] };
@@ -450,18 +452,18 @@ export async function parsePriorSku(buf: Buffer, currency: Currency = 'RUB'): Pr
     const network = text(row.getCell(1).value), brand = text(row.getCell(2).value), sku = text(row.getCell(3).value), code = text(row.getCell(4).value);
     if (!network && !brand && !sku && !code) return;
     const year = num(row.getCell(5).value), quarter = num(row.getCell(6).value);
-    if (!network) issues.push({ row: r, column: 'A', message: 'Не указана сеть.' });
-    if (!sku && !code) issues.push({ row: r, column: 'C', message: 'Не указан SKU или код.' });
-    if (typeof year !== 'number' || !Number.isInteger(year)) issues.push({ row: r, column: 'E', message: 'Год — целое число.' });
-    if (typeof quarter !== 'number' || ![1, 2, 3, 4].includes(quarter)) issues.push({ row: r, column: 'F', message: 'Квартал — 1, 2, 3 или 4.' });
+    if (!network) issues.push({ row: r, column: 'A', message: tt('Не указана сеть.') });
+    if (!sku && !code) issues.push({ row: r, column: 'C', message: tt('Не указан SKU или код.') });
+    if (typeof year !== 'number' || !Number.isInteger(year)) issues.push({ row: r, column: 'E', message: tt('Год — целое число.') });
+    if (typeof quarter !== 'number' || ![1, 2, 3, 4].includes(quarter)) issues.push({ row: r, column: 'F', message: tt('Квартал — 1, 2, 3 или 4.') });
     const vals: (number | null)[] = [];
     SKU_VALS.forEach((k, i) => {
       const col = String.fromCharCode(71 + i);
       const v = num(row.getCell(7 + i).value);
       const isQty = k.endsWith('_qty');
-      if (v === 'formula') { issues.push({ row: r, column: col, message: FORMULA_MESSAGE }); vals.push(null); }
-      else if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > 1e12))) { issues.push({ row: r, column: col, message: isQty ? 'Упаковки — неотрицательное целое число.' : 'Сумма — неотрицательное число не больше триллиона.' }); vals.push(null); }
-      else if (typeof v === 'number' && isQty && !Number.isInteger(v)) { issues.push({ row: r, column: col, message: 'Упаковки — целое число.' }); vals.push(null); }
+      if (v === 'formula') { issues.push({ row: r, column: col, message: formulaMessage() }); vals.push(null); }
+      else if (v === 'bad' || (typeof v === 'number' && (v < 0 || v > 1e12))) { issues.push({ row: r, column: col, message: isQty ? tt('Упаковки — неотрицательное целое число.') : tt('Сумма — неотрицательное число не больше триллиона.') }); vals.push(null); }
+      else if (typeof v === 'number' && isQty && !Number.isInteger(v)) { issues.push({ row: r, column: col, message: tt('Упаковки — целое число.') }); vals.push(null); }
       else vals.push(v === null ? null : isQty ? v : Math.round(v * 100) / 100);
     });
     rows.push({ network, brand, sku, code, year: Number(year), quarter: Number(quarter), row: r,
@@ -483,14 +485,14 @@ export async function compareWorkbook(title: string, d: CompareData, currency: C
   const sign = CURRENCY_SIGN[currency];
   const qty = d.versions.some((v) => v.total.qty !== null);
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Переговоры';
-  const ws = wb.addWorksheet('Сравнение версий', { views: [{ state: 'frozen', xSplit: 2, ySplit: 2 }] });
-  const per = qty ? ['Упаковки', `Оборот, ${sign}`, `Инвестиции, ${sign}`, 'Инвестиции, %'] : [`Оборот, ${sign}`, `Инвестиции, ${sign}`, 'Инвестиции, %'];
-  const priorCols = qty ? ['План, уп.', 'Факт, уп.', `Факт оборота, ${sign}`, `Факт инвестиций, ${sign}`] : [`Факт оборота, ${sign}`, `Факт инвестиций, ${sign}`];
-  const top = ['', '', ...priorCols.map((_, i) => (i ? '' : `Прошлый год ${d.prior_label}`)),
-    ...d.versions.flatMap((v) => per.map((_, i) => (i ? '' : `v${v.number} · ${v.side === 'NETWORK' ? 'ответ сети' : 'наше'}`)))];
+  wb.creator = tt('Переговоры');
+  const ws = wb.addWorksheet(tt('Сравнение версий'), { views: [{ state: 'frozen', xSplit: 2, ySplit: 2 }] });
+  const per = qty ? [tt('Упаковки'), tt('Оборот, {sign}', { sign: sign }), tt('Инвестиции, {sign}', { sign: sign }), tt('Инвестиции, %')] : [tt('Оборот, {sign}', { sign: sign }), tt('Инвестиции, {sign}', { sign: sign }), tt('Инвестиции, %')];
+  const priorCols = qty ? [tt('План, уп.'), tt('Факт, уп.'), tt('Факт оборота, {sign}', { sign: sign }), tt('Факт инвестиций, {sign}', { sign: sign })] : [tt('Факт оборота, {sign}', { sign: sign }), tt('Факт инвестиций, {sign}', { sign: sign })];
+  const top = ['', '', ...priorCols.map((_, i) => (i ? '' : tt('Прошлый год {prior_label}', { prior_label: d.prior_label }))),
+    ...d.versions.flatMap((v) => per.map((_, i) => (i ? '' : `v${v.number} · ${v.side === 'NETWORK' ? tt('ответ сети') : tt('наше')}`)))];
   ws.addRow(top);
-  ws.addRow(['Бренд / SKU', `Цена, ${sign}`, ...priorCols, ...d.versions.flatMap(() => per)]);
+  ws.addRow([tt('Бренд / SKU'), tt('Цена, {sign}', { sign: sign }), ...priorCols, ...d.versions.flatMap(() => per)]);
   for (const r of [1, 2]) ws.getRow(r).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; c.alignment = { wrapText: true, vertical: 'middle' }; });
   let col = 3 + priorCols.length;
   if (priorCols.length > 1) ws.mergeCells(1, 3, 1, 2 + priorCols.length);
@@ -505,19 +507,19 @@ export async function compareWorkbook(title: string, d: CompareData, currency: C
     row.eachCell((c, n) => {
       if (n < 3) return;
       const h = String(ws.getRow(2).getCell(n).value ?? '');
-      c.numFmt = h.endsWith('%') ? '0.00' : h.includes('уп') || h === 'Упаковки' ? '#,##0' : MONEY;
+      c.numFmt = h.endsWith('%') ? '0.00' : h.includes('уп') || h === tt('Упаковки') || /packs/i.test(h) ? '#,##0' : MONEY;
     });
   };
   for (const b of d.brands) {
     line(b.name, null, b.prior, b.versions, true);
     for (const s of b.skus) line(s.code ? `${s.name} (${s.code})` : s.name, s.price, s.prior, s.versions, false, true);
   }
-  line('Итого', null, d.prior_total, Object.fromEntries(d.versions.map((v) => [String(v.number), v.total])), true);
-  ws.addRow(['ROI (оборот на 1 инвестиций)', null, ...priorCols.map(() => null), ...d.versions.flatMap((v) => per.map((_, i) => (i === per.length - 1 ? v.total.roi : null)))]).font = { italic: true };
-  const info = wb.addWorksheet('О выгрузке');
+  line(tt('Итого'), null, d.prior_total, Object.fromEntries(d.versions.map((v) => [String(v.number), v.total])), true);
+  ws.addRow([tt('ROI (оборот на 1 инвестиций)'), null, ...priorCols.map(() => null), ...d.versions.flatMap((v) => per.map((_, i) => (i === per.length - 1 ? v.total.roi : null)))]).font = { italic: true };
+  const info = wb.addWorksheet(tt('О выгрузке'));
   info.getColumn(1).width = 100;
-  for (const l of [title, '', 'Сравнение всех версий предложения кампании: прошлый год и версии по порядку. «наше» — наше предложение, «ответ сети» — цифры сети, внесённые КАМом.',
-    ...d.versions.map((v) => `v${v.number}: ${v.side === 'NETWORK' ? 'ответ сети' : 'наше'}, ${v.author}, ${new Date(v.created_at).toLocaleDateString('ru-RU')}`)]) info.addRow([l]);
+  for (const l of [title, '', tt('Сравнение всех версий предложения кампании: прошлый год и версии по порядку. «наше» — наше предложение, «ответ сети» — цифры сети, внесённые КАМом.'),
+    ...d.versions.map((v) => `v${v.number}: ${v.side === 'NETWORK' ? tt('ответ сети') : tt('наше')}, ${v.author}, ${new Date(v.created_at).toLocaleDateString('ru-RU')}`)]) info.addRow([l]);
   info.getRow(1).font = { bold: true };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

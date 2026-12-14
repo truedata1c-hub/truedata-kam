@@ -1,5 +1,6 @@
 // Настройки клиента (ТЗ §8 п. 9): пороги подсветок версии. Демо-набор хранит здесь же свою версию.
 
+import { tt, forgetClientLocale } from './i18n.js';
 import type { Tx } from './db.js';
 import { invalid } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
@@ -93,9 +94,10 @@ export async function getSettings(ctx: Ctx) {
 /** Язык меняет администратор компании; сотрудники видят его после обновления страницы. */
 export async function saveLocale(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  if (!LOCALES.includes(b.locale as Locale)) throw invalid('locale', 'Выберите язык: русский или английский.');
+  if (!LOCALES.includes(b.locale as Locale)) throw invalid('locale', tt('Выберите язык: русский или английский.'));
   const before = await localeOf(tx, ctx.clientId);
   await tx.query('update kam.client set locale=$2 where id=$1', [ctx.clientId, b.locale]);
+  forgetClientLocale(ctx.clientId);
   await audit(tx, ctx, { entityType: 'settings', action: 'UPDATE', before: { locale: before }, after: { locale: b.locale } });
   return { status: 200, body: { locale: b.locale } };
 }
@@ -105,7 +107,7 @@ export async function saveThresholds(tx: Tx, ctx: Ctx, b: Record<string, unknown
   const num = (k: keyof Thresholds, max: number, fallback?: number) => {
     if (b[k] === undefined && fallback !== undefined) return fallback;
     const v = Number(b[k]);
-    if (!Number.isFinite(v) || v < 0 || v > max) throw invalid(k, `Укажите число от 0 до ${max}.`);
+    if (!Number.isFinite(v) || v < 0 || v > max) throw invalid(k, tt('Укажите число от 0 до {max}.', { max: max }));
     return Math.round(v * 10) / 10;
   };
   // Включатель, не переданный в запросе, считается включённым: старые клиенты присылают только пороги.

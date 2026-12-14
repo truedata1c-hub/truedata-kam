@@ -1,5 +1,6 @@
 // Согласование кампании (ТЗ §4–5): отправка с заморозкой маршрута, отзыв, решения, «Согласование», замещения.
 
+import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required, tooLong } from './errors.js';
@@ -97,7 +98,7 @@ async function withDeputies(q: Q, clientId: string, users: string[]) {
 export async function notifyStep(q: Q, ctx: Ctx, campaignId: string, step: { title: string; candidates: string[]; due: string | null }) {
   const c = await campaignLabel(q, ctx.clientId, campaignId);
   await notify(q, ctx.clientId, { kind: 'STEP_ASSIGNED', users: await withDeputies(q, ctx.clientId, step.candidates), campaignId, actorId: ctx.principal.userId,
-    title: `Нужно ваше решение: ${c.label}`, body: `Шаг «${step.title}»${step.due ? `, срок — ${step.due.split('-').reverse().join('.')}` : ''}.${await priceListNote(q, ctx.clientId, campaignId)}` });
+    title: tt('Нужно ваше решение: {label}', { label: c.label }), body: tt('Шаг «{title}»{p0}.{p1}', { title: step.title, p0: step.due ? tt(', срок — {p0}', { p0: step.due.split('-').reverse().join('.') }) : '', p1: await priceListNote(q, ctx.clientId, campaignId) }) });
 }
 
 /** ТЗ v0.3: согласующий видит в уведомлении, что утверждается ответ сети и что цены не из основного справочника. */
@@ -108,7 +109,7 @@ async function priceListNote(q: Q, clientId: string, campaignId: string) {
   const side = (await q.query<{ side: string }>(
     `select v.side from kam.approval a join kam.offer_version v on v.client_id=a.client_id and v.id=a.version_id
       where a.client_id=$1 and a.campaign_id=$2 order by a.round desc limit 1`, [clientId, campaignId])).rows[0]?.side;
-  return `${side === 'NETWORK' ? ' Согласуется ответ сети.' : ''}${r ? ` Цены — из справочника «${r.name}», не основного.` : ''}`;
+  return `${side === 'NETWORK' ? tt(' Согласуется ответ сети.') : ''}${r ? tt(' Цены — из справочника «{name}», не основного.', { name: r.name }) : ''}`;
 }
 
 /** Новая версия согласованной кампании: уведомить согласовавших. */
@@ -118,14 +119,14 @@ export async function notifyVersionChanged(q: Q, ctx: Ctx, campaignId: string, n
       where a.client_id=$1 and a.campaign_id=$2 and a.round = (select max(round) from kam.approval where client_id=$1 and campaign_id=$2 and status in ('APPROVED','SUPERSEDED'))`,
     [ctx.clientId, campaignId]);
   const c = await campaignLabel(q, ctx.clientId, campaignId);
-  const what = `Что изменилось в версии ${number} (${ctx.principal.displayName}) по сравнению с согласованной версией ${t.approved_number}: ${t.changes}.`;
+  const what = tt('Что изменилось в версии {number} ({displayName}) по сравнению с согласованной версией {approved_number}: {changes}.', { number: number, displayName: ctx.principal.displayName, approved_number: t.approved_number, changes: t.changes });
   await notify(q, ctx.clientId, t.within
     ? { kind: 'VERSION_CHANGED', users: rows.map((r) => r.u), campaignId, actorId: ctx.principal.userId,
-        title: `Изменения после согласования: ${c.label}`,
-        body: `${what} Это в пределах допусков маршрута — кампания осталась согласованной. Если вы не согласны, напишите КАМу в переписке кампании.` }
+        title: tt('Изменения после согласования: {label}', { label: c.label }),
+        body: tt('{what} Это в пределах допусков маршрута — кампания осталась согласованной. Если вы не согласны, напишите КАМу в переписке кампании.', { what: what }) }
     : { kind: 'VERSION_CHANGED', users: rows.map((r) => r.u), campaignId, actorId: ctx.principal.userId,
-        title: `Согласование сброшено: ${c.label}`,
-        body: `${what} Это больше допусков маршрута: ${t.issues.join('; ')}. Кампания вернулась в переговоры — КАМ отправит её на согласование заново.` });
+        title: tt('Согласование сброшено: {label}', { label: c.label }),
+        body: tt('{what} Это больше допусков маршрута: {p0}. Кампания вернулась в переговоры — КАМ отправит её на согласование заново.', { what: what, p0: t.issues.join('; ') }) });
 }
 
 // Отправка --------------------------------------------------------------------
@@ -134,7 +135,7 @@ export async function notifyVersionChanged(q: Q, ctx: Ctx, campaignId: string, n
 function brokenSummary(steps: { position: number; included: boolean; error: string | null }[]): string[] {
   const nums = steps.filter((s) => s.included && s.error).map((s) => s.position);
   if (!nums.length) return [];
-  return [`Отправить нельзя: ${nums.length === 1 ? `на шаге ${nums[0]}` : `на шагах ${nums.join(', ')}`} некому согласовать. Исправить может администратор — в оргструктуре или маршруте.`];
+  return [tt('Отправить нельзя: {p0} некому согласовать. Исправить может администратор — в оргструктуре или маршруте.', { p0: nums.length === 1 ? tt('на шаге {p0}', { p0: nums[0] }) : tt('на шагах {p0}', { p0: nums.join(', ') }) })];
 }
 
 export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: string | undefined, b: Record<string, unknown>): Promise<CommandResult> {
@@ -142,19 +143,19 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   await visibleCampaign(tx, ctx, campaignId);
   if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
   // Отправляет ответственный КАМ или его заместитель; руководитель — только пока сеть без КАМа (решение Сергея 10.12.2026).
-  if (!actsAsOwner(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden('Отправляет на согласование ответственный КАМ кампании или его заместитель.');
-  if (locked.stage !== 'NEGOTIATION') throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Отправить на согласование можно с этапа «Переговоры с сетью».', { stage: locked.stage });
+  if (!actsAsOwner(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden(tt('Отправляет на согласование ответственный КАМ кампании или его заместитель.'));
+  if (locked.stage !== 'NEGOTIATION') throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', tt('Отправить на согласование можно с этапа «Переговоры с сетью».'), { stage: locked.stage });
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw tooLong('comment', 'Комментарий для согласующих', 2000);
+  if (comment.length > 2000) throw tooLong('comment', tt('Комментарий для согласующих'), 2000);
   const v = await latestVersion(tx, ctx.clientId, campaignId);
-  if (!v) throw new ApiError(422, 'VERSION_REQUIRED', 'Сначала добавьте версию предложения с разбивкой по брендам.');
-  if (!v.justification.trim()) throw new ApiError(422, 'JUSTIFICATION_REQUIRED', `В версии ${v.number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.`);
-  if (!(v.investment > 0 || v.turnover > 0)) throw new ApiError(422, 'EMPTY_BREAKDOWN', `В версии ${v.number} нет сумм по брендам. Создайте новую версию с разбивкой.`);
-  if (await versionRejected(tx, ctx.clientId, v.id)) throw new ApiError(422, 'VERSION_REJECTED', `Версию ${v.number} уже отклонили. Повторная отправка — только с новой версией.`);
+  if (!v) throw new ApiError(422, 'VERSION_REQUIRED', tt('Сначала добавьте версию предложения с разбивкой по брендам.'));
+  if (!v.justification.trim()) throw new ApiError(422, 'JUSTIFICATION_REQUIRED', tt('В версии {number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.', { number: v.number }));
+  if (!(v.investment > 0 || v.turnover > 0)) throw new ApiError(422, 'EMPTY_BREAKDOWN', tt('В версии {number} нет сумм по брендам. Создайте новую версию с разбивкой.', { number: v.number }));
+  if (await versionRejected(tx, ctx.clientId, v.id)) throw new ApiError(422, 'VERSION_REJECTED', tt('Версию {number} уже отклонили. Повторная отправка — только с новой версией.', { number: v.number }));
   const route = await computeRoute(tx, ctx.clientId, campaignId, v.id, ctx.principal.userId);
   const broken = route.steps.filter((s) => s.included && s.error);
   if (broken.length) {
-    throw new ApiError(422, 'NO_ASSIGNEE', `${brokenSummary(route.steps)[0]} ${broken.map((s) => `Шаг ${s.position}: ${s.error}`).join(' ')}`, { steps: broken });
+    throw new ApiError(422, 'NO_ASSIGNEE', `${brokenSummary(route.steps)[0]} ${broken.map((s) => tt('Шаг {position}: {error}', { position: s.position, error: s.error })).join(' ')}`, { steps: broken });
   }
   const round = (await tx.query<{ n: number }>('select coalesce(max(round),0)::int + 1 n from kam.approval where client_id=$1 and campaign_id=$2', [ctx.clientId, campaignId])).rows[0]!.n;
   const approvalId = randomUUID();
@@ -191,7 +192,7 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   for (const s of included.filter((x) => x.at_submit)) {
     await campaignEvent(tx, ctx, campaignId, 'APPROVAL_DECISION', { comment: null, payload: { round, step: s.position, title: s.title, decision: 'APPROVE', at_submit: true } });
   }
-  if (done) await campaignEvent(tx, ctx, campaignId, 'STAGE', { from: 'APPROVAL', to: 'APPROVED', comment: 'Все шаги маршрута пропущены по условиям.' });
+  if (done) await campaignEvent(tx, ctx, campaignId, 'STAGE', { from: 'APPROVAL', to: 'APPROVED', comment: tt('Все шаги маршрута пропущены по условиям.') });
   const rev = await bumpCampaign(tx, ctx, campaignId);
   await audit(tx, ctx, { entityType: 'approval', entityId: approvalId, action: 'SUBMIT', after: { campaign_id: campaignId, round, version: v.number, template: route.template.name, steps: route.steps.map((s) => ({ title: s.title, included: s.included, candidates: s.candidates.map((x) => x.name) })) } });
   return { status: 201, body: { id: approvalId, round, stage: to, revision: rev }, etag: campaignEtag(campaignId, rev, locked.owner_id) };
@@ -202,15 +203,15 @@ export async function withdraw(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: st
   await visibleCampaign(tx, ctx, campaignId);
   if (!canEditFor(ctx, locked.owner_id, locked.last_owner_id)) throw forbidden();
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw tooLong('comment', 'Причина', 2000);
+  if (comment.length > 2000) throw tooLong('comment', tt('Причина'), 2000);
   const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
-  if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', 'Кампания уже не на согласовании. Обновите карточку.');
+  if (!a) throw new ApiError(409, 'TRANSITION_NOT_ALLOWED', tt('Кампания уже не на согласовании. Обновите карточку.'));
   // Шаг, засчитанный отправкой, — не решение согласующего: отзыву не мешает.
   const decided = (await tx.query("select 1 from kam.approval_step where client_id=$1 and approval_id=$2 and status='APPROVED' and not at_submit", [ctx.clientId, a.id])).rowCount;
-  if (decided) throw new ApiError(409, 'ALREADY_DECIDED', 'Отозвать можно только до первого решения согласующих.');
+  if (decided) throw new ApiError(409, 'ALREADY_DECIDED', tt('Отозвать можно только до первого решения согласующих.'));
   // Отзывает тот, кто отправлял: КАМ (или его заместитель) либо сам отправитель. Согласующий не отзывает — он отклоняет с причиной.
   if (!actsAsOwner(ctx, locked.owner_id, locked.last_owner_id) && a.submitted_by !== ctx.principal.userId)
-    throw forbidden('Отозвать отправку может только тот, кто отправлял кампанию. Согласующий может отклонить её с причиной.');
+    throw forbidden(tt('Отозвать отправку может только тот, кто отправлял кампанию. Согласующий может отклонить её с причиной.'));
   // Исполнители текущего шага (и их заместители) узнают, что решать больше нечего.
   const active = (await tx.query<{ title: string; candidates: string[] }>(
     "select title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='ACTIVE'", [ctx.clientId, a.id])).rows[0];
@@ -218,7 +219,7 @@ export async function withdraw(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: st
   if (active) {
     const c = await campaignLabel(tx, ctx.clientId, campaignId);
     await notify(tx, ctx.clientId, { kind: 'WITHDRAWN', users: await withDeputies(tx, ctx.clientId, active.candidates), campaignId, actorId: ctx.principal.userId,
-      title: `Отправка отозвана: ${c.label}`, body: `Шаг «${active.title}» больше не ждёт решения. Отозвано: ${ctx.principal.displayName}.${comment ? ` Причина: ${comment}` : ''}` });
+      title: tt('Отправка отозвана: {label}', { label: c.label }), body: tt('Шаг «{title}» больше не ждёт решения. Отозвано: {displayName}.{p0}', { title: active.title, displayName: ctx.principal.displayName, p0: comment ? tt(' Причина: {comment}', { comment: comment }) : '' }) });
   }
   await campaignEvent(tx, ctx, campaignId, 'APPROVAL_WITHDRAWN', { comment: comment || null, payload: { round: a.round } });
   await setStage(tx, ctx, campaignId, 'APPROVAL', 'NEGOTIATION', null);
@@ -266,20 +267,20 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const locked = await lockCampaign(tx, ctx, campaignId, ifMatch);
   await visibleCampaign(tx, ctx, campaignId);
   const decision = b.decision;
-  if (decision !== 'APPROVE' && decision !== 'REJECT') throw invalid('decision', 'Выберите «Согласовать» или «Отклонить».');
+  if (decision !== 'APPROVE' && decision !== 'REJECT') throw invalid('decision', tt('Выберите «Согласовать» или «Отклонить».'));
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
-  if (decision === 'REJECT' && !comment) throw required('comment', 'Напишите, что нужно изменить: без комментария отклонить нельзя.');
+  if (comment.length > 2000) throw tooLong('comment', tt('Комментарий'), 2000);
+  if (decision === 'REJECT' && !comment) throw required('comment', tt('Напишите, что нужно изменить: без комментария отклонить нельзя.'));
   const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
-  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', 'Кампания уже не на согласовании. Обновите карточку.');
+  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', tt('Кампания уже не на согласовании. Обновите карточку.'));
   const step = (await tx.query<{ id: string; position: number; title: string; candidates: string[] }>(
     "select id, position, title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='ACTIVE' for update", [ctx.clientId, a.id])).rows[0];
-  if (!step || (b.step_id !== undefined && b.step_id !== step.id)) throw new ApiError(409, 'STEP_NOT_ACTIVE', 'Этот шаг уже решён. Обновите карточку.');
-  if (ctx.principal.userId === a.submitted_by || ctx.principal.userId === locked.owner_id) throw new ApiError(403, 'SELF_APPROVAL', 'Нельзя согласовывать собственную кампанию.');
+  if (!step || (b.step_id !== undefined && b.step_id !== step.id)) throw new ApiError(409, 'STEP_NOT_ACTIVE', tt('Этот шаг уже решён. Обновите карточку.'));
+  if (ctx.principal.userId === a.submitted_by || ctx.principal.userId === locked.owner_id) throw new ApiError(403, 'SELF_APPROVAL', tt('Нельзя согласовывать собственную кампанию.'));
   const right = await decisionRight(tx, ctx, step.candidates, locked.owner_id, a.id);
-  if (right.decidedStep) throw new ApiError(403, 'ALREADY_DECIDED_IN_ROUND', `Вы уже согласовали эту кампанию на шаге ${right.decidedStep}. Решение по этому шагу принимает другой согласующий.`);
-  if (!right.ok && right.noRight) throw forbidden('В вашей роли нет права «Согласовывать».');
-  if (!right.ok) throw forbidden('Вы не согласующий на этом шаге и не замещаете согласующего.');
+  if (right.decidedStep) throw new ApiError(403, 'ALREADY_DECIDED_IN_ROUND', tt('Вы уже согласовали эту кампанию на шаге {decidedStep}. Решение по этому шагу принимает другой согласующий.', { decidedStep: right.decidedStep }));
+  if (!right.ok && right.noRight) throw forbidden(tt('В вашей роли нет права «Согласовывать».'));
+  if (!right.ok) throw forbidden(tt('Вы не согласующий на этом шаге и не замещаете согласующего.'));
   await tx.query(
     `update kam.approval_step set status=$3, decided_by=$4, decided_for=$5, decision_comment=$6, decided_at=now() where client_id=$1 and id=$2`,
     [ctx.clientId, step.id, decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', ctx.principal.userId, right.forUser, comment || null]);
@@ -298,9 +299,9 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
     await tx.query("update kam.approval set status='REJECTED', finished_at=now() where client_id=$1 and id=$2", [ctx.clientId, a.id]);
     await tx.query("update kam.approval_step set status='CANCELLED' where client_id=$1 and approval_id=$2 and status='WAITING'", [ctx.clientId, a.id]);
     stage = 'NEGOTIATION';
-    await setStage(tx, ctx, campaignId, 'APPROVAL', stage, `Отклонено на шаге «${step.title}»: ${comment}`);
+    await setStage(tx, ctx, campaignId, 'APPROVAL', stage, tt('Отклонено на шаге «{title}»: {comment}', { title: step.title, comment: comment }));
     await notify(tx, ctx.clientId, { kind: 'RETURNED', users: recipients, campaignId, actorId: ctx.principal.userId,
-      title: `Возвращено на доработку: ${c.label}`, body: `${ctx.principal.displayName}, шаг «${step.title}»: ${comment}` });
+      title: tt('Возвращено на доработку: {label}', { label: c.label }), body: tt('{displayName}, шаг «{title}»: {comment}', { displayName: ctx.principal.displayName, title: step.title, comment: comment }) });
   } else {
     const next = (await tx.query<{ id: string; deadline_days: number; title: string; candidates: string[] }>(
       "select id, deadline_days, title, candidates from kam.approval_step where client_id=$1 and approval_id=$2 and status='WAITING' order by position limit 1", [ctx.clientId, a.id])).rows[0];
@@ -309,13 +310,13 @@ export async function decide(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
       await tx.query("update kam.approval_step set status='ACTIVE', activated_at=now(), due_date=$3 where client_id=$1 and id=$2", [ctx.clientId, next.id, due]);
       await notifyStep(tx, ctx, campaignId, { title: next.title, candidates: next.candidates, due });
       await notify(tx, ctx.clientId, { kind: 'DECISION', users: recipients, campaignId, actorId: ctx.principal.userId,
-        title: `Шаг «${step.title}» согласован: ${c.label}`, body: `${ctx.principal.displayName}${forName ? ` за ${forName}` : ''}${comment ? `: ${comment}` : ''}. Следующий шаг — «${next.title}».` });
+        title: tt('Шаг «{title}» согласован: {label}', { title: step.title, label: c.label }), body: tt('{displayName}{p0}{p1}. Следующий шаг — «{title}».', { displayName: ctx.principal.displayName, p0: forName ? tt(' за {forName}', { forName: forName }) : '', p1: comment ? `: ${comment}` : '', title: next.title }) });
     } else {
       await tx.query("update kam.approval set status='APPROVED', finished_at=now() where client_id=$1 and id=$2", [ctx.clientId, a.id]);
       stage = 'APPROVED';
-      await setStage(tx, ctx, campaignId, 'APPROVAL', stage, 'Все шаги маршрута согласованы.');
+      await setStage(tx, ctx, campaignId, 'APPROVAL', stage, tt('Все шаги маршрута согласованы.'));
       await notify(tx, ctx.clientId, { kind: 'APPROVED', users: recipients, campaignId, actorId: ctx.principal.userId,
-        title: `Согласовано внутри: ${c.label}`, body: 'Все шаги маршрута пройдены. Следующий этап — подтверждение сетью.' });
+        title: tt('Согласовано внутри: {label}', { label: c.label }), body: tt('Все шаги маршрута пройдены. Следующий этап — подтверждение сетью.') });
     }
   }
   const rev = await bumpCampaign(tx, ctx, campaignId);
@@ -346,12 +347,12 @@ export async function revoke(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const locked = await lockCampaign(tx, ctx, campaignId, ifMatch);
   await visibleCampaign(tx, ctx, campaignId);
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (!comment) throw required('comment', 'Напишите, почему вы отменяете согласование: это увидят КАМ и следующий согласующий.');
-  if (comment.length > 2000) throw tooLong('comment', 'Причина', 2000);
+  if (!comment) throw required('comment', tt('Напишите, почему вы отменяете согласование: это увидят КАМ и следующий согласующий.'));
+  if (comment.length > 2000) throw tooLong('comment', tt('Причина'), 2000);
   const a = locked.stage === 'APPROVAL' ? await activeApproval(tx, ctx.clientId, campaignId) : undefined;
-  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', 'Кампания уже не на согласовании: следующий шаг решён или маршрут завершён. Напишите КАМу в переписке.');
+  if (!a) throw new ApiError(409, 'NOT_IN_APPROVAL', tt('Кампания уже не на согласовании: следующий шаг решён или маршрут завершён. Напишите КАМу в переписке.'));
   const r = await revocableStep(tx, ctx, a.id);
-  if (!r) throw new ApiError(409, 'CANNOT_REVOKE', 'Отменить согласование можно, только пока следующий шаг не принял решение и только своё.');
+  if (!r) throw new ApiError(409, 'CANNOT_REVOKE', tt('Отменить согласование можно, только пока следующий шаг не принял решение и только своё.'));
   const due = addWorkdays(await today(tx), r.mine.deadline_days);
   await tx.query("update kam.approval_step set status='WAITING', activated_at=null, due_date=null where client_id=$1 and id=$2", [ctx.clientId, r.next.id]);
   await tx.query(
@@ -363,8 +364,8 @@ export async function revoke(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
   const owner = (await tx.query<{ owner_id: string | null }>('select owner_id from kam.campaign_with_owner where client_id=$1 and id=$2', [ctx.clientId, campaignId])).rows[0]?.owner_id ?? null;
   const users = [...await withDeputies(tx, ctx.clientId, r.next.candidates), owner, a.submitted_by];
   await notify(tx, ctx.clientId, { kind: 'DECISION_REVOKED', users, campaignId, actorId: ctx.principal.userId,
-    title: `Согласование шага отменено: ${c.label}`,
-    body: `${ctx.principal.displayName} отменяет своё согласование шага «${r.mine.title}» и снова рассматривает кампанию. Шаг «${r.next.title}» пока не ждёт решения. Причина: ${comment}` });
+    title: tt('Согласование шага отменено: {label}', { label: c.label }),
+    body: tt('{displayName} отменяет своё согласование шага «{title}» и снова рассматривает кампанию. Шаг «{title2}» пока не ждёт решения. Причина: {comment}', { displayName: ctx.principal.displayName, title: r.mine.title, title2: r.next.title, comment: comment }) });
   const rev = await bumpCampaign(tx, ctx, campaignId);
   await audit(tx, ctx, { entityType: 'approval', entityId: a.id, action: 'REVOKE', reason: comment, after: { step: r.mine.position, title: r.mine.title } });
   return { status: 200, body: { stage: 'APPROVAL', revision: rev }, etag: campaignEtag(campaignId, rev, locked.owner_id) };
@@ -408,17 +409,17 @@ export async function checkTolerance(q: Q, clientId: string, campaignId: string,
     `select a.total_investment::float8 inv, a.total_turnover::float8 turn, a.tolerance_investment_pct::float8 ti, a.tolerance_turnover_pct::float8 tt, a.version_id, v.number
        from kam.approval a join kam.offer_version v on v.client_id = a.client_id and v.id = a.version_id
       where a.client_id=$1 and a.campaign_id=$2 and a.status='APPROVED' order by a.round desc limit 1`, [clientId, campaignId])).rows[0];
-  if (!a) return { within: false, issues: [], changes: '', approved_number: null, reason: 'Нет согласованной версии для сравнения.' };
+  if (!a) return { within: false, issues: [], changes: '', approved_number: null, reason: tt('Нет согласованной версии для сравнения.') };
   const sign = CURRENCY_SIGN[await currencyOf(q, clientId)];
   const fm = (v: number) => fmtMoney(v, sign);
   const issues: string[] = [];
-  if (inv > a.inv * (1 + a.ti / 100) + 0.005) issues.push(`инвестиции ${fm(inv)} при согласованных ${fm(a.inv)}${a.ti ? ` (допуск +${a.ti} %)` : ''}`);
-  if (turn < a.turn * (1 - a.tt / 100) - 0.005) issues.push(`оборот ${fm(turn)} при согласованном ${fm(a.turn)}${a.tt ? ` (допуск −${a.tt} %)` : ''}`);
-  for (const t of newSteps) issues.push(`маршрут теперь включает шаг «${t}», которого не было при согласовании`);
+  if (inv > a.inv * (1 + a.ti / 100) + 0.005) issues.push(tt('инвестиции {p0} при согласованных {p1}{p2}', { p0: fm(inv), p1: fm(a.inv), p2: a.ti ? tt(' (допуск +{ti} %)', { ti: a.ti }) : '' }));
+  if (turn < a.turn * (1 - a.tt / 100) - 0.005) issues.push(tt('оборот {p0} при согласованном {p1}{p2}', { p0: fm(turn), p1: fm(a.turn), p2: a.tt ? tt(' (допуск −{tt} %)', { tt: a.tt }) : '' }));
+  for (const t of newSteps) issues.push(tt('маршрут теперь включает шаг «{t}», которого не было при согласовании', { t: t }));
   const changes = await describeChanges(q, clientId, a.version_id, { inv: a.inv, turn: a.turn }, { inv, turn }, cells, fm);
   const reason = issues.length
-    ? `Изменения требуют повторного согласования версии ${a.number}: ${issues.join('; ')}. Согласование сброшено — кампанию нужно отправить на согласование заново.`
-    : `Изменения в пределах допусков согласования версии ${a.number} — кампания осталась согласованной.`;
+    ? tt('Изменения требуют повторного согласования версии {number}: {p0}. Согласование сброшено — кампанию нужно отправить на согласование заново.', { number: a.number, p0: issues.join('; ') })
+    : tt('Изменения в пределах допусков согласования версии {number} — кампания осталась согласованной.', { number: a.number });
   return { within: !issues.length, issues, changes, approved_number: a.number, reason };
 }
 
@@ -427,8 +428,8 @@ async function describeChanges(q: Q, clientId: string, approvedVersionId: string
   cells: { brand_id: string; investment: number }[] | undefined, fm: (v: number) => string): Promise<string> {
   const parts: string[] = [];
   const near = (x: number, y: number) => Math.abs(x - y) < 0.005;
-  if (!near(was.inv, now.inv)) parts.push(`инвестиции ${fm(was.inv)} → ${fm(now.inv)}`);
-  if (!near(was.turn, now.turn)) parts.push(`оборот ${fm(was.turn)} → ${fm(now.turn)}`);
+  if (!near(was.inv, now.inv)) parts.push(tt('инвестиции {p0} → {p1}', { p0: fm(was.inv), p1: fm(now.inv) }));
+  if (!near(was.turn, now.turn)) parts.push(tt('оборот {p0} → {p1}', { p0: fm(was.turn), p1: fm(now.turn) }));
   if (cells) {
     const { rows } = await q.query<{ brand_id: string; name: string; inv: number }>(
       `select c.brand_id, b.name, sum(c.investment)::float8 inv from kam.offer_version_cell c join kam.brand b on b.client_id = c.client_id and b.id = c.brand_id
@@ -444,12 +445,12 @@ async function describeChanges(q: Q, clientId: string, approvedVersionId: string
       else if (!near(b.inv, v)) changed.push(`${b.name} ${fm(b.inv)} → ${fm(v)}`);
     }
     for (const [id, b] of before) if (!after.has(id)) removed.push(b.name);
-    const list = (xs: string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} и ещё ${xs.length - 3}` : xs.join(', '));
-    if (changed.length) parts.push(`${parts.length ? 'по брендам' : 'перераспределены суммы по брендам'}: ${list(changed.sort())}`);
-    if (added.length) parts.push(`добавлены бренды: ${list(added.sort())}`);
-    if (removed.length) parts.push(`убраны бренды: ${list(removed.sort())}`);
+    const list = (xs: string[]) => (xs.length > 3 ? tt('{p0} и ещё {p1}', { p0: xs.slice(0, 3).join(', '), p1: xs.length - 3 }) : xs.join(', '));
+    if (changed.length) parts.push(`${parts.length ? tt('по брендам') : tt('перераспределены суммы по брендам')}: ${list(changed.sort())}`);
+    if (added.length) parts.push(tt('добавлены бренды: {p0}', { p0: list(added.sort()) }));
+    if (removed.length) parts.push(tt('убраны бренды: {p0}', { p0: list(removed.sort()) }));
   }
-  return parts.length ? parts.join('; ') : 'суммы и бренды не изменились';
+  return parts.length ? parts.join('; ') : tt('суммы и бренды не изменились');
 }
 
 // Чтение ------------------------------------------------------------------------
@@ -514,9 +515,9 @@ export async function getApproval(ctx: Ctx, campaignId: string) {
         template: r.template, steps: r.steps,
         version: v?.number ?? null,
         problems: [
-          ...(!v ? ['Нет версии предложения.'] : []),
-          ...(v && !v.justification.trim() ? [`В версии ${v.number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.`] : []),
-          ...(v && await versionRejected(ctx.db, ctx.clientId, v.id) ? [`Отправить можно только новую версию — версия ${v.number} отклонена.`] : []),
+          ...(!v ? [tt('Нет версии предложения.')] : []),
+          ...(v && !v.justification.trim() ? [tt('В версии {number} нет обоснования. Создайте новую версию — цифры подставятся, останется дописать обоснование.', { number: v.number })] : []),
+          ...(v && await versionRejected(ctx.db, ctx.clientId, v.id) ? [tt('Отправить можно только новую версию — версия {number} отклонена.', { number: v.number })] : []),
           // Причина уже написана у шага — здесь не повторяем, а говорим, что делать (решение Сергея 10.12.2026).
           ...brokenSummary(r.steps),
         ],
@@ -686,39 +687,39 @@ export async function listSubstitutions(ctx: Ctx) {
 
 export async function createSubstitution(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   const userId = (b.user_id ?? ctx.principal.userId) as string;
-  if (!isUuid(userId)) throw invalid('user_id', 'Выберите сотрудника.');
-  if (!managesSubstitution(ctx, userId)) throw forbidden('Назначить замещение может сам сотрудник, его руководитель или администратор.');
-  if (!isUuid(b.deputy_id)) throw required('deputy_id', 'Выберите заместителя.');
-  if (b.deputy_id === userId) throw invalid('deputy_id', 'Нельзя назначить заместителем самого себя.');
+  if (!isUuid(userId)) throw invalid('user_id', tt('Выберите сотрудника.'));
+  if (!managesSubstitution(ctx, userId)) throw forbidden(tt('Назначить замещение может сам сотрудник, его руководитель или администратор.'));
+  if (!isUuid(b.deputy_id)) throw required('deputy_id', tt('Выберите заместителя.'));
+  if (b.deputy_id === userId) throw invalid('deputy_id', tt('Нельзя назначить заместителем самого себя.'));
   const active = (await tx.query("select 1 from kam.membership m join kam.app_user u on u.id = m.user_id and not u.disabled where m.client_id=$1 and m.user_id=$2 and m.active", [ctx.clientId, b.deputy_id])).rowCount;
-  if (!active) throw invalid('deputy_id', 'Выбранный заместитель отключён. Выберите другого сотрудника.');
+  if (!active) throw invalid('deputy_id', tt('Выбранный заместитель отключён. Выберите другого сотрудника.'));
   // Заместителем может быть любой сотрудник клиента: замещение передаёт ему право решать шаги замещаемого на эти даты
   // (например, руководитель КАМ на время отпуска поручает подтверждать заявки своему КАМ). Решение Сергея 20.11.2026.
   const from = b.from, to = b.to;
-  if (typeof from !== 'string' || !DATE.test(from)) throw invalid('from', 'Укажите дату начала.');
-  if (typeof to !== 'string' || !DATE.test(to)) throw invalid('to', 'Укажите дату окончания.');
-  if (to < from) throw invalid('to', 'Дата окончания раньше даты начала.');
-  if (to < await today(tx)) throw invalid('to', 'Даты замещения уже прошли. Выберите сегодняшнюю или будущие даты.');
+  if (typeof from !== 'string' || !DATE.test(from)) throw invalid('from', tt('Укажите дату начала.'));
+  if (typeof to !== 'string' || !DATE.test(to)) throw invalid('to', tt('Укажите дату окончания.'));
+  if (to < from) throw invalid('to', tt('Дата окончания раньше даты начала.'));
+  if (to < await today(tx)) throw invalid('to', tt('Даты замещения уже прошли. Выберите сегодняшнюю или будущие даты.'));
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
-  if (comment.length > 500) throw tooLong('comment', 'Комментарий', 500);
+  if (comment.length > 500) throw tooLong('comment', tt('Комментарий'), 500);
   const id = randomUUID();
   try {
     await tx.query(`insert into kam.substitution(client_id, id, user_id, deputy_id, valid, comment, created_by) values ($1,$2,$3,$4, daterange($5::date, $6::date, '[]'), $7, $8)`,
       [ctx.clientId, id, userId, b.deputy_id, from, to, comment, ctx.principal.userId]);
   } catch (e) {
-    if ((e as { code?: string }).code === '23P01') throw new ApiError(422, 'PERIOD_OVERLAP', 'У сотрудника уже есть замещение на эти даты.', {}, 'from');
+    if ((e as { code?: string }).code === '23P01') throw new ApiError(422, 'PERIOD_OVERLAP', tt('У сотрудника уже есть замещение на эти даты.'), {}, 'from');
     throw e;
   }
   await audit(tx, ctx, { entityType: 'substitution', entityId: id, action: 'CREATE', after: { user_id: userId, deputy_id: b.deputy_id, from, to, comment } });
   const names = await displayNames(tx, ctx.clientId, [userId, b.deputy_id as string]);
-  const dates = `с ${fmtDay(from)} по ${fmtDay(to)}`;
+  const dates = tt('с {p0} по {p1}', { p0: fmtDay(from), p1: fmtDay(to) });
   await notify(tx, ctx.clientId, { kind: 'SUBSTITUTION', users: [b.deputy_id as string], actorId: ctx.principal.userId,
-    title: `Вы замещаете: ${names.get(userId)} ${dates}`,
-    body: `На эти даты вы ведёте кампании этого сотрудника и решаете его шаги согласования.${comment ? ` Комментарий: ${comment}` : ''}` });
+    title: tt('Вы замещаете: {p0} {dates}', { p0: names.get(userId), dates: dates }),
+    body: tt('На эти даты вы ведёте кампании этого сотрудника и решаете его шаги согласования.{p0}', { p0: comment ? tt(' Комментарий: {comment}', { comment: comment }) : '' }) });
   if (userId !== ctx.principal.userId) {
     await notify(tx, ctx.clientId, { kind: 'SUBSTITUTION', users: [userId], actorId: ctx.principal.userId,
-      title: `Назначен заместитель: ${names.get(b.deputy_id as string)} ${dates}`,
-      body: `Замещение на время вашего отсутствия назначено: ${ctx.principal.displayName}.` });
+      title: tt('Назначен заместитель: {p0} {dates}', { p0: names.get(b.deputy_id as string), dates: dates }),
+      body: tt('Замещение на время вашего отсутствия назначено: {displayName}.', { displayName: ctx.principal.displayName }) });
   }
   return { status: 201, body: { id } };
 }
@@ -729,7 +730,7 @@ export async function deleteSubstitution(tx: Tx, ctx: Ctx, id: string): Promise<
     `select user_id, deputy_id, lower(valid)::text "from", (upper(valid) - 1)::text "to", lower(valid) < current_date started
        from kam.substitution where client_id=$1 and id=$2 for update`, [ctx.clientId, id])).rows[0];
   if (!s) throw notFound();
-  if (!managesSubstitution(ctx, s.user_id)) throw forbidden('Завершить замещение может сам сотрудник, его руководитель или администратор.');
+  if (!managesSubstitution(ctx, s.user_id)) throw forbidden(tt('Завершить замещение может сам сотрудник, его руководитель или администратор.'));
   // Начавшееся замещение не удаляется, а завершается вчерашним днём: решения заместителя остаются объяснимыми.
   if (s.started) {
     await tx.query(`update kam.substitution set valid = daterange(lower(valid), current_date, '[)') where client_id=$1 and id=$2`, [ctx.clientId, id]);
@@ -739,8 +740,8 @@ export async function deleteSubstitution(tx: Tx, ctx: Ctx, id: string): Promise<
   await audit(tx, ctx, { entityType: 'substitution', entityId: id, action: 'END', before: s });
   const names = await displayNames(tx, ctx.clientId, [s.user_id]);
   await notify(tx, ctx.clientId, { kind: 'SUBSTITUTION', users: [s.deputy_id, s.user_id], actorId: ctx.principal.userId,
-    title: s.from <= await today(tx) ? `Замещение завершено досрочно: ${names.get(s.user_id)}` : `Замещение отменено: ${names.get(s.user_id)}`,
-    body: `Было назначено с ${fmtDay(s.from)} по ${fmtDay(s.to)}. Кампании и шаги согласования снова ведёт ${names.get(s.user_id)}. Завершение: ${ctx.principal.displayName}.` });
+    title: s.from <= await today(tx) ? tt('Замещение завершено досрочно: {p0}', { p0: names.get(s.user_id) }) : tt('Замещение отменено: {p0}', { p0: names.get(s.user_id) }),
+    body: tt('Было назначено с {p0} по {p1}. Кампании и шаги согласования снова ведёт {p2}. Завершение: {displayName}.', { p0: fmtDay(s.from), p1: fmtDay(s.to), p2: names.get(s.user_id), displayName: ctx.principal.displayName }) });
   return { status: 200, body: { id } };
 }
 

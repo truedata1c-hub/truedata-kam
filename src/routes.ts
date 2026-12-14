@@ -1,6 +1,7 @@
 // Маршруты согласования (ТЗ §5): конструктор шаблонов, правила выбора, вычисление исполнителей и предпросмотр.
 // Вычисление общее для предпросмотра и отправки: что показал предпросмотр, то и заморозится при отправке.
 
+import { tt } from './i18n.js';
 import { CURRENCY_SIGN, currencyOf, fmtMoney as money } from './money.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
@@ -83,59 +84,59 @@ function int(v: unknown, min: number, max: number): number | null {
 }
 
 export async function normalizeSteps(q: Q, clientId: string, raw: unknown, dir?: Dir): Promise<StepDef[]> {
-  if (!Array.isArray(raw) || !raw.length) throw invalid('steps', 'Добавьте хотя бы один шаг маршрута.', 'EMPTY_ROUTE');
-  if (raw.length > MAX_STEPS) throw invalid('steps', `Не больше ${MAX_STEPS} шагов.`);
+  if (!Array.isArray(raw) || !raw.length) throw invalid('steps', tt('Добавьте хотя бы один шаг маршрута.'), 'EMPTY_ROUTE');
+  if (raw.length > MAX_STEPS) throw invalid('steps', tt('Не больше {MAX_STEPS} шагов.', { MAX_STEPS: MAX_STEPS }));
   const d = dir ?? await directory(q, clientId);
   return raw.map((s0, i) => {
     const s = (s0 ?? {}) as Record<string, any>;
-    const at = `Шаг ${i + 1}: `;
+    const at = tt('Шаг {p0}: ', { p0: i + 1 });
     const title = typeof s.title === 'string' ? s.title.trim().replace(/\s+/g, ' ') : '';
-    if (!title) throw invalid('steps', at + 'укажите название шага.');
-    if (title.length > 120) throw invalid('steps', at + 'название не длиннее 120 символов.');
+    if (!title) throw invalid('steps', at + tt('укажите название шага.'));
+    if (title.length > 120) throw invalid('steps', at + tt('название не длиннее 120 символов.'));
     const deadline = int(s.deadline_days, 1, 60);
-    if (deadline === null) throw invalid('steps', at + 'срок решения — от 1 до 60 рабочих дней.');
+    if (deadline === null) throw invalid('steps', at + tt('срок решения — от 1 до 60 рабочих дней.'));
     const a = (s.assignee ?? {}) as Record<string, any>;
     let assignee: Assignee;
     if (a.kind === 'MANAGER') {
       const level = int(a.level ?? 1, 1, 5);
-      if (level === null) throw invalid('steps', at + 'уровень руководителя — от 1 до 5.');
+      if (level === null) throw invalid('steps', at + tt('уровень руководителя — от 1 до 5.'));
       assignee = { kind: 'MANAGER', level };
     } else if (a.kind === 'ROLE') {
       const role = isUuid(a.role_id) ? d.roles.get(a.role_id) : undefined;
-      if (!role || role.archived) throw invalid('steps', at + 'выберите действующую роль.');
-      if (!role.approve) throw invalid('steps', at + `у роли «${role.name}» нет полномочия «Согласовывать».`, 'ROLE_CANNOT_APPROVE');
-      if (![...d.users.values()].some((u) => u.roles.has(a.role_id))) throw invalid('steps', at + `нет активных пользователей с ролью «${role.name}».`, 'NO_ASSIGNEE');
+      if (!role || role.archived) throw invalid('steps', at + tt('выберите действующую роль.'));
+      if (!role.approve) throw invalid('steps', at + tt('у роли «{name}» нет полномочия «Согласовывать».', { name: role.name }), 'ROLE_CANNOT_APPROVE');
+      if (![...d.users.values()].some((u) => u.roles.has(a.role_id))) throw invalid('steps', at + tt('нет активных пользователей с ролью «{name}».', { name: role.name }), 'NO_ASSIGNEE');
       assignee = { kind: 'ROLE', role_id: a.role_id, scoped: Boolean(a.scoped) };
     } else if (a.kind === 'USER') {
       const u = isUuid(a.user_id) ? d.users.get(a.user_id) : undefined;
-      if (!u) throw invalid('steps', at + 'выберите активного пользователя.');
-      if (!u.approve) throw invalid('steps', at + `у пользователя ${u.name} нет полномочия «Согласовывать».`, 'NO_ASSIGNEE');
+      if (!u) throw invalid('steps', at + tt('выберите активного пользователя.'));
+      if (!u.approve) throw invalid('steps', at + tt('у пользователя {name} нет полномочия «Согласовывать».', { name: u.name }), 'NO_ASSIGNEE');
       assignee = { kind: 'USER', user_id: a.user_id };
-    } else throw invalid('steps', at + 'выберите согласующего.');
-    if (s.conditions !== undefined && !Array.isArray(s.conditions)) throw invalid('steps', at + 'некорректные условия.');
+    } else throw invalid('steps', at + tt('выберите согласующего.'));
+    if (s.conditions !== undefined && !Array.isArray(s.conditions)) throw invalid('steps', at + tt('некорректные условия.'));
     const conditions: Condition[] = ((s.conditions ?? []) as Record<string, any>[]).map((c) => {
       switch (c?.kind) {
         case 'INVESTMENT_GTE': {
           const amount = Number(c.amount);
-          if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) throw invalid('steps', at + 'порог инвестиций — положительная сумма.');
+          if (!Number.isFinite(amount) || amount <= 0 || amount > 1e12) throw invalid('steps', at + tt('порог инвестиций — положительная сумма.'));
           return { kind: 'INVESTMENT_GTE', amount: Math.round(amount * 100) / 100 };
         }
         case 'GROWTH_GTE': {
           const pct = Number(c.pct);
-          if (!Number.isFinite(pct) || pct < -100 || pct > 1000) throw invalid('steps', at + 'рост инвестиций — от −100 до 1000 %.');
+          if (!Number.isFinite(pct) || pct < -100 || pct > 1000) throw invalid('steps', at + tt('рост инвестиций — от −100 до 1000 %.'));
           return { kind: 'GROWTH_GTE', pct: Math.round(pct * 10) / 10 };
         }
         case 'ROI_BELOW_PRIOR': return { kind: 'ROI_BELOW_PRIOR' };
         case 'TYPE_IN': case 'NETWORK_IN': case 'GROUP_IN': case 'BRAND_IN': {
           const ids = Array.isArray(c.ids) ? [...new Set(c.ids as unknown[])] : [];
           const map = { TYPE_IN: d.types, NETWORK_IN: d.networks, GROUP_IN: d.groups, BRAND_IN: d.brands }[c.kind as 'TYPE_IN'];
-          if (!ids.length || !ids.every((x) => isUuid(x) && map.has(x))) throw invalid('steps', at + 'выберите значения условия.');
+          if (!ids.length || !ids.every((x) => isUuid(x) && map.has(x))) throw invalid('steps', at + tt('выберите значения условия.'));
           return { kind: c.kind, ids: ids as string[] };
         }
-        default: throw invalid('steps', at + 'неизвестное условие.');
+        default: throw invalid('steps', at + tt('неизвестное условие.'));
       }
     });
-    if (new Set(conditions.map((c) => c.kind)).size !== conditions.length) throw invalid('steps', at + 'каждое условие — не больше одного раза.');
+    if (new Set(conditions.map((c) => c.kind)).size !== conditions.length) throw invalid('steps', at + tt('каждое условие — не больше одного раза.'));
     return { title, assignee, conditions, deadline_days: deadline };
   });
 }
@@ -146,21 +147,21 @@ export { fmtMoney } from './money.js';
 const names = (ids: string[], m: Map<string, string>) => ids.map((x) => m.get(x) ?? '—').join(', ');
 
 function assigneeText(a: Assignee, d: Dir): string {
-  if (a.kind === 'MANAGER') return a.level === 1 ? 'Руководитель ответственного' : `Руководитель ответственного, ${a.level}-й уровень`;
-  if (a.kind === 'ROLE') return `Роль «${d.roles.get(a.role_id)?.name ?? '—'}»${a.scoped ? ' с доступом к сети' : ''}`;
+  if (a.kind === 'MANAGER') return a.level === 1 ? tt('Руководитель ответственного') : tt('Руководитель ответственного, {level}-й уровень', { level: a.level });
+  if (a.kind === 'ROLE') return tt('Роль «{p0}»{p1}', { p0: d.roles.get(a.role_id)?.name ?? '—', p1: a.scoped ? tt(' с доступом к сети') : '' });
   const u = d.users.get(a.user_id);
-  return u ? `Сотрудник: ${u.name}` : 'Сотрудник недоступен';
+  return u ? tt('Сотрудник: {name}', { name: u.name }) : tt('Сотрудник недоступен');
 }
 
 function conditionText(c: Condition, d: Dir): string {
   switch (c.kind) {
-    case 'INVESTMENT_GTE': return `инвестиции ≥ ${money(c.amount, d.sign)}`;
-    case 'GROWTH_GTE': return `рост инвестиций к факту прошлого периода ≥ ${c.pct} %`;
-    case 'ROI_BELOW_PRIOR': return 'ROI ниже факта прошлого периода';
-    case 'TYPE_IN': return `тип: ${names(c.ids, d.types)}`;
-    case 'NETWORK_IN': return `сеть: ${names(c.ids, d.networks)}`;
-    case 'GROUP_IN': return `группа сетей: ${names(c.ids, d.groups)}`;
-    case 'BRAND_IN': return `бренд в разбивке: ${names(c.ids, d.brands)}`;
+    case 'INVESTMENT_GTE': return tt('инвестиции ≥ {p0}', { p0: money(c.amount, d.sign) });
+    case 'GROWTH_GTE': return tt('рост инвестиций к факту прошлого периода ≥ {pct} %', { pct: c.pct });
+    case 'ROI_BELOW_PRIOR': return tt('ROI ниже факта прошлого периода');
+    case 'TYPE_IN': return tt('тип: {p0}', { p0: names(c.ids, d.types) });
+    case 'NETWORK_IN': return tt('сеть: {p0}', { p0: names(c.ids, d.networks) });
+    case 'GROUP_IN': return tt('группа сетей: {p0}', { p0: names(c.ids, d.groups) });
+    case 'BRAND_IN': return tt('бренд в разбивке: {p0}', { p0: names(c.ids, d.brands) });
   }
 }
 
@@ -181,21 +182,21 @@ function evaluate(c: Condition, m: VersionMetrics | null, camp: RouteCampaign, d
   switch (c.kind) {
     case 'INVESTMENT_GTE':
       if (!m) return null;
-      return m.investment >= c.amount ? null : `Инвестиции ${money(m.investment, d.sign)} меньше порога ${money(c.amount, d.sign)}.`;
+      return m.investment >= c.amount ? null : tt('Инвестиции {p0} меньше порога {p1}.', { p0: money(m.investment, d.sign), p1: money(c.amount, d.sign) });
     case 'GROWTH_GTE': {
       if (!m || !m.prior_fact_investment) return null;
       const g = Math.round(((m.investment / m.prior_fact_investment) - 1) * 1000) / 10;
-      return g >= c.pct ? null : `Рост инвестиций к факту прошлого периода ${g.toLocaleString('ru-RU')} % меньше ${c.pct} %.`;
+      return g >= c.pct ? null : tt('Рост инвестиций к факту прошлого периода {p0} % меньше {pct} %.', { p0: g.toLocaleString('ru-RU'), pct: c.pct });
     }
     case 'ROI_BELOW_PRIOR':
       if (!m || m.roi === null || m.prior_fact_roi === null) return null;
-      return m.roi < m.prior_fact_roi ? null : `ROI ${m.roi.toLocaleString('ru-RU')}× не ниже факта прошлого периода ${m.prior_fact_roi.toLocaleString('ru-RU')}×.`;
-    case 'TYPE_IN': return c.ids.includes(camp.type_id) ? null : `Тип кампании не входит в условие (${names(c.ids, d.types)}).`;
-    case 'NETWORK_IN': return c.ids.includes(camp.network_id) ? null : `Сеть не входит в условие (${names(c.ids, d.networks)}).`;
-    case 'GROUP_IN': return camp.group_id && c.ids.includes(camp.group_id) ? null : `Группа сети не входит в условие (${names(c.ids, d.groups)}).`;
+      return m.roi < m.prior_fact_roi ? null : tt('ROI {p0}× не ниже факта прошлого периода {p1}×.', { p0: m.roi.toLocaleString('ru-RU'), p1: m.prior_fact_roi.toLocaleString('ru-RU') });
+    case 'TYPE_IN': return c.ids.includes(camp.type_id) ? null : tt('Тип кампании не входит в условие ({p0}).', { p0: names(c.ids, d.types) });
+    case 'NETWORK_IN': return c.ids.includes(camp.network_id) ? null : tt('Сеть не входит в условие ({p0}).', { p0: names(c.ids, d.networks) });
+    case 'GROUP_IN': return camp.group_id && c.ids.includes(camp.group_id) ? null : tt('Группа сети не входит в условие ({p0}).', { p0: names(c.ids, d.groups) });
     case 'BRAND_IN':
       if (!m) return null;
-      return c.ids.some((b) => m.brand_ids.includes(b)) ? null : `В разбивке нет брендов: ${names(c.ids, d.brands)}.`;
+      return c.ids.some((b) => m.brand_ids.includes(b)) ? null : tt('В разбивке нет брендов: {p0}.', { p0: names(c.ids, d.brands) });
   }
 }
 
@@ -246,16 +247,16 @@ function resolveOnce(steps: StepDef[], camp: RouteCampaign, m: VersionMetrics | 
   const escalate = (chain: string[]) => chain.map(eligible).find((u) => u && u.approve && !taken(u.id));
   // Короткие тексты для людей (решение Сергея 10.12.2026): передача выше — спокойная строка «Передан выше: …»,
   // проблема — «Некому согласовать: …». Без «сам/сама»: род неизвестен.
-  const reason = (id: string) => id === submitterId ? 'отправитель' : id === camp.owner_id ? 'ответственный КАМ'
-    : used.has(id) ? `уже на шаге ${used.get(id)}` : !d.users.has(id) ? 'отключён' : 'без права согласования';
-  const nameOf = (id: string) => d.users.get(id)?.name ?? d.names.get(id) ?? 'Руководитель';
-  const NOBODY_ABOVE = 'выше по оргструктуре никого';
+  const reason = (id: string) => id === submitterId ? tt('отправитель') : id === camp.owner_id ? tt('ответственный КАМ')
+    : used.has(id) ? tt('уже на шаге {p0}', { p0: used.get(id) }) : !d.users.has(id) ? tt('отключён') : tt('без права согласования');
+  const nameOf = (id: string) => d.users.get(id)?.name ?? d.names.get(id) ?? tt('Руководитель');
+  const NOBODY_ABOVE = tt('выше по оргструктуре никого');
   // Отправитель — не ответственный КАМ (заместитель-руководитель или руководитель свободной сети) и сам исполнитель шага:
   // шаг засчитывается отправкой, если дальше в маршруте есть другой согласующий; иначе — выше по цепочке,
   // чтобы у кампании оставались вторые глаза (решение Сергея 11.12.2026).
   const included = steps.map((st) => !st.conditions.some((c) => evaluate(c, m, camp, d)));
   const selfAtSubmit = (i: number) => !noAtSubmit.has(i) && submitterId !== camp.owner_id && included.slice(i + 1).some(Boolean);
-  const SUBMIT_NOTE = (name: string) => `Засчитывается отправкой: кампанию отправляет ${name}.`;
+  const SUBMIT_NOTE = (name: string) => tt('Засчитывается отправкой: кампанию отправляет {name}.', { name: name });
   return steps.map((s, i) => {
     const base = {
       position: i + 1, title: s.title, assignee_rule: assigneeText(s.assignee, d),
@@ -278,12 +279,12 @@ function resolveOnce(steps: StepDef[], camp: RouteCampaign, m: VersionMetrics | 
       // на предыдущем шаге, шаг уровня не требуется — по существу ничего не теряется. Иначе — как раньше.
       const top = [...chain].reverse().map(eligible).find((u) => u && u.approve);
       const covered = () => (top && used.has(top.id) && !excluded.has(top.id)
-        ? `Не требуется: ${top.name} — верх оргструктуры, согласует на шаге ${used.get(top.id)}.` : null);
+        ? tt('Не требуется: {name} — верх оргструктуры, согласует на шаге {p0}.', { name: top.name, p0: used.get(top.id) }) : null);
       if (!target) {
         const c = a.level > 1 ? covered() : null;
         if (c) return { ...base, included: false, skip_reason: c, candidates: [], assign_note: null, error: null, at_submit: false };
-        error = a.level === 1 ? 'Некому согласовать: у ответственного КАМа не указан руководитель.'
-          : `Некому согласовать: у ответственного КАМа нет руководителя ${a.level}-го уровня${chain.length ? ` (выше ${nameOf(chain[chain.length - 1]!)} никого)` : ''}.`;
+        error = a.level === 1 ? tt('Некому согласовать: у ответственного КАМа не указан руководитель.')
+          : tt('Некому согласовать: у ответственного КАМа нет руководителя {level}-го уровня{p0}.', { level: a.level, p0: chain.length ? tt(' (выше {p0} никого)', { p0: nameOf(chain[chain.length - 1]!) }) : '' });
       } else {
         const t = eligible(target);
         if (t && t.approve && target === submitterId && selfAtSubmit(i)) { candidates = [t]; atSubmit = true; note = SUBMIT_NOTE(t.name); }
@@ -292,9 +293,9 @@ function resolveOnce(steps: StepDef[], camp: RouteCampaign, m: VersionMetrics | 
           const up = escalate(chain.slice(a.level));
           const who = `${nameOf(target)} — ${reason(target)}`;
           const c = up ? null : covered();
-          if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
+          if (up) { candidates = [up]; note = tt('Передан выше: {who}.', { who: who }); }
           else if (c) return { ...base, included: false, skip_reason: c, candidates: [], assign_note: null, error: null, at_submit: false };
-          else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
+          else error = tt('Некому согласовать: {who}, {NOBODY_ABOVE}.', { who: who, NOBODY_ABOVE: NOBODY_ABOVE });
         }
       }
     } else if (a.kind === 'ROLE') {
@@ -307,20 +308,20 @@ function resolveOnce(steps: StepDef[], camp: RouteCampaign, m: VersionMetrics | 
         if (self && selfAtSubmit(i)) { candidates = [self]; atSubmit = true; note = SUBMIT_NOTE(self.name); }
         else if (visible.length) {
           const up = escalate(chainOf(submitterId));
-          const who = visible.length === 1 ? `${visible[0]!.name} — ${reason(visible[0]!.id)}` : `все с ролью «${role}» уже в маршруте или отправляют кампанию`;
-          if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
-          else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
-        } else error = `Некому согласовать: нет сотрудников с ролью «${role}»${a.scoped ? ' и доступом к этой сети' : ''}.`;
+          const who = visible.length === 1 ? `${visible[0]!.name} — ${reason(visible[0]!.id)}` : tt('все с ролью «{role}» уже в маршруте или отправляют кампанию', { role: role });
+          if (up) { candidates = [up]; note = tt('Передан выше: {who}.', { who: who }); }
+          else error = tt('Некому согласовать: {who}, {NOBODY_ABOVE}.', { who: who, NOBODY_ABOVE: NOBODY_ABOVE });
+        } else error = tt('Некому согласовать: нет сотрудников с ролью «{role}»{p0}.', { role: role, p0: a.scoped ? tt(' и доступом к этой сети') : '' });
       }
     } else {
       const u = eligible(a.user_id);
-      if (!u || !u.approve) error = 'Некому согласовать: сотрудник из шага отключён или без права согласования.';
+      if (!u || !u.approve) error = tt('Некому согласовать: сотрудник из шага отключён или без права согласования.');
       else if (u.id === submitterId && selfAtSubmit(i)) { candidates = [u]; atSubmit = true; note = SUBMIT_NOTE(u.name); }
       else if (taken(u.id)) {
         const up = escalate(chainOf(submitterId));
         const who = `${u.name} — ${reason(u.id)}`;
-        if (up) { candidates = [up]; note = `Передан выше: ${who}.`; }
-        else error = `Некому согласовать: ${who}, ${NOBODY_ABOVE}.`;
+        if (up) { candidates = [up]; note = tt('Передан выше: {who}.', { who: who }); }
+        else error = tt('Некому согласовать: {who}, {NOBODY_ABOVE}.', { who: who, NOBODY_ABOVE: NOBODY_ABOVE });
       } else candidates = [u];
     }
     candidates.sort((x, y) => x.name.localeCompare(y.name, 'ru'));
@@ -339,10 +340,10 @@ export async function selectTemplate(q: Q, clientId: string, camp: Pick<RouteCam
     `select ${cols}, r.priority from kam.route_rule r join kam.route_template t on t.client_id = r.client_id and t.id = r.template_id and not t.archived
       where r.client_id=$1 and (r.campaign_type_id is null or r.campaign_type_id = $2) and (r.network_group_id is null or r.network_group_id = $3)
       order by r.priority, r.id limit 1`, [clientId, camp.type_id, camp.group_id]);
-  if (rows[0]) return { ...rows[0], rule: `правило с приоритетом ${rows[0].priority}` };
+  if (rows[0]) return { ...rows[0], rule: tt('правило с приоритетом {p0}', { p0: rows[0].priority }) };
   const def = (await q.query<TemplateRow>(`select ${cols} from kam.route_template t where client_id=$1 and is_default`, [clientId])).rows[0];
-  if (!def) throw new ApiError(422, 'NO_DEFAULT_ROUTE', 'Не настроен маршрут согласования по умолчанию. Обратитесь к администратору.');
-  return { ...def, rule: 'шаблон по умолчанию' };
+  if (!def) throw new ApiError(422, 'NO_DEFAULT_ROUTE', tt('Не настроен маршрут согласования по умолчанию. Обратитесь к администратору.'));
+  return { ...def, rule: tt('шаблон по умолчанию') };
 }
 
 export async function routeCampaign(q: Q, clientId: string, campaignId: string): Promise<RouteCampaign> {
@@ -382,13 +383,13 @@ export async function listTemplates(ctx: Ctx) {
 
 function templateBody(b: Record<string, unknown>) {
   const name = typeof b.name === 'string' ? b.name.trim().replace(/\s+/g, ' ') : '';
-  if (!name) throw required('name', 'Укажите название шаблона.');
-  if (name.length > 120) throw tooLong('name', 'Название шаблона', 120);
+  if (!name) throw required('name', tt('Укажите название шаблона.'));
+  if (name.length > 120) throw tooLong('name', tt('Название шаблона'), 120);
   const description = typeof b.description === 'string' ? b.description.trim() : '';
-  if (description.length > 500) throw tooLong('description', 'Описание', 500);
+  if (description.length > 500) throw tooLong('description', tt('Описание'), 500);
   const tol = (v: unknown, field: string) => {
     const n = v === undefined || v === null || v === '' ? 0 : Number(v);
-    if (!Number.isFinite(n) || n < 0 || n > 100) throw invalid(field, 'Допуск — от 0 до 100 %.');
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw invalid(field, tt('Допуск — от 0 до 100 %.'));
     return Math.round(n * 100) / 100;
   };
   return { name, description, tolerance_investment_pct: tol(b.tolerance_investment_pct, 'tolerance_investment_pct'), tolerance_turnover_pct: tol(b.tolerance_turnover_pct, 'tolerance_turnover_pct'), is_default: Boolean(b.is_default) };
@@ -403,11 +404,11 @@ export async function saveTemplate(tx: Tx, ctx: Ctx, id: string | null, b: Recor
     if (!isUuid(id)) throw notFound();
     before = (await tx.query('select name, is_default, steps, revision from kam.route_template where client_id=$1 and id=$2 and not archived for update', [ctx.clientId, id])).rows[0];
     if (!before) throw notFound();
-    if (b.revision !== undefined && Number(b.revision) !== before.revision) throw new ApiError(412, 'STALE_REVISION', 'Шаблон уже изменили. Обновите страницу и повторите.');
-    if (before.is_default && !t.is_default) throw invalid('is_default', 'Шаблон по умолчанию обязателен: назначьте по умолчанию другой шаблон.', 'DEFAULT_REQUIRED');
+    if (b.revision !== undefined && Number(b.revision) !== before.revision) throw new ApiError(412, 'STALE_REVISION', tt('Шаблон уже изменили. Обновите страницу и повторите.'));
+    if (before.is_default && !t.is_default) throw invalid('is_default', tt('Шаблон по умолчанию обязателен: назначьте по умолчанию другой шаблон.'), 'DEFAULT_REQUIRED');
   }
   const hasDefault = (await tx.query('select 1 from kam.route_template where client_id=$1 and is_default', [ctx.clientId])).rowCount;
-  if (!hasDefault && !t.is_default) throw invalid('is_default', 'Первый шаблон клиента становится шаблоном по умолчанию — отметьте его.', 'DEFAULT_REQUIRED');
+  if (!hasDefault && !t.is_default) throw invalid('is_default', tt('Первый шаблон клиента становится шаблоном по умолчанию — отметьте его.'), 'DEFAULT_REQUIRED');
   if (t.is_default) await tx.query('update kam.route_template set is_default=false where client_id=$1 and is_default and id <> coalesce($2::uuid, gen_random_uuid())', [ctx.clientId, id]);
   const newId = id ?? randomUUID();
   if (id) {
@@ -430,9 +431,9 @@ export async function archiveTemplate(tx: Tx, ctx: Ctx, id: string): Promise<Com
   if (!isUuid(id)) throw notFound();
   const t = (await tx.query<{ name: string; is_default: boolean }>('select name, is_default from kam.route_template where client_id=$1 and id=$2 and not archived for update', [ctx.clientId, id])).rows[0];
   if (!t) throw notFound();
-  if (t.is_default) throw new ApiError(422, 'DEFAULT_REQUIRED', 'Шаблон по умолчанию нельзя удалить: сначала назначьте другой.');
+  if (t.is_default) throw new ApiError(422, 'DEFAULT_REQUIRED', tt('Шаблон по умолчанию нельзя удалить: сначала назначьте другой.'));
   if ((await tx.query('select 1 from kam.route_rule where client_id=$1 and template_id=$2', [ctx.clientId, id])).rowCount) {
-    throw new ApiError(422, 'TEMPLATE_IN_USE', 'Шаблон используется в правилах выбора. Сначала уберите эти правила.');
+    throw new ApiError(422, 'TEMPLATE_IN_USE', tt('Шаблон используется в правилах выбора. Сначала уберите эти правила.'));
   }
   await tx.query('update kam.route_template set archived=true, updated_at=now() where client_id=$1 and id=$2', [ctx.clientId, id]);
   await audit(tx, ctx, { entityType: 'route_template', entityId: id, action: 'ARCHIVE', before: { name: t.name } });
@@ -442,17 +443,17 @@ export async function archiveTemplate(tx: Tx, ctx: Ctx, id: string): Promise<Com
 /** Правила выбора заменяются целиком: порядок строк = приоритет. */
 export async function saveRules(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  if (!Array.isArray(b.rules) || b.rules.length > 50) throw invalid('rules', 'Правил выбора маршрута может быть не больше 50.');
+  if (!Array.isArray(b.rules) || b.rules.length > 50) throw invalid('rules', tt('Правил выбора маршрута может быть не больше 50.'));
   const d = await directory(tx, ctx.clientId);
   const templates = new Set((await tx.query<{ id: string }>('select id from kam.route_template where client_id=$1 and not archived', [ctx.clientId])).rows.map((r) => r.id));
   const rules = (b.rules as Record<string, unknown>[]).map((r, i) => {
-    const at = `Правило ${i + 1}: `;
-    if (!isUuid(r?.template_id) || !templates.has(r.template_id)) throw invalid('rules', at + 'выберите шаблон.');
+    const at = tt('Правило {p0}: ', { p0: i + 1 });
+    if (!isUuid(r?.template_id) || !templates.has(r.template_id)) throw invalid('rules', at + tt('выберите шаблон.'));
     const type = r.campaign_type_id ?? null;
     const group = r.network_group_id ?? null;
-    if (type !== null && (!isUuid(type) || !d.types.has(type))) throw invalid('rules', at + 'тип кампании не найден.');
-    if (group !== null && (!isUuid(group) || !d.groups.has(group))) throw invalid('rules', at + 'группа сетей не найдена.');
-    if (type === null && group === null) throw invalid('rules', at + 'укажите тип кампании или группу сетей.');
+    if (type !== null && (!isUuid(type) || !d.types.has(type))) throw invalid('rules', at + tt('тип кампании не найден.'));
+    if (group !== null && (!isUuid(group) || !d.groups.has(group))) throw invalid('rules', at + tt('группа сетей не найдена.'));
+    if (type === null && group === null) throw invalid('rules', at + tt('укажите тип кампании или группу сетей.'));
     return { template_id: r.template_id as string, campaign_type_id: type as string | null, network_group_id: group as string | null, priority: (i + 1) * 10 };
   });
   const before = (await tx.query('select priority, template_id, campaign_type_id, network_group_id from kam.route_rule where client_id=$1 order by priority', [ctx.clientId])).rows;
@@ -468,18 +469,18 @@ export async function saveRules(tx: Tx, ctx: Ctx, b: Record<string, unknown>): P
 /** Предпросмотр: несохранённый или сохранённый шаблон на выбранной кампании (текущая версия, автор — ответственный). */
 export async function previewTemplate(ctx: Ctx, b: Record<string, unknown>) {
   requirePermission(ctx, 'ADMIN');
-  if (!isUuid(b.campaign_id)) throw required('campaign_id', 'Выберите кампанию.');
+  if (!isUuid(b.campaign_id)) throw required('campaign_id', tt('Выберите кампанию.'));
   const vis = campaignVisibility(ctx, 3);
   const c = (await ctx.db.query<{ owner_id: string | null; last_owner_id: string | null; title: string; network: string }>(
     `select c.owner_id, c.last_owner_id, c.title, n.name network from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id
       where c.client_id=$1 and c.id=$2 and ${vis.sql}`, [ctx.clientId, b.campaign_id, ...vis.params])).rows[0];
   if (!c) throw notFound();
   const author = c.owner_id ?? c.last_owner_id;
-  if (!author) throw new ApiError(422, 'NETWORK_NOT_ASSIGNED', 'Сначала закрепите аптечную сеть за КАМом.');
+  if (!author) throw new ApiError(422, 'NETWORK_NOT_ASSIGNED', tt('Сначала закрепите аптечную сеть за КАМом.'));
   const v = (await ctx.db.query<{ id: string }>('select id from kam.offer_version where client_id=$1 and campaign_id=$2 order by number desc limit 1', [ctx.clientId, b.campaign_id])).rows[0];
   let template: (TemplateRow & { rule?: string }) | undefined;
   if (b.steps !== undefined) {
-    template = { id: '', name: typeof b.name === 'string' ? b.name : 'Новый шаблон', steps: await normalizeSteps(ctx.db, ctx.clientId, b.steps), tolerance_investment_pct: 0, tolerance_turnover_pct: 0, rule: 'предпросмотр' };
+    template = { id: '', name: typeof b.name === 'string' ? b.name : tt('Новый шаблон'), steps: await normalizeSteps(ctx.db, ctx.clientId, b.steps), tolerance_investment_pct: 0, tolerance_turnover_pct: 0, rule: tt('предпросмотр') };
   }
   const r = await computeRoute(ctx.db, ctx.clientId, b.campaign_id, v?.id ?? null, author, template);
   // По какому шаблону кампания идёт на самом деле и применится ли к ней этот шаблон (решение Сергея 11.12.2026):
@@ -493,7 +494,7 @@ export async function previewTemplate(ctx: Ctx, b: Record<string, unknown>) {
        left join kam.network_group g on g.client_id = r.client_id and g.id = r.network_group_id
       where r.client_id=$1 and (r.campaign_type_id is null or r.campaign_type_id = $2) and (r.network_group_id is null or r.network_group_id = $3)
       order by r.priority, r.id limit 1`, [ctx.clientId, camp.type_id, camp.group_id])).rows[0];
-  const ruleText = rule ? 'правило: ' + [rule.type_name && `тип «${rule.type_name}»`, rule.group_name && `группа сетей «${rule.group_name}»`].filter(Boolean).join(', ') : 'по умолчанию — подходящего правила нет';
+  const ruleText = rule ? tt('правило: ') + [rule.type_name && tt('тип «{type_name}»', { type_name: rule.type_name }), rule.group_name && tt('группа сетей «{group_name}»', { group_name: rule.group_name })].filter(Boolean).join(', ') : tt('по умолчанию — подходящего правила нет');
   // Правило важнее «по умолчанию»: без подходящего правила применяется шаблон с отметкой «по умолчанию» (как в форме).
   const applies = rule ? rule.template_id === editedId : b.is_default === true;
   let current: { template_id: string; name: string; rule: string; steps: number } | null = null;
@@ -509,5 +510,5 @@ export async function ensureRoleNotInRoutes(q: Q, clientId: string, roleId: stri
   const { rows } = await q.query<{ name: string }>(
     `select t.name from kam.route_template t where t.client_id=$1 and not t.archived
         and exists (select 1 from jsonb_array_elements(t.steps) s where s->'assignee'->>'role_id' = $2::text)`, [clientId, roleId]);
-  if (rows.length) throw new ApiError(422, 'ROLE_IN_ROUTE', `Роль используется в маршрутах: ${rows.map((r) => `«${r.name}»`).join(', ')}. Сначала уберите её из шагов.`);
+  if (rows.length) throw new ApiError(422, 'ROLE_IN_ROUTE', tt('Роль используется в маршрутах: {p0}. Сначала уберите её из шагов.', { p0: rows.map((r) => `«${r.name}»`).join(', ') }));
 }

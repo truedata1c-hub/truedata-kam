@@ -34,7 +34,7 @@ import { currencyOf } from './money.js';
 import { BRANDS, brandForHost, type BrandCode } from './brand.js';
 import { compareWorkbook, parsePositions, parseVersion, positionTemplate, versionTemplate } from './excel.js';
 import { MAX_FILE_BYTES } from './files.js';
-import { enterRequest, setRequestLocale, type Locale } from './i18n.js';
+import { clientLocaleCache, enterRequest, setRequestLocale, type Locale, tt } from './i18n.js';
 
 export interface AppOptions {
   db: Db;
@@ -74,15 +74,14 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // Язык ответа (v0.9.0): весь запрос выполняется в контексте языка; для адресов компании — язык компании.
   app.addHook('onRequest', (_req, _reply, done) => enterRequest(done));
-  const localeCache = new Map<string, { locale: Locale; at: number }>();
   app.addHook('preHandler', async (req) => {
     const clientId = (req.params as { clientId?: string } | undefined)?.clientId;
     if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId)) return;
-    const hit = localeCache.get(clientId);
+    const hit = clientLocaleCache.get(clientId);
     if (hit && Date.now() - hit.at < 10_000) { setRequestLocale(hit.locale); return; }
     const r = (await opts.db.query<{ locale: Locale }>('select locale from kam.client where id=$1', [clientId])).rows[0];
     const locale: Locale = r?.locale === 'en' ? 'en' : 'ru';
-    localeCache.set(clientId, { locale, at: Date.now() });
+    clientLocaleCache.set(clientId, { locale, at: Date.now() });
     setRequestLocale(locale);
   });
 
@@ -100,13 +99,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     if (api) return reply.status(api.status).send({ error: { code: api.code, message: api.message, field: api.field, details: api.details }, request_id: req.id });
     const e = err as { statusCode?: number; code?: string; message?: string };
     if (e.statusCode === 400 && /JSON/i.test(e.message ?? '')) {
-      return reply.status(400).send({ error: { code: 'INVALID_JSON', message: 'Не удалось обработать запрос. Обновите страницу и повторите.', field: null, details: {} }, request_id: req.id });
+      return reply.status(400).send({ error: { code: 'INVALID_JSON', message: tt('Не удалось обработать запрос. Обновите страницу и повторите.'), field: null, details: {} }, request_id: req.id });
     }
     if (e.statusCode && e.statusCode >= 400 && e.statusCode < 500) {
-      return reply.status(e.statusCode).send({ error: { code: 'BAD_REQUEST', message: 'Не удалось обработать запрос. Обновите страницу и повторите.', field: null, details: {} }, request_id: req.id });
+      return reply.status(e.statusCode).send({ error: { code: 'BAD_REQUEST', message: tt('Не удалось обработать запрос. Обновите страницу и повторите.'), field: null, details: {} }, request_id: req.id });
     }
     req.log.error(err);
-    return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Внутренняя ошибка сервера.', field: null, details: {} }, request_id: req.id });
+    return reply.status(500).send({ error: { code: 'INTERNAL', message: tt('Внутренняя ошибка сервера.'), field: null, details: {} }, request_id: req.id });
   });
 
   const tokenOf = (req: FastifyRequest) => {
@@ -130,11 +129,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const viaCookie = !req.headers.authorization?.startsWith('Bearer ') && Boolean(req.cookies[COOKIE]);
     if (unsafe && viaCookie && !req.headers['idempotency-key'] && !req.url.startsWith(`${BASE}/auth/login`)) {
-      throw new ApiError(403, 'CSRF_HEADER_REQUIRED', 'Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.');
+      throw new ApiError(403, 'CSRF_HEADER_REQUIRED', tt('Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.'));
     }
     req.principal = await principalFromToken(opts.db, tokenOf(req), (req.params as { clientId?: string }).clientId, brandOf(req));
     if (req.principal?.mustChangePassword && req.method !== 'GET' && !req.url.startsWith(`${BASE}/me/password`) && !req.url.startsWith(`${BASE}/auth/`)) {
-      throw new ApiError(403, 'PASSWORD_CHANGE_REQUIRED', 'Смените временный пароль, чтобы продолжить работу.');
+      throw new ApiError(403, 'PASSWORD_CHANGE_REQUIRED', tt('Смените временный пароль, чтобы продолжить работу.'));
     }
   });
 
@@ -151,7 +150,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.post(`${BASE}/auth/login`, async (req, reply) => {
     const b = (req.body ?? {}) as { email?: unknown; password?: unknown };
-    if (typeof b.email !== 'string' || typeof b.password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Укажите почту и пароль.');
+    if (typeof b.email !== 'string' || typeof b.password !== 'string') throw new ApiError(400, 'INVALID_JSON', tt('Укажите почту и пароль.'));
     const s = await login(opts.db, b.email, b.password, req.ip);
     setSession(reply, s.token);
     return { token: s.token, expires_at: s.expiresAt.toISOString(), must_change_password: s.mustChangePassword };
@@ -171,7 +170,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   /** Возврат из режима «от имени» к своей учётной записи (§13.5.1). */
   app.post(`${BASE}/auth/impersonation/stop`, async (req, reply) => {
     const p = me(req);
-    if (!p.impersonator) throw new ApiError(409, 'NOT_IMPERSONATING', 'Вы работаете под своей учётной записью.');
+    if (!p.impersonator) throw new ApiError(409, 'NOT_IMPERSONATING', tt('Вы работаете под своей учётной записью.'));
     const token = tokenOf(req)!;
     const back = req.cookies[RETURN_COOKIE];
     const clientId = [...p.clientIds][0] ?? null;
@@ -194,8 +193,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get('/sso', async (req, reply) => {
     const q = req.query as { token?: string; embed?: string; next?: string };
     const next = typeof q.next === 'string' && /^\/[A-Za-z0-9/_\-#?=&.]*$/.test(q.next) && !q.next.startsWith('//') ? q.next : '/';
-    if (!opts.sso) return ssoPage(reply, 503, 'Сквозной вход не настроен на этом стенде.');
-    if (typeof q.token !== 'string' || !q.token) return ssoPage(reply, 400, 'Нет токена входа. Откройте раздел из платформы заново.');
+    if (!opts.sso) return ssoPage(reply, 503, tt('Сквозной вход не настроен на этом стенде.'));
+    if (typeof q.token !== 'string' || !q.token) return ssoPage(reply, 400, tt('Нет токена входа. Откройте раздел из платформы заново.'));
     try {
       const s = await consumeToken(opts.db, opts.sso, q.token, brandOf(req));
       setSession(reply, s.token);
@@ -212,7 +211,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   if (opts.demoPlatform) await demoPlatform(app, opts.db, opts.demoPlatform);
 
   const me = (req: FastifyRequest): Principal => {
-    if (!req.principal) throw new ApiError(401, 'UNAUTHENTICATED', 'Войдите в систему.');
+    if (!req.principal) throw new ApiError(401, 'UNAUTHENTICATED', tt('Войдите в систему.'));
     return req.principal;
   };
 
@@ -246,9 +245,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   app.post(`${BASE}/me/password`, async (req) => {
     const p = me(req);
-    if (p.impersonator) throw new ApiError(403, 'IMPERSONATING', 'Пароль сотрудника нельзя сменить из режима «от имени». Вернитесь к своей учётной записи.');
+    if (p.impersonator) throw new ApiError(403, 'IMPERSONATING', tt('Пароль сотрудника нельзя сменить из режима «от имени». Вернитесь к своей учётной записи.'));
     const b = (req.body ?? {}) as { current_password?: unknown; new_password?: unknown };
-    if (typeof b.current_password !== 'string' || typeof b.new_password !== 'string') throw new ApiError(400, 'INVALID_JSON', 'Укажите текущий и новый пароль.');
+    if (typeof b.current_password !== 'string' || typeof b.new_password !== 'string') throw new ApiError(400, 'INVALID_JSON', tt('Укажите текущий и новый пароль.'));
     await changePassword(opts.db, p.userId, tokenOf(req) ?? null, b.current_password, b.new_password);
     return { ok: true };
   });
@@ -344,7 +343,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const buf = settings.isDefaultProfile(d.profile)
       ? await versionTemplate({ title, periods: d.periods, brands, cells: d.cells, currency })
       : await positionTemplate({ title, periods: d.periods, profile: d.profile, rows: offer.positionRows(d, brands), cells: offer.positionCells(d), priceList: d.price_list?.name ?? null, currency });
-    const name = `Разбивка ${card.data.network.name} ${card.data.title}.xlsx`.replace(/[\\/:*?"<>|]/g, ' ');
+    const name = tt('Разбивка {name} {title}.xlsx', { name: card.data.network.name, title: card.data.title }).replace(/[\\/:*?"<>|]/g, ' ');
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     reply.header('content-disposition', `attachment; filename="template.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`);
     return reply.send(buf);
@@ -352,11 +351,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/campaigns/:id/versions/parse`, async (req) => {
     const ctx = await ctxOf(req);
     const d = await versions.versionDraft(ctx, param(req, 'id'));
-    if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
+    if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', tt('Не удалось загрузить файл. Выберите файл и повторите.'));
     const part = await req.file({ limits: { fileSize: 5 * 1024 * 1024, files: 1 } });
-    if (!part) throw new ApiError(422, 'FIELD_REQUIRED', 'Выберите файл.', {}, 'file');
+    if (!part) throw new ApiError(422, 'FIELD_REQUIRED', tt('Выберите файл.'), {}, 'file');
     const buf = await part.toBuffer();
-    if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 5 МБ. Выберите файл меньшего размера.', {}, 'file');
+    if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', tt('Файл больше 5 МБ. Выберите файл меньшего размера.'), {}, 'file');
     const brands = (await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [ctx.clientId])).rows;
     if (!settings.isDefaultProfile(d.profile)) return parsePositions(buf, d.periods, d.profile, offer.positionRows(d, brands), await currencyOf(ctx.db, ctx.clientId));
     return parseVersion(buf, d.periods, brands, await currencyOf(ctx.db, ctx.clientId));
@@ -368,8 +367,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const d = await versions.versionCompare(ctx, param(req, 'id'));
     const card = await campaigns.getCampaign(ctx, param(req, 'id'));
     const title = `${card.data.network.name} — ${card.data.title}`;
-    const buf = await compareWorkbook(`Сравнение версий · ${title}`, d, await currencyOf(ctx.db, ctx.clientId));
-    const name = `Сравнение версий ${title}.xlsx`.replace(/[\\/:*?"<>|]/g, ' ');
+    const buf = await compareWorkbook(tt('Сравнение версий · {title}', { title: title }), d, await currencyOf(ctx.db, ctx.clientId));
+    const name = tt('Сравнение версий {title}.xlsx', { title: title }).replace(/[\\/:*?"<>|]/g, ' ');
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     reply.header('content-disposition', `attachment; filename="compare.xlsx"; filename*=UTF-8''${encodeURIComponent(name)}`);
     return reply.send(buf);
@@ -439,7 +438,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const year = (req.query as { year?: string }).year;
     const buf = await prior.template(await ctxOf(req), year);
     reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    reply.header('content-disposition', `attachment; filename="prior.xlsx"; filename*=UTF-8''${encodeURIComponent(`Данные прошлого года ${year}.xlsx`)}`);
+    reply.header('content-disposition', `attachment; filename="prior.xlsx"; filename*=UTF-8''${encodeURIComponent(tt('Данные прошлого года {year}.xlsx', { year: year }))}`);
     return reply.send(buf);
   });
   app.post(`${C}/prior-periods/import`, async (req, reply) => send(reply, await prior.importFile(await ctxOf(req), req)));
@@ -472,11 +471,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const targetId = param(req, 'id');
     if (!isUuid(targetId)) throw notFound();
     const p = ctx.principal;
-    if (p.impersonator) throw new ApiError(409, 'IMPERSONATING', 'Сначала вернитесь к своей учётной записи.');
+    if (p.impersonator) throw new ApiError(409, 'IMPERSONATING', tt('Сначала вернитесь к своей учётной записи.'));
     requirePermission(ctx, 'ADMIN');
     const { rows: [client] } = await opts.db.query<{ demo: boolean }>('select demo from kam.client where id=$1', [ctx.clientId]);
-    if (!client?.demo) throw new ApiError(403, 'NOT_DEMO', 'Входить под сотрудником можно только в демо-компании.');
-    if (targetId === p.userId) throw new ApiError(422, 'SELF', 'Это ваша учётная запись.');
+    if (!client?.demo) throw new ApiError(403, 'NOT_DEMO', tt('Входить под сотрудником можно только в демо-компании.'));
+    if (targetId === p.userId) throw new ApiError(422, 'SELF', tt('Это ваша учётная запись.'));
     const { rows: [t] } = await opts.db.query<{ name: string; admin: boolean; disabled: boolean; platform_admin: boolean }>(
       `select m.display_name name, u.disabled, u.platform_admin,
               exists (select 1 from kam.user_business_role ur join kam.business_role r on r.client_id = ur.client_id and r.id = ur.role_id and not r.archived
@@ -484,11 +483,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
          from kam.membership m join kam.app_user u on u.id = m.user_id
         where m.client_id=$1 and m.user_id=$2 and m.active`, [ctx.clientId, targetId]);
     if (!t) throw notFound();
-    if (t.disabled) throw new ApiError(422, 'USER_DISABLED', 'Сотрудник отключён — под ним нельзя войти.');
+    if (t.disabled) throw new ApiError(422, 'USER_DISABLED', tt('Сотрудник отключён — под ним нельзя войти.'));
     // Под другим администратором не входим: иначе режим «от имени» стал бы способом получить чужие права.
-    if (t.admin || t.platform_admin) throw new ApiError(422, 'TARGET_ADMIN', 'Под другим администратором войти нельзя.');
+    if (t.admin || t.platform_admin) throw new ApiError(422, 'TARGET_ADMIN', tt('Под другим администратором войти нельзя.'));
     const own = tokenOf(req);
-    if (!own || req.headers.authorization?.startsWith('Bearer ')) throw new ApiError(400, 'COOKIE_REQUIRED', 'Вход под сотрудником доступен только в интерфейсе модуля.');
+    if (!own || req.headers.authorization?.startsWith('Bearer ')) throw new ApiError(400, 'COOKIE_REQUIRED', tt('Вход под сотрудником доступен только в интерфейсе модуля.'));
     const s = await createImpersonationSession(opts.db, own, p.userId, targetId, ctx.clientId);
     await opts.db.query(`insert into kam.audit_event(client_id, id, entity_type, entity_id, action, after, actor, request_id)
       values ($1, gen_random_uuid(), 'user', $2, 'IMPERSONATE_START', $3, $4, $5)`, [ctx.clientId, targetId, JSON.stringify({ display_name: t.name }), p.userId, req.id]);
@@ -527,7 +526,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     await app.register(fastifyStatic, { root: opts.webRoot, index: ['index.html'], wildcard: false });
     app.setNotFoundHandler((req, reply) => {
       if (req.url.startsWith('/api/') || req.method !== 'GET') {
-        return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Ресурс отсутствует или недоступен.', field: null, details: {} } });
+        return reply.status(404).send({ error: { code: 'NOT_FOUND', message: tt('Ресурс отсутствует или недоступен.'), field: null, details: {} } });
       }
       return reply.sendFile('index.html');
     });
@@ -538,8 +537,5 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 function ssoPage(reply: FastifyReply, status: number, message: string) {
   const esc = message.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
   return reply.status(status).type('text/html; charset=utf-8').send(
-    `<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход</title>
-     <body style="font:13px Inter,-apple-system,Arial,sans-serif;color:#344054;display:grid;place-items:center;min-height:90vh">
-     <div style="max-width:420px;border:1px solid #eaecf0;border-radius:9px;padding:24px"><b style="color:#101828">Не удалось открыть переговоры</b>
-     <p>${esc}</p></div></body></html>`);
+    tt('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход</title>\n     <body style="font:13px Inter,-apple-system,Arial,sans-serif;color:#344054;display:grid;place-items:center;min-height:90vh">\n     <div style="max-width:420px;border:1px solid #eaecf0;border-radius:9px;padding:24px"><b style="color:#101828">Не удалось открыть переговоры</b>\n     <p>{esc}</p></div></body></html>', { esc: esc }));
 }

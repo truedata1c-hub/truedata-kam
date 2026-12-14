@@ -2,6 +2,7 @@
 // наполняет и сбрасывает демо-данные. Данные компаний он не видит, пока ему не выдана роль в компании.
 // Все действия пишутся в общий журнал стенда (platform_event).
 
+import { forgetClientLocale, tt, withLocale } from './i18n.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Db, Tx } from './db.js';
 import { withTx } from './db.js';
@@ -42,8 +43,8 @@ export function binValid(bin: string): boolean {
 }
 
 export const TAX_ID: Record<Country, { label: string; valid: (v: string) => boolean; hint: string }> = {
-  RU: { label: 'ИНН', valid: innValid, hint: 'ИНН должен содержать 10 или 12 цифр с верным контрольным числом.' },
-  KZ: { label: 'БИН', valid: binValid, hint: 'БИН должен содержать 12 цифр с верным контрольным разрядом.' },
+  RU: { get label() { return tt('ИНН'); }, valid: innValid, get hint() { return tt('ИНН должен содержать 10 или 12 цифр с верным контрольным числом.'); } },
+  KZ: { get label() { return tt('БИН'); }, valid: binValid, get hint() { return tt('БИН должен содержать 12 цифр с верным контрольным разрядом.'); } },
 };
 
 export function requirePlatformAdmin(p: Principal | null): asserts p is Principal {
@@ -63,35 +64,35 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
   const has = (k: string) => !partial || b[k] !== undefined;
   if (has('name')) {
     const name = clean(b.name);
-    if (!name || name.length > 250) throw required('name', 'Название компании: от 1 до 250 символов.');
+    if (!name || name.length > 250) throw required('name', tt('Название компании: от 1 до 250 символов.'));
     out.name = name;
   }
   if (has('country')) {
-    if (!COUNTRIES.includes(b.country as Country)) throw required('country', 'Выберите страну: Россия или Казахстан.');
+    if (!COUNTRIES.includes(b.country as Country)) throw required('country', tt('Выберите страну: Россия или Казахстан.'));
     out.country = b.country as Country;
   }
   if (b.currency !== undefined || !partial) {
     const cur = b.currency ?? (out.country ? DEFAULT_CURRENCY[out.country] : undefined);
-    if (!CURRENCIES.includes(cur as Currency)) throw required('currency', 'Выберите валюту: RUB, KZT, EUR или USD.');
+    if (!CURRENCIES.includes(cur as Currency)) throw required('currency', tt('Выберите валюту: RUB, KZT, EUR или USD.'));
     out.currency = cur as Currency;
   }
   if (has('seller_entity')) {
     const s = clean(b.seller_entity);
-    if (!s || s.length > 200) throw required('seller_entity', 'Укажите юрлицо TrueData, от которого продаём.');
+    if (!s || s.length > 200) throw required('seller_entity', tt('Укажите юрлицо TrueData, от которого продаём.'));
     out.seller_entity = s;
   }
   if (has('brand')) {
-    if (!BRAND_CODES.includes(b.brand as BrandCode)) throw required('brand', 'Выберите бренд публикации: TrueData или OMNI Digital.');
+    if (!BRAND_CODES.includes(b.brand as BrandCode)) throw required('brand', tt('Выберите бренд публикации: TrueData или OMNI Digital.'));
     out.brand = b.brand as BrandCode;
   }
   if (b.login_mode !== undefined || !partial) {
     const m = b.login_mode ?? 'PLATFORM';
-    if (!LOGIN_MODES.includes(m as LoginMode)) throw invalid('login_mode', 'Выберите способ входа: «Только через платформу» или «Платформа и пароль».');
+    if (!LOGIN_MODES.includes(m as LoginMode)) throw invalid('login_mode', tt('Выберите способ входа: «Только через платформу» или «Платформа и пароль».'));
     out.login_mode = m as LoginMode;
   }
   if (b.locale !== undefined || !partial) {
     const l = b.locale ?? 'ru';
-    if (l !== 'ru' && l !== 'en') throw invalid('locale', 'Выберите язык: русский или английский.');
+    if (l !== 'ru' && l !== 'en') throw invalid('locale', tt('Выберите язык: русский или английский.'));
     out.locale = l;
   }
   if (b.demo !== undefined) out.demo = b.demo === true;
@@ -116,8 +117,8 @@ async function companyAudit(tx: Pick<Tx, 'query'>, p: Principal, requestId: stri
 export async function runPlatformCommand(db: Db, p: Principal | null, req: { method: string; path: string; idempotencyKey?: string; body: unknown },
   fn: (tx: Tx, p: Principal) => Promise<CommandResult & { after?: () => Promise<void> }>): Promise<CommandResult & { replay: boolean }> {
   requirePlatformAdmin(p);
-  if (!req.idempotencyKey) throw new ApiError(428, 'IDEMPOTENCY_KEY_REQUIRED', 'Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.');
-  if (!isUuid(req.idempotencyKey)) throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', 'Запрос отклонён: неверный служебный заголовок. Обновите страницу и повторите.');
+  if (!req.idempotencyKey) throw new ApiError(428, 'IDEMPOTENCY_KEY_REQUIRED', tt('Запрос отклонён: нет служебного заголовка. Обновите страницу и повторите.'));
+  if (!isUuid(req.idempotencyKey)) throw new ApiError(400, 'INVALID_IDEMPOTENCY_KEY', tt('Запрос отклонён: неверный служебный заголовок. Обновите страницу и повторите.'));
   const hash = createHash('sha256').update(stableStringify(req.body)).digest('hex');
   let after: (() => Promise<void>) | undefined;
   const result = await withTx(db, async (tx) => {
@@ -127,7 +128,7 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
     if (!ins.rowCount) {
       const prev = (await tx.query<{ method: string; path: string; body_hash: string; result_status: number; result_body: unknown }>(
         'select method, path, body_hash, result_status, result_body from kam.platform_idempotency where actor_id=$1 and key=$2', [p.userId, req.idempotencyKey])).rows[0]!;
-      if (prev.method !== req.method || prev.path !== req.path || prev.body_hash !== hash) throw new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', 'Запрос отклонён: повтор служебного заголовка. Обновите страницу и повторите.');
+      if (prev.method !== req.method || prev.path !== req.path || prev.body_hash !== hash) throw new ApiError(409, 'IDEMPOTENCY_KEY_REUSED', tt('Запрос отклонён: повтор служебного заголовка. Обновите страницу и повторите.'));
       return { status: prev.result_status, body: prev.result_body, replay: true };
     }
     const r = await fn(tx, p);
@@ -188,15 +189,15 @@ async function adminRoleId(tx: Pick<Tx, 'query'>, clientId: string): Promise<str
 async function connectAccount(tx: Tx, p: Principal, requestId: string, clientId: string, loginMode: LoginMode,
   b: { email: unknown; display_name?: unknown; admin?: boolean; temporary_password?: unknown }) {
   const email = clean(b.email).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) throw invalid('email', 'Укажите почту сотрудника.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) throw invalid('email', tt('Укажите почту сотрудника.'));
   const name = clean(b.display_name);
-  if (name.length > 120) throw invalid('display_name', 'Имя: не длиннее 120 символов.');
+  if (name.length > 120) throw invalid('display_name', tt('Имя: не длиннее 120 символов.'));
   let user = (await tx.query<{ id: string; display_name: string }>('select id, display_name from kam.app_user where email=$1 for update', [email])).rows[0];
   let temp: string | null = null;
   const wantTemp = b.temporary_password === true;
-  if (wantTemp && loginMode === 'PLATFORM') throw invalid('temporary_password', 'Компания входит только через платформу: временный пароль не выдаётся.');
+  if (wantTemp && loginMode === 'PLATFORM') throw invalid('temporary_password', tt('Компания входит только через платформу: временный пароль не выдаётся.'));
   if (!user) {
-    if (!name) throw required('display_name', 'Укажите имя сотрудника.');
+    if (!name) throw required('display_name', tt('Укажите имя сотрудника.'));
     user = { id: randomUUID(), display_name: name };
     if (wantTemp) temp = temporaryPassword();
     await tx.query('insert into kam.app_user(id, email, display_name, password_hash, must_change_password) values ($1,$2,$3,$4,$5)',
@@ -215,14 +216,15 @@ export async function createCompany(tx: Tx, p: Principal, requestId: string, b: 
   // Код — как в платформе TrueData (например, DEMO_KZ): латиница, цифры, «_» и «-». Хранится в верхнем регистре,
   // как его передаёт платформа; при входе сравнивается без учёта регистра.
   const code = clean(b.code).toUpperCase();
-  if (!/^[A-Z0-9_-]{1,32}$/.test(code)) throw invalid('code', 'Код: латиница, цифры, «_» и «-», до 32 символов — как код компании в платформе TrueData.');
+  if (!/^[A-Z0-9_-]{1,32}$/.test(code)) throw invalid('code', tt('Код: латиница, цифры, «_» и «-», до 32 символов — как код компании в платформе TrueData.'));
   const f = fields(b, false);
-  if ((await tx.query('select 1 from kam.client where lower(code)=lower($1)', [code])).rowCount) throw new ApiError(409, 'CLIENT_EXISTS', 'Компания с таким кодом уже есть.', {}, 'code');
+  if ((await tx.query('select 1 from kam.client where lower(code)=lower($1)', [code])).rowCount) throw new ApiError(409, 'CLIENT_EXISTS', tt('Компания с таким кодом уже есть.'), {}, 'code');
   const id = randomUUID();
   await tx.query(
     `insert into kam.client(id, code, name, country, currency, seller_entity, brand, demo, login_mode, locale, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [id, code, f.name, f.country, f.currency, f.seller_entity, f.brand, f.demo ?? false, f.login_mode, f.locale ?? 'ru', p.userId]);
-  await applyStarter(tx, id);
+  // Стартовые роли, типы и маршрут — на языке компании.
+  await withLocale(f.locale ?? 'ru', () => applyStarter(tx, id));
   await platformEvent(tx, p, requestId, id, 'company.create', null, { code, ...f });
   const admin = await connectAccount(tx, p, requestId, id, f.login_mode!, {
     email: b.admin_email, display_name: b.admin_name, admin: true, temporary_password: b.temporary_password,
@@ -232,7 +234,7 @@ export async function createCompany(tx: Tx, p: Principal, requestId: string, b: 
 
 export async function updateCompany(tx: Tx, p: Principal, requestId: string, clientId: string, b: Record<string, unknown>): Promise<CommandResult> {
   if (!isUuid(clientId)) throw notFound();
-  if (b.code !== undefined) throw invalid('code', 'Код компании не меняется: по нему платформа открывает модуль.');
+  if (b.code !== undefined) throw invalid('code', tt('Код компании не меняется: по нему платформа открывает модуль.'));
   const cur = (await tx.query<Required<CompanyFields>>(
     'select name, country, currency, seller_entity, brand, demo, login_mode, locale, disabled from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!cur) throw notFound();
@@ -242,15 +244,16 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
   const money = (await tx.query<{ campaigns: number; prior: number }>(
     'select (select count(*)::int from kam.campaign where client_id=$1) campaigns, (select count(*)::int from kam.prior_period where client_id=$1) prior', [clientId])).rows[0]!;
   if (f.currency && f.currency !== cur.currency && (money.campaigns || money.prior)) {
-    throw new ApiError(422, 'CURRENCY_LOCKED', 'Валюту нельзя сменить: в компании уже есть суммы (кампании или прошлый период), а они не пересчитываются.', money, 'currency');
+    throw new ApiError(422, 'CURRENCY_LOCKED', tt('Валюту нельзя сменить: в компании уже есть суммы (кампании или прошлый период), а они не пересчитываются.'), money, 'currency');
   }
   if (f.country && f.country !== cur.country) {
     const n = Number((await tx.query<{ n: number }>('select count(*)::int n from kam.legal_entity where client_id=$1', [clientId])).rows[0]!.n);
-    if (n) throw new ApiError(422, 'COUNTRY_LOCKED', 'Страну нельзя сменить: у сетей уже заведены юрлица с кодами этой страны.', { legal_entities: n }, 'country');
+    if (n) throw new ApiError(422, 'COUNTRY_LOCKED', tt('Страну нельзя сменить: у сетей уже заведены юрлица с кодами этой страны.'), { legal_entities: n }, 'country');
   }
   const next = { ...cur, ...f };
   await tx.query('update kam.client set name=$2, country=$3, currency=$4, seller_entity=$5, brand=$6, demo=$7, login_mode=$8, disabled=$9, locale=$10 where id=$1',
     [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled, next.locale]);
+  forgetClientLocale(clientId);
   // Отключение компании прекращает её сессии сразу: компания исключается из доступных при каждом запросе (§13.3).
   await platformEvent(tx, p, requestId, clientId, 'company.update', cur, next);
   return { status: 200, body: { id: clientId, ...next } };
@@ -272,7 +275,7 @@ export async function addMember(tx: Tx, p: Principal, requestId: string, clientI
 }
 
 const requireDemo = (c: { demo: boolean }) => {
-  if (!c.demo) throw new ApiError(422, 'NOT_DEMO', 'Действие доступно только для демо-компании.');
+  if (!c.demo) throw new ApiError(422, 'NOT_DEMO', tt('Действие доступно только для демо-компании.'));
 };
 
 export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, clientId: string, b: Record<string, unknown>): Promise<CommandResult> {
@@ -280,19 +283,19 @@ export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, c
   requireDemo(c);
   // Набор выбирается по стране компании (Россия — сети с ИНН, Казахстан — сети с БИН), суммы — в её валюте.
   if ((await tx.query('select 1 from kam.campaign where client_id=$1 limit 1', [clientId])).rowCount) {
-    throw new ApiError(422, 'DEMO_NOT_EMPTY', 'В компании уже есть кампании. Сначала сбросьте демо-данные.');
+    throw new ApiError(422, 'DEMO_NOT_EMPTY', tt('В компании уже есть кампании. Сначала сбросьте демо-данные.'));
   }
   const keyEmails: Partial<Record<KeyRole, string>> = {};
   const given = (b.key_emails ?? {}) as Record<string, unknown>;
-  if (typeof given !== 'object' || Array.isArray(given)) throw invalid('key_emails', 'Укажите почты для ключевых ролей.');
+  if (typeof given !== 'object' || Array.isArray(given)) throw invalid('key_emails', tt('Укажите почты для ключевых ролей.'));
   for (const k of Object.keys(KEY_ROLES) as KeyRole[]) {
     const e = clean(given[k]).toLowerCase();
     // Показ проходит под учётными записями платформы: без них демо некому открыть (§13.5).
-    if (!e) throw required(`key_emails.${k}`, `Укажите почту учётной записи платформы для роли «${KEY_ROLE_NAMES[k]}».`);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 320) throw invalid(`key_emails.${k}`, 'Укажите почту учётной записи платформы.');
+    if (!e) throw required(`key_emails.${k}`, tt('Укажите почту учётной записи платформы для роли «{p0}».', { p0: KEY_ROLE_NAMES[k] }));
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) || e.length > 320) throw invalid(`key_emails.${k}`, tt('Укажите почту учётной записи платформы.'));
     keyEmails[k] = e;
   }
-  if (new Set(Object.values(keyEmails)).size !== Object.values(keyEmails).length) throw invalid('key_emails', 'Одна почта указана для нескольких ролей.');
+  if (new Set(Object.values(keyEmails)).size !== Object.values(keyEmails).length) throw invalid('key_emails', tt('Одна почта указана для нескольких ролей.'));
   // У каждой демо-компании свои вымышленные сотрудники (без входа); у DEMO — прежние адреса.
   // Адрес строится из кода и начала идентификатора компании: коды FRESH_2026 и FRESH-2026 не совпадут, а повторное
   // наполнение после сброса найдёт тех же сотрудников.
@@ -301,7 +304,7 @@ export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, c
   let r: { users: number; campaigns: number };
   try { r = await fillDemo(tx, clientId, { keyEmails, today: todayIso(), domain, market: c.country, currency: c.currency }); } catch (e) {
     const m = /^DEMO_USER_SHARED:(.+)$/.exec((e as Error).message);
-    if (m) throw new ApiError(409, 'ACCOUNT_IN_USE', `Адрес вымышленного сотрудника ${m[1]} уже занят в другой компании модуля.`);
+    if (m) throw new ApiError(409, 'ACCOUNT_IN_USE', tt('Адрес вымышленного сотрудника {p0} уже занят в другой компании модуля.', { p0: m[1] }));
     throw e;
   }
   await companyAudit(tx, p, requestId, clientId, 'demo', null, 'FILL', { key_emails: keyEmails, ...r });
@@ -312,7 +315,7 @@ export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, c
 export async function resetDemoCommand(tx: Tx, p: Principal, requestId: string, clientId: string, b: Record<string, unknown>) {
   const c = await lockCompany(tx, clientId);
   requireDemo(c);
-  if (clean(b.confirm_code) !== c.code) throw invalid('confirm_code', `Для подтверждения введите код компании: ${c.code}.`, 'CONFIRMATION_REQUIRED');
+  if (clean(b.confirm_code) !== c.code) throw invalid('confirm_code', tt('Для подтверждения введите код компании: {code}.', { code: c.code }), 'CONFIRMATION_REQUIRED');
   const counts = (await tx.query<{ campaigns: number; networks: number }>(
     'select (select count(*)::int from kam.campaign where client_id=$1) campaigns, (select count(*)::int from kam.network where client_id=$1) networks', [clientId])).rows[0]!;
   const removeFiles = await resetDemoData(tx, clientId);
@@ -326,7 +329,7 @@ export async function shiftDemoCommand(tx: Tx, p: Principal, requestId: string, 
   requireDemo(c);
   let days: number;
   try { days = await shiftDemoDates(tx, clientId); } catch (e) {
-    if ((e as Error).message === 'NO_DEMO_DATA') throw new ApiError(422, 'NO_DEMO_DATA', 'В компании нет демо-данных: сначала наполните её.');
+    if ((e as Error).message === 'NO_DEMO_DATA') throw new ApiError(422, 'NO_DEMO_DATA', tt('В компании нет демо-данных: сначала наполните её.'));
     throw e;
   }
   if (days) await platformEvent(tx, p, requestId, clientId, 'demo.shift', null, { days });

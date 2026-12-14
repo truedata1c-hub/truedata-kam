@@ -1,5 +1,6 @@
 // Версии предложения (ТЗ §6.2–6.3): разбивка бренд × период, ROI, обоснование, сравнение с прошлым периодом и подсветки.
 
+import { tt } from './i18n.js';
 import { campaignPriceList, normalizePositions, type PositionCell } from './offer.js';
 import { normalizeOfferProfile } from './settings.js';
 import { randomUUID } from 'node:crypto';
@@ -43,21 +44,21 @@ export interface CellInput { brand_id: string; period_key: string; investment: n
 
 /** Проверяет и дополняет разбивку: только известные периоды и действующие бренды; у бренда заполнены все периоды. */
 export async function normalizeCells(q: Q, clientId: string, periods: Period[], raw: unknown): Promise<CellInput[]> {
-  if (!Array.isArray(raw)) throw invalid('cells', 'Заполните разбивку по брендам и периодам.');
+  if (!Array.isArray(raw)) throw invalid('cells', tt('Заполните разбивку по брендам и периодам.'));
   const keys = new Set(periods.map((p) => p.key));
   const seen = new Set<string>();
   const byBrand = new Map<string, Map<string, { investment: number; turnover: number }>>();
   for (const [i, c] of raw.entries()) {
     const cell = c as Record<string, unknown>;
-    if (!isUuid(cell?.brand_id)) throw invalid('cells', `Строка ${i + 1}: не указан бренд.`);
-    if (typeof cell.period_key !== 'string' || !keys.has(cell.period_key)) throw invalid('cells', `Строка ${i + 1}: период не относится к кампании.`, 'UNKNOWN_PERIOD');
+    if (!isUuid(cell?.brand_id)) throw invalid('cells', tt('Строка {p0}: не указан бренд.', { p0: i + 1 }));
+    if (typeof cell.period_key !== 'string' || !keys.has(cell.period_key)) throw invalid('cells', tt('Строка {p0}: период не относится к кампании.', { p0: i + 1 }), 'UNKNOWN_PERIOD');
     const id = `${cell.brand_id}|${cell.period_key}`;
-    if (seen.has(id)) throw invalid('cells', 'В разбивке один и тот же бренд и период указаны дважды. Уберите повтор.', 'DUPLICATE_CELL');
+    if (seen.has(id)) throw invalid('cells', tt('В разбивке один и тот же бренд и период указаны дважды. Уберите повтор.'), 'DUPLICATE_CELL');
     seen.add(id);
     const vals = { investment: 0, turnover: 0 };
     for (const k of ['investment', 'turnover'] as const) {
       const v = cell[k] === undefined || cell[k] === null || cell[k] === '' ? 0 : Number(cell[k]);
-      if (!Number.isFinite(v) || v < 0 || v > MAX_AMOUNT) throw invalid('cells', 'Суммы — неотрицательные числа не больше триллиона.', 'INVALID_AMOUNT');
+      if (!Number.isFinite(v) || v < 0 || v > MAX_AMOUNT) throw invalid('cells', tt('Суммы — неотрицательные числа не больше триллиона.'), 'INVALID_AMOUNT');
       vals[k] = money(v);
     }
     if (!byBrand.has(cell.brand_id)) byBrand.set(cell.brand_id, new Map());
@@ -65,10 +66,10 @@ export async function normalizeCells(q: Q, clientId: string, periods: Period[], 
   }
   // Бренд без сумм в разбивку не попадает.
   for (const [b, m] of byBrand) if ([...m.values()].every((v) => !v.investment && !v.turnover)) byBrand.delete(b);
-  if (!byBrand.size) throw invalid('cells', 'Заполните инвестиции или оборот хотя бы по одному бренду.', 'EMPTY_BREAKDOWN');
+  if (!byBrand.size) throw invalid('cells', tt('Заполните инвестиции или оборот хотя бы по одному бренду.'), 'EMPTY_BREAKDOWN');
   const ids = [...byBrand.keys()];
   const { rows } = await q.query<{ id: string }>('select id from kam.brand where client_id=$1 and not archived and id = any($2::uuid[])', [clientId, ids]);
-  if (rows.length !== ids.length) throw invalid('cells', 'Бренд из разбивки удалён или в архиве. Уберите его из разбивки.', 'UNKNOWN_BRAND');
+  if (rows.length !== ids.length) throw invalid('cells', tt('Бренд из разбивки удалён или в архиве. Уберите его из разбивки.'), 'UNKNOWN_BRAND');
   const out: CellInput[] = [];
   for (const [brand_id, m] of byBrand) {
     for (const p of periods) {
@@ -83,7 +84,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
   await lockCampaign(tx, ctx, campaignId, ifMatch);
   const c = await campaignFor(tx, ctx, campaignId);
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (!VERSION_STAGES.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Новую версию можно добавить на этапах «Переговоры с сетью» и «Согласовано внутри». На согласовании сначала отзовите отправку.');
+  if (!VERSION_STAGES.includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', tt('Новую версию можно добавить на этапах «Переговоры с сетью» и «Согласовано внутри». На согласовании сначала отзовите отправку.'));
   const periods = campaignPeriods(c);
   // Профиль, с которым создана кампания (ТЗ v0.3): бренд-в-деньгах — прежний путь без изменений,
   // иначе — позиции SKU, упаковки по цене справочника кампании, инвестиции в % от планового оборота.
@@ -100,15 +101,15 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     ? (await normalizeCells(tx, ctx.clientId, periods, b.cells)).map((x) => ({ ...x, sku_id: null, qty: null, price: null, invest_pct: null, volume_input: 'MONEY' as const, invest_input: 'MONEY' as const }))
     : await normalizePositions(tx, ctx.clientId, periods, b.cells, profile, versionPriceList);
   // ТЗ v0.3: чьё предложение — наше (по умолчанию) или ответ сети; хранится в версии и не меняется.
-  if (b.side !== undefined && b.side !== 'OUR' && b.side !== 'NETWORK') throw invalid('side', 'Укажите, чьё это предложение: наше или ответ сети.');
+  if (b.side !== undefined && b.side !== 'OUR' && b.side !== 'NETWORK') throw invalid('side', tt('Укажите, чьё это предложение: наше или ответ сети.'));
   const side = b.side === 'NETWORK' ? 'NETWORK' : 'OUR';
   const justification = typeof b.justification === 'string' ? b.justification.trim() : '';
   const comment = typeof b.comment === 'string' ? b.comment.trim() : '';
   // Обоснование обязательно в каждой версии: цифры версии менять нельзя, поэтому «почему такие цифры» пишется вместе с ними
   // (решение Сергея 09.12.2026). В новой версии поле пустое, прошлое обоснование показано справкой (решение Сергея 09.12.2026).
-  if (!justification) throw required('justification', 'Заполните обоснование: почему такие инвестиции и оборот. Без него версию не отправить на согласование.');
-  if (justification.length > 5000) throw tooLong('justification', 'Обоснование', 5000);
-  if (comment.length > 2000) throw tooLong('comment', 'Комментарий', 2000);
+  if (!justification) throw required('justification', tt('Заполните обоснование: почему такие инвестиции и оборот. Без него версию не отправить на согласование.'));
+  if (justification.length > 5000) throw tooLong('justification', tt('Обоснование'), 5000);
+  if (comment.length > 2000) throw tooLong('comment', tt('Комментарий'), 2000);
   const notes: [string, string][] = [];
   if (b.brand_notes !== undefined) {
     if (!b.brand_notes || typeof b.brand_notes !== 'object' || Array.isArray(b.brand_notes)) throw malformed('brand_notes');
@@ -116,8 +117,8 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     for (const [k, v] of Object.entries(b.brand_notes as Record<string, unknown>)) {
       const note = typeof v === 'string' ? v.trim() : '';
       if (!note) continue;
-      if (!brands.has(k)) throw invalid('brand_notes', 'Комментарий к бренду, которого нет в разбивке.');
-      if (note.length > 1000) throw invalid('brand_notes', 'Комментарий к бренду — не длиннее 1000 символов.');
+      if (!brands.has(k)) throw invalid('brand_notes', tt('Комментарий к бренду, которого нет в разбивке.'));
+      if (note.length > 1000) throw invalid('brand_notes', tt('Комментарий к бренду — не длиннее 1000 символов.'));
       notes.push([k, note]);
     }
   }
@@ -126,7 +127,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     if (!Array.isArray(b.document_ids) || !b.document_ids.every(isUuid)) throw malformed('document_ids');
     docs = [...new Set(b.document_ids as string[])];
     const ok = await tx.query('select 1 from kam.document where client_id=$1 and campaign_id=$2 and archived_at is null and id = any($3::uuid[])', [ctx.clientId, campaignId, docs]);
-    if (ok.rowCount !== docs.length) throw invalid('document_ids', 'Документ не относится к кампании или в архиве.');
+    if (ok.rowCount !== docs.length) throw invalid('document_ids', tt('Документ не относится к кампании или в архиве.'));
   }
   const totalInv = money(cells.reduce((a, x) => a + x.investment, 0));
   const totalTurn = money(cells.reduce((a, x) => a + x.turnover, 0));
@@ -155,7 +156,7 @@ export async function createVersion(tx: Tx, ctx: Ctx, campaignId: string, ifMatc
     tolerance = await checkTolerance(tx, ctx.clientId, campaignId, totalInv, totalTurn, cells, newSteps);
     // Сброс согласования — только после подтверждения КАМа (решение Сергея 09.12.2026).
     if (!tolerance.within && b.confirm_reset !== true) throw new ApiError(409, 'APPROVAL_RESET_CONFIRM',
-      `Изменения требуют повторного согласования версии ${tolerance.approved_number}: ${tolerance.issues.join('; ')}. Если сохранить версию, согласование сбросится и кампанию нужно будет отправить на согласование заново.`,
+      tt('Изменения требуют повторного согласования версии {approved_number}: {p0}. Если сохранить версию, согласование сбросится и кампанию нужно будет отправить на согласование заново.', { approved_number: tolerance.approved_number, p0: tolerance.issues.join('; ') }),
       { issues: tolerance.issues, changes: tolerance.changes, approved_number: tolerance.approved_number, new_steps: newSteps });
   }
   if (priceListChanged) {
@@ -361,7 +362,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   const keyOf = (brandId: string) => (limit && !limit.has(brandId) ? '__other' : brandId);
   for (const x of cells) {
     const k = keyOf(x.brand_id);
-    if (!rows.has(k)) rows.set(k, { brand_id: k === '__other' ? null : x.brand_id, name: k === '__other' ? 'Прочие бренды' : x.name, cells: {}, note: k === '__other' ? null : notes.get(x.brand_id) ?? null, prior: undefined, previous: null, skus: new Map() });
+    if (!rows.has(k)) rows.set(k, { brand_id: k === '__other' ? null : x.brand_id, name: k === '__other' ? tt('Прочие бренды') : x.name, cells: {}, note: k === '__other' ? null : notes.get(x.brand_id) ?? null, prior: undefined, previous: null, skus: new Map() });
     const r = rows.get(k)!;
     const cell = r.cells[x.period_key] ?? { investment: 0, turnover: 0 };
     cell.investment = money(cell.investment + x.investment);
@@ -435,7 +436,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     };
     const named = missingIds.filter((id) => keyOf(id) !== '__other');
     const { rows: names } = named.length ? await ctx.db.query<{ name: string }>('select name from kam.brand where client_id=$1 and id = any($2::uuid[]) order by name', [ctx.clientId, named]) : { rows: [] as { name: string }[] };
-    if (named.length < missingIds.length) names.push({ name: `прочие (${missingIds.length - named.length})` });
+    if (named.length < missingIds.length) names.push({ name: tt('прочие ({p0})', { p0: missingIds.length - named.length }) });
     missing = {
       count: missingIds.length, names: names.map((n) => n.name),
       prior: priorView(sum(missingIds.map((k) => prior.byBrand.get(k)))),
@@ -494,9 +495,9 @@ export async function versionDraft(ctx: Ctx, campaignId: string, priceListId?: s
   // Предпросмотр другого справочника цен в редакторе: цены SKU по нему; сохранится он только новой версией.
   let list = meta?.price_list_id ? { id: meta.price_list_id, name: meta.price_list, is_main: Boolean(meta.is_main) } : null;
   if (profile.volume === 'QTY' && priceListId && priceListId !== list?.id) {
-    if (!isUuid(priceListId)) throw invalid('price_list_id', 'Выберите справочник цен.');
+    if (!isUuid(priceListId)) throw invalid('price_list_id', tt('Выберите справочник цен.'));
     const other = (await ctx.db.query<{ id: string; name: string; is_main: boolean }>('select id, name, is_main from kam.price_list where client_id=$1 and id=$2 and not archived', [ctx.clientId, priceListId])).rows[0];
-    if (!other) throw invalid('price_list_id', 'Справочник цен удалён или в архиве. Выберите другой.');
+    if (!other) throw invalid('price_list_id', tt('Справочник цен удалён или в архиве. Выберите другой.'));
     list = other;
   }
   const priceLists = profile.volume === 'QTY'
@@ -580,7 +581,7 @@ export async function versionCompare(ctx: Ctx, campaignId: string) {
   for (const x of cells) {
     const other = !!limit && !limit.has(x.brand_id);
     const k = other ? '__other' : x.brand_id;
-    if (!brands.has(k)) brands.set(k, { brand_id: other ? null : x.brand_id, name: other ? 'Прочие бренды' : x.brand, by: new Map(), skus: new Map() });
+    if (!brands.has(k)) brands.set(k, { brand_id: other ? null : x.brand_id, name: other ? tt('Прочие бренды') : x.brand, by: new Map(), skus: new Map() });
     const b = brands.get(k)!;
     add(b.by, x.number, x);
     if (x.sku_id && !other) {

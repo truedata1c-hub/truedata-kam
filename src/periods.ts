@@ -1,17 +1,18 @@
+import { tt } from './i18n.js';
 // Периоды разбивки версии (ТЗ §6.2): деление периода кампании по типу — месяцы, кварталы, четыре месяца, полугодия или весь период.
 // Граничные периоды обрезаются датами кампании. Ключи стабильны: 2027-Q1, 2027-M03, 2027-T2, 2027-H1, ALL.
 
 export type Split = 'MONTH' | 'QUARTER' | 'FOUR_MONTHS' | 'HALF_YEAR' | 'WHOLE';
 export interface Period { key: string; label: string; from: string; to: string }
 
-const MONTHS = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
+const MONTHS_ = () => [tt('янв'), tt('фев'), tt('мар'), tt('апр'), tt('май'), tt('июн'), tt('июл'), tt('авг'), tt('сен'), tt('окт'), tt('ноя'), tt('дек')];
 const ROMAN = ['I', 'II', 'III', 'IV'];
 
 const iso = (y: number, m: number, d: number) => new Date(Date.UTC(y, m, d)).toISOString().slice(0, 10);
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
 
 export function periodsFor(split: Split, from: string, to: string): Period[] {
-  if (split === 'WHOLE') return [{ key: 'ALL', label: 'Весь период', from, to }];
+  if (split === 'WHOLE') return [{ key: 'ALL', label: tt('Весь период'), from, to }];
   const size = split === 'MONTH' ? 1 : split === 'QUARTER' ? 3 : split === 'HALF_YEAR' ? 6 : 4;
   const out: Period[] = [];
   let y = Number(from.slice(0, 4));
@@ -23,7 +24,8 @@ export function periodsFor(split: Split, from: string, to: string): Period[] {
     const end = iso(y, endM, lastDay(y, endM));
     const idx = m / size;
     const key = split === 'MONTH' ? `${y}-M${String(m + 1).padStart(2, '0')}` : split === 'QUARTER' ? `${y}-Q${idx + 1}` : split === 'HALF_YEAR' ? `${y}-H${idx + 1}` : `${y}-T${idx + 1}`;
-    const label = split === 'MONTH' ? `${MONTHS[m]} ${y}` : split === 'QUARTER' ? `${ROMAN[idx]} кв. ${y}` : split === 'HALF_YEAR' ? `${ROMAN[idx]} полуг. ${y}` : `${MONTHS[m]}–${MONTHS[endM]} ${y}`;
+    const MONTHS = MONTHS_();
+    const label = split === 'MONTH' ? `${MONTHS[m]} ${y}` : split === 'QUARTER' ? tt('{p0} кв. {y}', { p0: ROMAN[idx], y: y }) : split === 'HALF_YEAR' ? tt('{p0} полуг. {y}', { p0: ROMAN[idx], y: y }) : `${MONTHS[m]}–${MONTHS[endM]} ${y}`;
     out.push({ key, label, from: start < from ? from : start, to: end > to ? to : end });
     m += size;
     if (m >= 12) { m = 0; y += 1; }

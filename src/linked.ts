@@ -1,6 +1,7 @@
 // ТЗ v0.3, этап 4: связанные кампании. Дополнение складывается с базовой, пересмотр заменяет позиции базовой
 // с даты начала периода. Связь задаёт тип кампании (link_mode); базовая — согласованная кампания той же сети.
 
+import { trMap, tt } from './i18n.js';
 import type { Tx } from './db.js';
 import { invalid } from './errors.js';
 import { type Ctx, campaignVisibility } from './access.js';
@@ -32,23 +33,23 @@ export async function baseCandidates(ctx: Ctx, networkId: unknown, from: unknown
 /** Проверка связи при создании кампании: базовая обязательна для «дополняет» и «пересматривает»; дата пересмотра — начало периода базовой. */
 export async function checkBase(q: Q, clientId: string, mode: LinkMode, b: Record<string, unknown>, networkId: string, from: string, to: string) {
   if (mode === 'STANDALONE') return { base: null, reviseFrom: null };
-  if (!isUuid(b.base_campaign_id)) throw invalid('base_campaign_id', mode === 'ADDS' ? 'Выберите кампанию, которую дополняют эти условия.' : 'Выберите кампанию, условия которой пересматриваются.', 'BASE_REQUIRED');
+  if (!isUuid(b.base_campaign_id)) throw invalid('base_campaign_id', mode === 'ADDS' ? tt('Выберите кампанию, которую дополняют эти условия.') : tt('Выберите кампанию, условия которой пересматриваются.'), 'BASE_REQUIRED');
   const base = (await q.query<{ id: string; network_id: string; stage: string; link_mode: string; period_split: string; period_from: string; period_to: string }>(
     `select c.id, c.network_id, c.stage, t.link_mode, t.period_split, c.period_from::text period_from, c.period_to::text period_to
        from kam.campaign c join kam.campaign_type t on t.client_id = c.client_id and t.id = c.type_id where c.client_id=$1 and c.id=$2`, [clientId, b.base_campaign_id])).rows[0];
-  if (!base || base.network_id !== networkId) throw invalid('base_campaign_id', 'Базовая кампания — кампания той же сети.', 'BASE_INVALID');
-  if (!BASE_STAGES.includes(base.stage)) throw invalid('base_campaign_id', 'Базовой может быть только кампания, согласованная внутри или дальше по этапам.', 'BASE_INVALID');
-  if (base.link_mode !== 'STANDALONE') throw invalid('base_campaign_id', 'Базовой не может быть дополнение или пересмотр — выберите исходную кампанию.', 'BASE_INVALID');
-  if (base.period_to < from || base.period_from > to) throw invalid('base_campaign_id', 'Период базовой кампании не пересекается с периодом новой.', 'BASE_INVALID');
+  if (!base || base.network_id !== networkId) throw invalid('base_campaign_id', tt('Базовая кампания — кампания той же сети.'), 'BASE_INVALID');
+  if (!BASE_STAGES.includes(base.stage)) throw invalid('base_campaign_id', tt('Базовой может быть только кампания, согласованная внутри или дальше по этапам.'), 'BASE_INVALID');
+  if (base.link_mode !== 'STANDALONE') throw invalid('base_campaign_id', tt('Базовой не может быть дополнение или пересмотр — выберите исходную кампанию.'), 'BASE_INVALID');
+  if (base.period_to < from || base.period_from > to) throw invalid('base_campaign_id', tt('Период базовой кампании не пересекается с периодом новой.'), 'BASE_INVALID');
   if (mode === 'ADDS') return { base: base.id, reviseFrom: null };
   const starts = periodsFor(base.period_split as never, base.period_from, base.period_to).map((p) => p.from);
   const rf = typeof b.revise_from === 'string' ? b.revise_from : '';
-  if (!starts.includes(rf)) throw invalid('revise_from', 'Укажите, с какого периода базовой кампании действуют новые условия.', 'REVISE_FROM_REQUIRED');
-  if (rf < from || rf > to) throw invalid('revise_from', 'Дата пересмотра должна попадать в период этой кампании.', 'REVISE_FROM_INVALID');
+  if (!starts.includes(rf)) throw invalid('revise_from', tt('Укажите, с какого периода базовой кампании действуют новые условия.'), 'REVISE_FROM_REQUIRED');
+  if (rf < from || rf > to) throw invalid('revise_from', tt('Дата пересмотра должна попадать в период этой кампании.'), 'REVISE_FROM_INVALID');
   return { base: base.id, reviseFrom: rf };
 }
 
-const STAGE_RU: Record<string, string> = { NEGOTIATION: 'переговоры', APPROVAL: 'на согласовании', APPROVED: 'согласовано', CONFIRMED: 'подтверждено сетью', FINAL: 'финальные условия', CANCELLED: 'отменена', CLOSED: 'завершена' };
+const STAGE_RU: Record<string, string> = trMap({ NEGOTIATION: 'переговоры', APPROVAL: 'на согласовании', APPROVED: 'согласовано', CONFIRMED: 'подтверждено сетью', FINAL: 'финальные условия', CANCELLED: 'отменена', CLOSED: 'завершена' });
 
 /** Связи для карточки: базовая (у дополнения и пересмотра) и связанные (у базовой). */
 export async function linkInfo(q: Q, clientId: string, c: { id: string; base_campaign_id: string | null; revise_from: string | null; link_mode: string }) {

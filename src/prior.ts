@@ -1,6 +1,7 @@
 // Данные прошлого года (ТЗ §6.3): план и факт по сети × бренду × кварталу. Этап 1 — загрузка администратором из Excel;
 // этап 2 — автоматически из PharmaCheck по ИНН сети. Загрузка заменяет данные выбранного года целиком.
 
+import { tt } from './i18n.js';
 import { currencyOf } from './money.js';
 import { todayIso } from './time.js';
 import type { FastifyRequest } from 'fastify';
@@ -14,7 +15,7 @@ import { offerProfile } from './settings.js';
 
 const yearOf = (v: unknown) => {
   const y = Number(v);
-  if (!Number.isInteger(y) || y < 2000 || y > 2100) throw invalid('year', 'Укажите год.');
+  if (!Number.isInteger(y) || y < 2000 || y > 2100) throw invalid('year', tt('Укажите год.'));
   return y;
 };
 
@@ -141,12 +142,12 @@ export async function template(ctx: Ctx, year: unknown): Promise<Buffer> {
 /** Загрузка всё-или-ничего: при любой ошибке данные не меняются и возвращается список ошибок по строкам. */
 export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
+  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', tt('Не удалось загрузить файл. Выберите файл и повторите.'));
   const part = await req.file({ limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 3 } });
-  if (!part) throw required('file', 'Выберите файл.');
+  if (!part) throw required('file', tt('Выберите файл.'));
   const year = yearOf((part.fields.year as { value?: unknown } | undefined)?.value);
   const buf = await part.toBuffer();
-  if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ. Выберите файл меньшего размера.', {}, 'file');
+  if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', tt('Файл больше 10 МБ. Выберите файл меньшего размера.'), {}, 'file');
   const currency = await currencyOf(ctx.db, ctx.clientId);
   const bySku = await hasPriorSkuSheet(buf);
   const nets = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.network where client_id=$1', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
@@ -158,22 +159,22 @@ export async function importFile(ctx: Ctx, req: FastifyRequest): Promise<Command
   for (const r of rows) {
     const n = nets.get(r.network.toLowerCase());
     const b = brands.get(r.brand.toLowerCase());
-    if (r.network && !n) issues.push({ row: r.row, column: 'A', message: `Сеть «${r.network}» не найдена.` });
-    if (r.brand && !b) issues.push({ row: r.row, column: 'B', message: `Бренд «${r.brand}» не найден.` });
-    if (Number.isInteger(r.year) && r.year !== year) issues.push({ row: r.row, column: 'C', message: `Год ${r.year} не совпадает с выбранным (${year}).` });
+    if (r.network && !n) issues.push({ row: r.row, column: 'A', message: tt('Сеть «{network}» не найдена.', { network: r.network }) });
+    if (r.brand && !b) issues.push({ row: r.row, column: 'B', message: tt('Бренд «{brand}» не найден.', { brand: r.brand }) });
+    if (Number.isInteger(r.year) && r.year !== year) issues.push({ row: r.row, column: 'C', message: tt('Год {year} не совпадает с выбранным ({year2}).', { year: r.year, year2: year }) });
     if (!n || !b) continue;
     const k = `${n}|${b}|${r.quarter}`;
-    if (seen.has(k)) issues.push({ row: r.row, column: '', message: 'Повтор: эта сеть, бренд и квартал уже есть выше.' });
+    if (seen.has(k)) issues.push({ row: r.row, column: '', message: tt('Повтор: эта сеть, бренд и квартал уже есть выше.') });
     seen.add(k);
     ready.push({ network_id: n, brand_id: b, quarter: r.quarter, vals: [r.plan_investment, r.fact_investment, r.plan_turnover, r.fact_turnover] });
   }
   if (issues.length) return importErrors(issues);
-  if (!ready.length) throw invalid('file', 'В файле нет строк с данными.', 'EMPTY_IMPORT');
+  if (!ready.length) throw invalid('file', tt('В файле нет строк с данными.'), 'EMPTY_IMPORT');
   return replaceYear(ctx, year, ready, null);
 }
 
 const importErrors = (issues: ParseIssue[]): CommandResult =>
-  ({ status: 422, body: { error: { code: 'IMPORT_ERRORS', message: `Найдено ошибок: ${issues.length}. Данные не изменены.`, field: 'file', details: { issues: issues.slice(0, 200) } } } });
+  ({ status: 422, body: { error: { code: 'IMPORT_ERRORS', message: tt('Найдено ошибок: {issues}. Данные не изменены.', { issues: issues.length }), field: 'file', details: { issues: issues.slice(0, 200) } } } });
 
 type SkuReady = { network_id: string; brand_id: string; sku_id: string; quarter: number; vals: (number | null)[] };
 
@@ -189,18 +190,18 @@ async function importSku(ctx: Ctx, buf: Buffer, year: number, currency: Paramete
   for (const r of rows) {
     const n = nets.get(r.network.toLowerCase());
     const sku = (r.code ? byCode.get(r.code.toLowerCase()) : undefined) ?? byName.get(`${r.brand.toLowerCase()}|${r.sku.toLowerCase()}`);
-    if (r.network && !n) issues.push({ row: r.row, column: 'A', message: `Сеть «${r.network}» не найдена.` });
-    if ((r.sku || r.code) && !sku) issues.push({ row: r.row, column: r.code ? 'D' : 'C', message: `SKU «${r.code || r.sku}» не найден в справочнике SKU.` });
-    if (Number.isInteger(r.year) && r.year !== year) issues.push({ row: r.row, column: 'E', message: `Год ${r.year} не совпадает с выбранным (${year}).` });
+    if (r.network && !n) issues.push({ row: r.row, column: 'A', message: tt('Сеть «{network}» не найдена.', { network: r.network }) });
+    if ((r.sku || r.code) && !sku) issues.push({ row: r.row, column: r.code ? 'D' : 'C', message: tt('SKU «{p0}» не найден в справочнике SKU.', { p0: r.code || r.sku }) });
+    if (Number.isInteger(r.year) && r.year !== year) issues.push({ row: r.row, column: 'E', message: tt('Год {year} не совпадает с выбранным ({year2}).', { year: r.year, year2: year }) });
     if (!n || !sku) continue;
     const k = `${n}|${sku.id}|${r.quarter}`;
-    if (seen.has(k)) issues.push({ row: r.row, column: '', message: 'Повтор: эта сеть, SKU и квартал уже есть выше.' });
+    if (seen.has(k)) issues.push({ row: r.row, column: '', message: tt('Повтор: эта сеть, SKU и квартал уже есть выше.') });
     seen.add(k);
     skuReady.push({ network_id: n, brand_id: sku.brand_id, sku_id: sku.id, quarter: r.quarter,
       vals: [r.plan_qty, r.fact_qty, r.plan_investment, r.fact_investment, r.plan_turnover, r.fact_turnover] });
   }
   if (issues.length) return importErrors(issues);
-  if (!skuReady.length) throw invalid('file', 'В файле нет строк с данными.', 'EMPTY_IMPORT');
+  if (!skuReady.length) throw invalid('file', tt('В файле нет строк с данными.'), 'EMPTY_IMPORT');
   // Бренд = сумма SKU по сети и кварталу; пустое у всех SKU — пусто у бренда.
   const agg = new Map<string, { network_id: string; brand_id: string; quarter: number; vals: (number | null)[] }>();
   for (const r of skuReady) {

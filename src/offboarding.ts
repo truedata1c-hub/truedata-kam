@@ -2,6 +2,7 @@
 // передаёт подчинённых, сети (а с ними кампании), открытые шаги согласования и шаги шаблонов маршрутов, где сотрудник
 // назван по имени; замещения, где он заместитель, заканчиваются сегодня. Всё — в одной транзакции, с записью в журнал.
 
+import { tt } from './i18n.js';
 import type { Tx } from './db.js';
 import { invalid, required, notFound } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
@@ -62,49 +63,49 @@ export async function offboard(tx: Tx, ctx: Ctx, userId: string, b: Record<strin
   if (!isUuid(userId)) throw notFound();
   await tx.query('select 1 from kam.membership where client_id=$1 and user_id=$2 for update', [ctx.clientId, userId]);
   const info = await load(tx, ctx.clientId, userId);
-  if (!info.user.active) throw invalid('user', 'Сотрудник уже отключён.', 'ALREADY_DISABLED');
+  if (!info.user.active) throw invalid('user', tt('Сотрудник уже отключён.'), 'ALREADY_DISABLED');
   const from = today();
   const target = async (v: unknown, field: string, label: string) => {
     if (v === null) return null;
-    if (!isUuid(v) || v === userId) throw invalid(field, `Выберите, ${label}.`);
+    if (!isUuid(v) || v === userId) throw invalid(field, tt('Выберите, {label}.', { label: label }));
     const ok = (await tx.query('select 1 from kam.membership where client_id=$1 and user_id=$2 and active', [ctx.clientId, v])).rowCount;
-    if (!ok) throw invalid(field, 'Выбранный сотрудник отключён. Выберите другого.');
+    if (!ok) throw invalid(field, tt('Выбранный сотрудник отключён. Выберите другого.'));
     return v;
   };
   const done = { subordinates: 0, networks: 0, steps: 0, templates: 0, substitutions: 0 };
 
   if (info.subordinates.length) {
-    if (!('subordinates_to' in b)) throw required('subordinates_to', 'Выберите нового руководителя для подчинённых.');
-    const to = await target(b.subordinates_to, 'subordinates_to', 'кому подчинить сотрудников');
+    if (!('subordinates_to' in b)) throw required('subordinates_to', tt('Выберите нового руководителя для подчинённых.'));
+    const to = await target(b.subordinates_to, 'subordinates_to', tt('кому подчинить сотрудников'));
     for (const s of info.subordinates) { await setManager(tx, ctx, s.id, { manager_id: to, from }); done.subordinates++; }
   }
   if (info.networks.length) {
     const map = (b.networks ?? {}) as Record<string, unknown>;
     for (const n of info.networks) {
-      if (!(n.assignment_id in map)) throw required('networks', `Выберите, кто ведёт сеть «${n.name}».`);
-      const to = await target(map[n.assignment_id], 'networks', `кто ведёт сеть «${n.name}»`);
+      if (!(n.assignment_id in map)) throw required('networks', tt('Выберите, кто ведёт сеть «{name}».', { name: n.name }));
+      const to = await target(map[n.assignment_id], 'networks', tt('кто ведёт сеть «{name}»', { name: n.name }));
       await endAssignment(tx, ctx, n.assignment_id, { from });
       if (to) await addAssignment(tx, ctx, to, { network_id: n.network_id, from });
       done.networks++;
     }
   }
   if (info.steps.length) {
-    const to = await target(b.steps_to ?? undefined, 'steps_to', 'кому передать шаги согласования');
-    if (!to) throw required('steps_to', 'Выберите, кому передать открытые шаги согласования.');
+    const to = await target(b.steps_to ?? undefined, 'steps_to', tt('кому передать шаги согласования'));
+    if (!to) throw required('steps_to', tt('Выберите, кому передать открытые шаги согласования.'));
     const name = (await tx.query<{ n: string }>('select display_name n from kam.employee_profile where client_id=$1 and id=$2', [ctx.clientId, to])).rows[0]!.n;
     for (const s of info.steps) {
       const { rows: [st] } = await tx.query<{ candidates: string[]; due: string | null }>(
         `update kam.approval_step set candidates = array(select distinct unnest(array_replace(candidates, $3::uuid, $4::uuid))),
                 assign_note = concat_ws(' ', nullif(assign_note, ''), $5::text)
           where client_id=$1 and id=$2 returning candidates, due_date::text due`,
-        [ctx.clientId, s.step_id, userId, to, `Передан от ${info.user.display_name} (отключён) к ${name}.`]);
+        [ctx.clientId, s.step_id, userId, to, tt('Передан от {display_name} (отключён) к {name}.', { display_name: info.user.display_name, name: name })]);
       if (s.status === 'ACTIVE') await notifyStep(tx, ctx, s.campaign_id, { title: s.step_title, candidates: [to], due: st!.due });
       done.steps++;
     }
   }
   if (info.templates.length) {
-    const to = await target(b.templates_to ?? undefined, 'templates_to', 'кого назвать в шаблонах маршрутов');
-    if (!to) throw required('templates_to', 'Выберите, кто согласует вместо сотрудника в шаблонах маршрутов.');
+    const to = await target(b.templates_to ?? undefined, 'templates_to', tt('кого назвать в шаблонах маршрутов'));
+    if (!to) throw required('templates_to', tt('Выберите, кто согласует вместо сотрудника в шаблонах маршрутов.'));
     for (const t of info.templates) {
       const { rows: [row] } = await tx.query<{ steps: { assignee?: { kind?: string; user_id?: string } }[] }>('select steps from kam.route_template where client_id=$1 and id=$2 for update', [ctx.clientId, t.id]);
       const steps = row!.steps.map((s) => (s.assignee?.kind === 'USER' && s.assignee.user_id === userId ? { ...s, assignee: { ...s.assignee, user_id: to } } : s));

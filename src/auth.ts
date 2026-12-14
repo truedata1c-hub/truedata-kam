@@ -1,6 +1,7 @@
 // Учётные записи и сессии модуля. Вход по паролю — для демо и администрирования; для заказчика основной вход —
 // сквозной из платформы (sso.ts), он создаёт такую же сессию. Модуль изолирован, как auth.ts в MDM.
 
+import { tt } from './i18n.js';
 import { randomBytes, scrypt as scryptCb, timingSafeEqual, createHash, randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { Db } from './db.js';
@@ -25,7 +26,7 @@ export interface Principal {
 }
 
 export async function hashPassword(password: string): Promise<string> {
-  if (password.length < 10) throw new ApiError(422, 'WEAK_PASSWORD', 'Пароль должен быть не короче 10 символов.', {}, 'new_password');
+  if (password.length < 10) throw new ApiError(422, 'WEAK_PASSWORD', tt('Пароль должен быть не короче 10 символов.'), {}, 'new_password');
   const salt = randomBytes(16);
   const key = await scrypt(password, salt, 32, PARAMS);
   return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
@@ -67,7 +68,7 @@ export async function login(db: Db, email: string, password: string, ip = 'unkno
     `select count(*) filter (where email=$1) by_email, count(*) filter (where ip=$2) by_ip
        from kam.login_attempt where not ok and at > now() - interval '${LIMIT_WINDOW}' and (email=$1 or ip=$2)`, [addr, ip]);
   if (Number(fails!.by_email) >= MAX_EMAIL_FAILS || Number(fails!.by_ip) >= MAX_IP_FAILS) {
-    throw new ApiError(429, 'TOO_MANY_ATTEMPTS', 'Слишком много неудачных попыток входа. Повторите через 15 минут или попросите администратора сбросить пароль.');
+    throw new ApiError(429, 'TOO_MANY_ATTEMPTS', tt('Слишком много неудачных попыток входа. Повторите через 15 минут или попросите администратора сбросить пароль.'));
   }
   const { rows } = await db.query<{ id: string; password_hash: string | null; disabled: boolean }>(
     'select id, password_hash, disabled from kam.app_user where email = $1', [addr]);
@@ -75,15 +76,15 @@ export async function login(db: Db, email: string, password: string, ip = 'unkno
   const ok = await verifyPassword(password, u?.password_hash ?? null);
   await db.query('insert into kam.login_attempt(email, ip, ok) values ($1,$2,$3)', [addr, ip, Boolean(u && ok && !u.disabled)]);
   if (Math.random() < 0.02) await db.query("delete from kam.login_attempt where at < now() - interval '1 day'");
-  if (!u || !ok || u.disabled) throw new ApiError(401, 'UNAUTHENTICATED', 'Неверный адрес или пароль.');
+  if (!u || !ok || u.disabled) throw new ApiError(401, 'UNAUTHENTICATED', tt('Неверный адрес или пароль.'));
   return createSession(db, u.id, 'PASSWORD');
 }
 
 /** Смена своего пароля: нужен текущий; остальные сессии пользователя закрываются. */
 export async function changePassword(db: Db, userId: string, currentToken: string | null, current: string, next: string): Promise<void> {
   const { rows } = await db.query<{ password_hash: string | null }>('select password_hash from kam.app_user where id=$1', [userId]);
-  if (!rows[0] || !(await verifyPassword(current, rows[0].password_hash))) throw new ApiError(422, 'WRONG_PASSWORD', 'Текущий пароль указан неверно.', {}, 'current_password');
-  if (current === next) throw new ApiError(422, 'WEAK_PASSWORD', 'Новый пароль должен отличаться от текущего.', {}, 'new_password');
+  if (!rows[0] || !(await verifyPassword(current, rows[0].password_hash))) throw new ApiError(422, 'WRONG_PASSWORD', tt('Текущий пароль указан неверно.'), {}, 'current_password');
+  if (current === next) throw new ApiError(422, 'WEAK_PASSWORD', tt('Новый пароль должен отличаться от текущего.'), {}, 'new_password');
   const hash = await hashPassword(next);
   await db.query('update kam.app_user set password_hash=$2, must_change_password=false where id=$1', [userId, hash]);
   await db.query('delete from kam.session where user_id=$1 and token_hash <> $2', [userId, currentToken ? tokenHash(currentToken) : '']);
@@ -102,7 +103,7 @@ export function temporaryPassword(): string {
 export async function createImpersonationSession(db: Db, adminToken: string, impersonatorId: string, userId: string, clientId: string): Promise<Session> {
   const { rows: [admin] } = await db.query<{ expires_at: Date; via: 'PASSWORD' | 'SSO' }>(
     'select expires_at, via from kam.session where token_hash=$1 and user_id=$2 and impersonator_id is null and expires_at > now()', [tokenHash(adminToken), impersonatorId]);
-  if (!admin) throw new ApiError(401, 'UNAUTHENTICATED', 'Сессия администратора истекла. Войдите заново.');
+  if (!admin) throw new ApiError(401, 'UNAUTHENTICATED', tt('Сессия администратора истекла. Войдите заново.'));
   const token = randomBytes(32).toString('base64url');
   await db.query('insert into kam.session(token_hash, user_id, expires_at, via, impersonator_id, client_id) values ($1,$2,$3,$4,$5,$6)',
     [tokenHash(token), userId, admin.expires_at, admin.via, impersonatorId, clientId]);

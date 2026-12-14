@@ -1,6 +1,7 @@
 // Администрирование клиента (ТЗ §3, §8): конструктор ролей, пользователи и оргструктура, сети и юрлица,
 // бренды, типы кампаний, журнал. Все команды — с журналом в той же транзакции.
 
+import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import { todayIso as today } from './time.js';
 import type { Tx } from './db.js';
@@ -23,7 +24,7 @@ const text = (v: unknown, field: string, max: number, label: string, opt = false
 const date = (v: unknown, field: string, opt = false): string | null => {
   if ((v === undefined || v === null || v === '') && opt) return null;
   if (typeof v !== 'string' || !DATE.test(v) || !Number.isFinite(Date.parse(v)) || new Date(v).toISOString().slice(0, 10) !== v) {
-    throw invalid(field, 'Укажите существующую дату в формате ГГГГ-ММ-ДД.');
+    throw invalid(field, tt('Укажите существующую дату в формате ГГГГ-ММ-ДД.'));
   }
   return v;
 };
@@ -43,13 +44,13 @@ export async function listRoles(ctx: Ctx) {
 }
 
 function roleBody(b: Record<string, unknown>) {
-  const name = text(b.name, 'name', 120, 'Название роли');
-  const description = text(b.description, 'description', 500, 'Описание', true);
+  const name = text(b.name, 'name', 120, tt('Название роли'));
+  const description = text(b.description, 'description', 500, tt('Описание'), true);
   if (!Array.isArray(b.permissions) || !b.permissions.every((p) => (PERMISSIONS as readonly string[]).includes(p as string))) {
-    throw invalid('permissions', 'Такого полномочия нет. Обновите страницу и повторите.');
+    throw invalid('permissions', tt('Такого полномочия нет. Обновите страницу и повторите.'));
   }
   const permissions = [...new Set(b.permissions as Permission[])].sort((a, c) => PERMISSIONS.indexOf(a) - PERMISSIONS.indexOf(c));
-  if (!(SCOPES as readonly string[]).includes(b.scope as string)) throw invalid('scope', 'Выберите область видимости.');
+  if (!(SCOPES as readonly string[]).includes(b.scope as string)) throw invalid('scope', tt('Выберите область видимости.'));
   return { name, description, permissions, scope: b.scope as Scope };
 }
 
@@ -88,7 +89,7 @@ async function ensureOtherAdmin(tx: Tx, ctx: Ctx, o: { roleId?: string; userId?:
        join kam.app_user u on u.id = ur.user_id and not u.disabled
       where ur.client_id = $1 and ($2::uuid is null or r.id <> $2) and ($3::uuid is null or ur.user_id <> $3)`,
     [ctx.clientId, o.roleId ?? null, o.userId ?? null]);
-  if (!rows[0]!.n) throw new ApiError(422, 'LAST_ADMIN', 'В компании должен остаться хотя бы один администратор. Сначала дайте роль администратора другому сотруднику.');
+  if (!rows[0]!.n) throw new ApiError(422, 'LAST_ADMIN', tt('В компании должен остаться хотя бы один администратор. Сначала дайте роль администратора другому сотруднику.'));
 }
 
 // Пользователи и оргструктура ----------------------------------------------
@@ -113,10 +114,10 @@ export async function listUsers(ctx: Ctx) {
 }
 
 async function roleIds(tx: Tx, ctx: Ctx, v: unknown): Promise<string[]> {
-  if (!Array.isArray(v) || !v.every(isUuid)) throw invalid('role_ids', 'Укажите роли.');
+  if (!Array.isArray(v) || !v.every(isUuid)) throw invalid('role_ids', tt('Укажите роли.'));
   const ids = [...new Set(v)];
   const { rows } = await tx.query<{ id: string }>('select id from kam.business_role where client_id=$1 and not archived and id = any($2::uuid[])', [ctx.clientId, ids]);
-  if (rows.length !== ids.length) throw invalid('role_ids', 'Выбранная роль удалена или в архиве. Обновите страницу и выберите другую.');
+  if (rows.length !== ids.length) throw invalid('role_ids', tt('Выбранная роль удалена или в архиве. Обновите страницу и выберите другую.'));
   return ids;
 }
 
@@ -124,17 +125,17 @@ async function roleIds(tx: Tx, ctx: Ctx, v: unknown): Promise<string[]> {
 export async function inviteUser(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) throw invalid('email', 'Укажите адрес почты.');
-  const name = text(b.display_name, 'display_name', 120, 'Имя', true);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) throw invalid('email', tt('Укажите адрес почты.'));
+  const name = text(b.display_name, 'display_name', 120, tt('Имя'), true);
   const roles = await roleIds(tx, ctx, b.role_ids ?? []);
   let user = (await tx.query<{ id: string }>('select id from kam.app_user where email=$1', [email])).rows[0];
   let tempPassword: string | null = null;
   // Учётная запись общая для всех компаний модуля: сотрудника другой компании подключает только администратор TrueData (§13.4).
   if (user && (await tx.query('select 1 from kam.membership where user_id=$1 and client_id<>$2', [user.id, ctx.clientId])).rowCount) {
-    throw new ApiError(409, 'ACCOUNT_IN_USE', 'Эта почта уже используется в другой компании модуля. Подключить её может администратор TrueData.', {}, 'email');
+    throw new ApiError(409, 'ACCOUNT_IN_USE', tt('Эта почта уже используется в другой компании модуля. Подключить её может администратор TrueData.'), {}, 'email');
   }
   if (!user) {
-    if (!name) throw required('display_name', 'Укажите имя сотрудника.');
+    if (!name) throw required('display_name', tt('Укажите имя сотрудника.'));
     // При входе только через платформу пароль модуля не выдаётся: учётная запись найдётся по почте при первом входе.
     const platformOnly = (await tx.query<{ login_mode: string }>('select login_mode from kam.client where id=$1', [ctx.clientId])).rows[0]!.login_mode === 'PLATFORM';
     tempPassword = platformOnly ? null : temporaryPassword();
@@ -143,7 +144,7 @@ export async function inviteUser(tx: Tx, ctx: Ctx, b: Record<string, unknown>): 
       [user.id, email, name, tempPassword ? await hashPassword(tempPassword) : null, Boolean(tempPassword)]);
   }
   const m = (await tx.query('select active from kam.membership where client_id=$1 and user_id=$2', [ctx.clientId, user.id])).rows[0];
-  if (m?.active) throw new ApiError(422, 'ALREADY_MEMBER', 'Сотрудник с этой почтой уже есть в списке.', {}, 'email');
+  if (m?.active) throw new ApiError(422, 'ALREADY_MEMBER', tt('Сотрудник с этой почтой уже есть в списке.'), {}, 'email');
   if (m) await tx.query('update kam.membership set active=true where client_id=$1 and user_id=$2', [ctx.clientId, user.id]);
   else await tx.query('insert into kam.membership(client_id, user_id) values ($1,$2)', [ctx.clientId, user.id]);
   for (const r of roles) await tx.query('insert into kam.user_business_role(client_id, user_id, role_id) values ($1,$2,$3) on conflict do nothing', [ctx.clientId, user.id, r]);
@@ -162,11 +163,11 @@ async function lockMember(tx: Tx, ctx: Ctx, userId: string) {
 export async function updateUser(tx: Tx, ctx: Ctx, userId: string, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   const m = await lockMember(tx, ctx, userId);
-  if ('email' in b) throw invalid('email', 'Почту для входа изменить нельзя: по ней сотрудник входит в систему.');
+  if ('email' in b) throw invalid('email', tt('Почту для входа изменить нельзя: по ней сотрудник входит в систему.'));
   let before: { display_name: string } | undefined;
   const after: Record<string, unknown> = {};
   if (b.display_name !== undefined) {
-    const name = text(b.display_name, 'display_name', 120, 'Имя');
+    const name = text(b.display_name, 'display_name', 120, tt('Имя'));
     const { rows: [profile] } = await tx.query<{ display_name: string }>(
       'select display_name from kam.employee_profile where client_id=$1 and id=$2', [ctx.clientId, userId]);
     if (profile!.display_name !== name) {
@@ -185,14 +186,14 @@ export async function updateUser(tx: Tx, ctx: Ctx, userId: string, b: Record<str
     if (!Array.isArray(b.brand_ids) || !b.brand_ids.every(isUuid)) throw malformed('brand_ids');
     const ids = [...new Set(b.brand_ids)];
     const ok = await tx.query('select id from kam.brand where client_id=$1 and id = any($2::uuid[])', [ctx.clientId, ids]);
-    if (ok.rowCount !== ids.length) throw invalid('brand_ids', 'Выбранный бренд удалён или в архиве. Обновите страницу.');
+    if (ok.rowCount !== ids.length) throw invalid('brand_ids', tt('Выбранный бренд удалён или в архиве. Обновите страницу.'));
     await tx.query('delete from kam.user_brand where client_id=$1 and user_id=$2', [ctx.clientId, userId]);
     for (const id of ids) await tx.query('insert into kam.user_brand(client_id, user_id, brand_id) values ($1,$2,$3)', [ctx.clientId, userId, id]);
     after.brand_ids = ids;
   }
   if (b.active !== undefined) {
     const active = Boolean(b.active);
-    if (!active && userId === ctx.principal.userId) throw new ApiError(422, 'SELF_DISABLE', 'Свою учётную запись отключить нельзя — это может сделать другой администратор.');
+    if (!active && userId === ctx.principal.userId) throw new ApiError(422, 'SELF_DISABLE', tt('Свою учётную запись отключить нельзя — это может сделать другой администратор.'));
     if (active !== m.active) await tx.query('update kam.membership set active=$3 where client_id=$1 and user_id=$2', [ctx.clientId, userId, active]);
     after.active = active;
   }
@@ -215,9 +216,9 @@ export async function resetPassword(tx: Tx, ctx: Ctx, userId: string): Promise<C
             exists (select 1 from kam.external_identity x where x.user_id = u.id) sso
        from kam.app_user u where u.id = $1 for update`, [userId, ctx.clientId])).rows[0]!;
   const mode = (await tx.query<{ login_mode: string }>('select login_mode from kam.client where id=$1', [ctx.clientId])).rows[0]!.login_mode;
-  if (mode === 'PLATFORM') throw new ApiError(422, 'PLATFORM_ONLY', 'В компании вход только через платформу, поэтому пароль модуля сотрудникам не выдаётся.');
-  if (u.others) throw new ApiError(422, 'USER_SHARED', 'Сотрудник работает и в других компаниях модуля, поэтому его пароль сбрасывает администратор TrueData.');
-  if (u.sso) throw new ApiError(422, 'SSO_USER', 'Сотрудник входит через платформу, поэтому пароль модуля ему не нужен.');
+  if (mode === 'PLATFORM') throw new ApiError(422, 'PLATFORM_ONLY', tt('В компании вход только через платформу, поэтому пароль модуля сотрудникам не выдаётся.'));
+  if (u.others) throw new ApiError(422, 'USER_SHARED', tt('Сотрудник работает и в других компаниях модуля, поэтому его пароль сбрасывает администратор TrueData.'));
+  if (u.sso) throw new ApiError(422, 'SSO_USER', tt('Сотрудник входит через платформу, поэтому пароль модуля ему не нужен.'));
   const temp = temporaryPassword();
   await tx.query('update kam.app_user set password_hash=$2, must_change_password=true where id=$1', [userId, await hashPassword(temp)]);
   await tx.query("delete from kam.session where user_id=$1 and via='PASSWORD'", [userId]);
@@ -232,8 +233,8 @@ export async function setManager(tx: Tx, ctx: Ctx, userId: string, b: Record<str
   const from = date(b.from, 'from', true) ?? today();
   const managerId = b.manager_id === null || b.manager_id === undefined || b.manager_id === '' ? null : b.manager_id;
   if (managerId !== null) {
-    if (!isUuid(managerId)) throw invalid('manager_id', 'Выберите руководителя.');
-    if (managerId === userId) throw invalid('manager_id', 'Сотрудник не может быть своим руководителем.');
+    if (!isUuid(managerId)) throw invalid('manager_id', tt('Выберите руководителя.'));
+    if (managerId === userId) throw invalid('manager_id', tt('Сотрудник не может быть своим руководителем.'));
     await lockMember(tx, ctx, managerId);
     // Цикл в цепочке: руководитель не может быть подчинённым сотрудника.
     const { rowCount } = await tx.query(
@@ -241,7 +242,7 @@ export async function setManager(tx: Tx, ctx: Ctx, userId: string, b: Record<str
          select m.manager_id, up.depth + 1 from kam.user_manager m join up on m.user_id = up.id
           where m.client_id = $1 and m.valid @> $4::date and up.depth < 30)
        select 1 from up where id = $3`, [ctx.clientId, managerId, userId, from]);
-    if (rowCount) throw invalid('manager_id', 'Руководитель не может находиться в подчинении у сотрудника, а выбранный подчиняется ему. Выберите другого руководителя.', 'MANAGER_CYCLE');
+    if (rowCount) throw invalid('manager_id', tt('Руководитель не может находиться в подчинении у сотрудника, а выбранный подчиняется ему. Выберите другого руководителя.'), 'MANAGER_CYCLE');
   }
   await tx.query(
     `update kam.user_manager set valid = daterange(lower(valid), $3::date, '[)')
@@ -258,24 +259,24 @@ export async function setManager(tx: Tx, ctx: Ctx, userId: string, b: Record<str
 export async function addAssignment(tx: Tx, ctx: Ctx, userId: string, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   await lockMember(tx, ctx, userId);
-  if (!isUuid(b.network_id)) throw required('network_id', 'Выберите сеть.');
+  if (!isUuid(b.network_id)) throw required('network_id', tt('Выберите сеть.'));
   const from = date(b.from, 'from', true) ?? today();
   const to = date(b.to, 'to', true);
-  if (to && to < from) throw invalid('to', 'Дата окончания раньше даты начала.');
+  if (to && to < from) throw invalid('to', tt('Дата окончания раньше даты начала.'));
   // Два администратора могут назначать одну сеть одновременно. Второй увидит имя первого назначенного КАМа.
   const { rows: [network] } = await tx.query<{ name: string }>(
     'select name from kam.network where client_id=$1 and id=$2 and not archived for update', [ctx.clientId, b.network_id]);
-  if (!network) throw invalid('network_id', 'Выбранная сеть удалена или в архиве. Обновите страницу.');
+  if (!network) throw invalid('network_id', tt('Выбранная сеть удалена или в архиве. Обновите страницу.'));
   const { rows: [holder] } = await tx.query<{ user_id: string; display_name: string; ended: boolean }>(
     `select a.user_id, u.display_name, coalesce(upper(a.valid) <= current_date, false) as ended
        from kam.kam_assignment a join kam.employee_profile u on u.client_id = a.client_id and u.id = a.user_id
       where a.client_id=$1 and a.network_id=$2 and a.valid && daterange($3::date, $4::date, '[]')
       order by lower(a.valid) limit 1`, [ctx.clientId, b.network_id, from, to]);
   if (holder) {
-    if (holder.user_id === userId) throw invalid('network_id', 'Сотрудник уже закреплён за этой сетью на эти даты.', 'PERIOD_OVERLAP');
-    const next = holder.ended ? 'Выберите даты после окончания этого закрепления.' : 'Сначала открепите сеть в карточке этого сотрудника.';
+    if (holder.user_id === userId) throw invalid('network_id', tt('Сотрудник уже закреплён за этой сетью на эти даты.'), 'PERIOD_OVERLAP');
+    const next = holder.ended ? tt('Выберите даты после окончания этого закрепления.') : tt('Сначала открепите сеть в карточке этого сотрудника.');
     throw new ApiError(409, 'NETWORK_ALREADY_ASSIGNED',
-      `На выбранные даты сеть «${network.name}» уже закреплена. Ответственный КАМ — ${holder.display_name}. ${next}`,
+      tt('На выбранные даты сеть «{name}» уже закреплена. Ответственный КАМ — {display_name}. {next}', { name: network.name, display_name: holder.display_name, next: next }),
       { user_id: holder.user_id, display_name: holder.display_name }, 'network_id');
   }
   const id = randomUUID();
@@ -298,7 +299,7 @@ export async function endAssignment(tx: Tx, ctx: Ctx, assignmentId: string, b: R
        from kam.kam_assignment where client_id=$1 and id=$2 for update`, [ctx.clientId, assignmentId]);
   if (!a) throw notFound();
   const from = requested ?? a.today;
-  if (from < a.today) throw invalid('from', 'Дата открепления не может быть в прошлом: выберите сегодня или более позднюю дату.');
+  if (from < a.today) throw invalid('from', tt('Дата открепления не может быть в прошлом: выберите сегодня или более позднюю дату.'));
   if (a.end_exclusive && a.end_exclusive <= from) return { status: 200, body: { id: assignmentId } };
   if (from <= a.start) await tx.query('delete from kam.kam_assignment where client_id=$1 and id=$2', [ctx.clientId, assignmentId]);
   else await tx.query(`update kam.kam_assignment set valid = daterange(lower(valid), $3::date, '[)') where client_id=$1 and id=$2`, [ctx.clientId, assignmentId, from]);
@@ -334,15 +335,15 @@ function regionsOf(v: unknown): string[] {
 async function checkRegions(tx: Tx, ctx: Ctx, regions: string[], keep: string[] = []) {
   const known = new Set((await companyRegions(tx, ctx.clientId)).map((r) => r.name));
   const bad = regions.filter((r) => !known.has(r) && !keep.includes(r));
-  if (bad.length) throw invalid('regions', `Регион «${bad[0]}» не найден в справочнике. Выберите регион из списка.`);
+  if (bad.length) throw invalid('regions', tt('Регион «{p0}» не найден в справочнике. Выберите регион из списка.', { p0: bad[0] }));
 }
 
 export async function saveNetwork(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  const name = text(b.name, 'name', 200, 'Название сети');
+  const name = text(b.name, 'name', 200, tt('Название сети'));
   const regions = regionsOf(b.regions);
   const groupId = b.group_id ? b.group_id : null;
-  if (groupId !== null && !isUuid(groupId)) throw invalid('group_id', 'Выбранная группа сетей удалена. Обновите страницу.');
+  if (groupId !== null && !isUuid(groupId)) throw invalid('group_id', tt('Выбранная группа сетей удалена. Обновите страницу.'));
   if (id === null) {
     await checkRegions(tx, ctx, regions);
     const nid = randomUUID();
@@ -362,7 +363,7 @@ export async function saveNetwork(tx: Tx, ctx: Ctx, id: string | null, b: Record
 
 export async function saveGroup(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  const name = text(b.name, 'name', 120, 'Название группы');
+  const name = text(b.name, 'name', 120, tt('Название группы'));
   const id = randomUUID();
   await tx.query('insert into kam.network_group(client_id, id, name) values ($1,$2,$3)', [ctx.clientId, id, name]);
   await audit(tx, ctx, { entityType: 'network_group', entityId: id, action: 'CREATE', after: { name } });
@@ -374,7 +375,7 @@ export async function saveLegalEntity(tx: Tx, ctx: Ctx, networkId: string, id: s
   if (!isUuid(networkId)) throw notFound();
   const net = (await tx.query('select 1 from kam.network where client_id=$1 and id=$2', [ctx.clientId, networkId])).rowCount;
   if (!net) throw notFound();
-  const name = text(b.name, 'name', 250, 'Название юрлица');
+  const name = text(b.name, 'name', 250, tt('Название юрлица'));
   if (id === null) {
     const inn = typeof b.inn === 'string' ? b.inn.replace(/\s/g, '') : '';
     const country = (await tx.query<{ country: Country }>('select country from kam.client where id=$1', [ctx.clientId])).rows[0]!.country;
@@ -397,7 +398,7 @@ export async function saveLegalEntity(tx: Tx, ctx: Ctx, networkId: string, id: s
 
 /** Компания с MDM: бренды и SKU только из MDM (решение Сергея 12.12.2026, ТЗ §14). */
 export async function requireOwnCatalog(q: Pick<Tx, 'query'>, clientId: string): Promise<void> {
-  if (await catalogManaged(q, clientId)) throw new ApiError(409, 'MDM_MANAGED', 'Бренды и SKU этой компании ведутся в MDM. Измените их в MDM и выпустите справочник — модуль обновится при проверке подключения или ночью.');
+  if (await catalogManaged(q, clientId)) throw new ApiError(409, 'MDM_MANAGED', tt('Бренды и SKU этой компании ведутся в MDM. Измените их в MDM и выпустите справочник — модуль обновится при проверке подключения или ночью.'));
 }
 
 export async function listBrands(ctx: Ctx) {
@@ -420,7 +421,7 @@ export async function listBrands(ctx: Ctx) {
 export async function saveBrand(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   await requireOwnCatalog(tx, ctx.clientId);
-  const name = text(b.name, 'name', 120, 'Название бренда');
+  const name = text(b.name, 'name', 120, tt('Название бренда'));
   if (id === null) {
     const bid = randomUUID();
     await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [ctx.clientId, bid, name]);
@@ -451,13 +452,13 @@ export async function listTypes(ctx: Ctx) {
 
 export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  const name = text(b.name, 'name', 120, 'Название типа');
-  if (!(PERIOD_SPLITS as readonly string[]).includes(b.period_split as string)) throw invalid('period_split', 'Выберите деление периода.');
+  const name = text(b.name, 'name', 120, tt('Название типа'));
+  if (!(PERIOD_SPLITS as readonly string[]).includes(b.period_split as string)) throw invalid('period_split', tt('Выберите деление периода.'));
   const days = Number(b.control_days ?? 14);
-  if (!Number.isInteger(days) || days < 0 || days > 365) throw invalid('control_days', 'Укажите число дней от 0 до 365.');
+  if (!Number.isInteger(days) || days < 0 || days > 365) throw invalid('control_days', tt('Укажите число дней от 0 до 365.'));
   const sort = Number.isInteger(b.sort_order) ? Number(b.sort_order) : 0;
   // ТЗ v0.3: поведение типа — самостоятельная, дополняет или пересматривает базовую кампанию.
-  if (b.link_mode !== undefined && !['STANDALONE', 'ADDS', 'REVISES'].includes(b.link_mode as string)) throw invalid('link_mode', 'Выберите поведение типа.');
+  if (b.link_mode !== undefined && !['STANDALONE', 'ADDS', 'REVISES'].includes(b.link_mode as string)) throw invalid('link_mode', tt('Выберите поведение типа.'));
   if (id === null) {
     const tid = randomUUID();
     await tx.query('insert into kam.campaign_type(client_id, id, name, period_split, control_days, sort_order, one_per_period, link_mode) values ($1,$2,$3,$4,$5,$6,$7,$8)',
@@ -471,7 +472,7 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
   // Деление периода задаёт столбцы разбивки версий: менять его у используемого типа нельзя.
   if (before.period_split !== b.period_split) {
     const used = (await tx.query('select 1 from kam.campaign where client_id=$1 and type_id=$2 limit 1', [ctx.clientId, id])).rowCount;
-    if (used) throw invalid('period_split', 'Тип уже используется в кампаниях, поэтому «Суммы в предложении» менять нельзя. Создайте новый тип.', 'TYPE_IN_USE');
+    if (used) throw invalid('period_split', tt('Тип уже используется в кампаниях, поэтому «Суммы в предложении» менять нельзя. Создайте новый тип.'), 'TYPE_IN_USE');
   }
   const archived = b.archived === undefined ? before.archived : Boolean(b.archived);
   // Без поля в запросе (перестановка порядка) правило не меняется.
@@ -480,7 +481,7 @@ export async function saveType(tx: Tx, ctx: Ctx, id: string | null, b: Record<st
   // Поведение задаёт, есть ли у кампаний базовая: у используемого типа его не меняем, иначе связи разойдутся.
   if (mode !== before.link_mode) {
     const used = (await tx.query('select 1 from kam.campaign where client_id=$1 and type_id=$2 limit 1', [ctx.clientId, id])).rowCount;
-    if (used) throw invalid('link_mode', 'Тип уже используется в кампаниях, поэтому поведение менять нельзя. Создайте новый тип.', 'TYPE_IN_USE');
+    if (used) throw invalid('link_mode', tt('Тип уже используется в кампаниях, поэтому поведение менять нельзя. Создайте новый тип.'), 'TYPE_IN_USE');
   }
   await tx.query('update kam.campaign_type set name=$3, period_split=$4, control_days=$5, archived=$6, sort_order=$7, one_per_period=$8, link_mode=$9 where client_id=$1 and id=$2',
     [ctx.clientId, id, name, b.period_split, days, archived, sort, one, mode]);

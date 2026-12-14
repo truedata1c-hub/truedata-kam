@@ -1,5 +1,6 @@
 // Работа с сетью (ТЗ §7): контакты сети, активности кампании, переписка с упоминаниями.
 
+import { trMap, tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, malformed, notFound, required, requiredLabel, tooLong } from './errors.js';
@@ -56,9 +57,9 @@ export async function listContacts(ctx: Ctx, networkId: string) {
 }
 
 function contactBody(b: Record<string, unknown>) {
-  const email = str(b.email, 'email', 320, 'Почта');
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid('email', 'Проверьте адрес почты: например, name@company.ru.');
-  return { name: str(b.name, 'name', 120, 'Имя', true), position: str(b.position, 'position', 120, 'Должность в сети'), phone: str(b.phone, 'phone', 40, 'Телефон'), email, note: str(b.note, 'note', 500, 'Заметка'), is_key: Boolean(b.is_key) };
+  const email = str(b.email, 'email', 320, tt('Почта'));
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw invalid('email', tt('Проверьте адрес почты: например, name@company.ru.'));
+  return { name: str(b.name, 'name', 120, tt('Имя'), true), position: str(b.position, 'position', 120, tt('Должность в сети')), phone: str(b.phone, 'phone', 40, tt('Телефон')), email, note: str(b.note, 'note', 500, tt('Заметка')), is_key: Boolean(b.is_key) };
 }
 
 export async function saveContact(tx: Tx, ctx: Ctx, networkId: string | null, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
@@ -71,7 +72,7 @@ export async function saveContact(tx: Tx, ctx: Ctx, networkId: string | null, id
   if (!isUuid(net)) throw notFound();
   await tx.query('select id from kam.network where client_id=$1 and id=$2 for share', [ctx.clientId, net]);
   const a = await networkAccess(tx, ctx, net);
-  if (!a.edit) throw forbidden('Контакты сети ведут закреплённые КАМ и их руководители.');
+  if (!a.edit) throw forbidden(tt('Контакты сети ведут закреплённые КАМ и их руководители.'));
   if (id) {
     before = (await tx.query('select network_id, name, position, phone, email, note, is_key, archived_at from kam.network_contact where client_id=$1 and id=$2 for update', [ctx.clientId, id])).rows[0];
     if (!before) throw notFound();
@@ -98,7 +99,7 @@ export async function saveContact(tx: Tx, ctx: Ctx, networkId: string | null, id
 // Активности кампании ------------------------------------------------------------------
 
 export const ACTIVITY_KINDS = ['MEETING', 'CALL', 'EMAIL'] as const;
-const KIND_LABEL: Record<string, string> = { MEETING: 'Встреча', CALL: 'Звонок', EMAIL: 'Письмо' };
+const KIND_LABEL: Record<string, string> = trMap({ MEETING: 'Встреча', CALL: 'Звонок', EMAIL: 'Письмо' });
 
 export async function listActivities(ctx: Ctx, campaignId: string) {
   const c = await campaignOf(ctx.db, ctx, campaignId);
@@ -115,7 +116,7 @@ export async function saveActivity(tx: Tx, ctx: Ctx, campaignId: string, id: str
   await lockCampaignRecord(tx, ctx.clientId, campaignId);
   const c = await campaignOf(tx, ctx, campaignId);
   if (!canEditFor(ctx, c.owner_id, c.last_owner_id)) throw forbidden();
-  if (['CANCELLED', 'CLOSED'].includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', 'Кампания отменена или завершена.');
+  if (['CANCELLED', 'CLOSED'].includes(c.stage)) throw new ApiError(409, 'STAGE_LOCKED', tt('Кампания отменена или завершена.'));
   let before: { status: string } | undefined;
   if (id) {
     if (!isUuid(id)) throw notFound();
@@ -123,20 +124,20 @@ export async function saveActivity(tx: Tx, ctx: Ctx, campaignId: string, id: str
     if (!before) throw notFound();
   }
   const kind = b.kind;
-  if (typeof kind !== 'string' || !(ACTIVITY_KINDS as readonly string[]).includes(kind)) throw invalid('kind', 'Выберите формат: встреча, звонок или письмо.');
+  if (typeof kind !== 'string' || !(ACTIVITY_KINDS as readonly string[]).includes(kind)) throw invalid('kind', tt('Выберите формат: встреча, звонок или письмо.'));
   const at = typeof b.at === 'string' ? new Date(b.at) : null;
-  if (!at || Number.isNaN(at.getTime())) throw invalid('at', 'Укажите дату и время.');
+  if (!at || Number.isNaN(at.getTime())) throw invalid('at', tt('Укажите дату и время.'));
   const status = b.status ?? 'PLANNED';
-  if (status !== 'PLANNED' && status !== 'DONE' && status !== 'CANCELLED') throw invalid('status', 'Выберите статус активности.');
-  const purpose = str(b.purpose, 'purpose', 1000, 'Цель');
-  const outcome = str(b.outcome, 'outcome', 2000, 'Итог');
-  if (status === 'DONE' && !outcome) throw required('outcome', 'Опишите итог завершённой активности.');
-  if (status === 'PLANNED' && !purpose) throw required('purpose', 'Укажите цель активности.');
+  if (status !== 'PLANNED' && status !== 'DONE' && status !== 'CANCELLED') throw invalid('status', tt('Выберите статус активности.'));
+  const purpose = str(b.purpose, 'purpose', 1000, tt('Цель'));
+  const outcome = str(b.outcome, 'outcome', 2000, tt('Итог'));
+  if (status === 'DONE' && !outcome) throw required('outcome', tt('Опишите итог завершённой активности.'));
+  if (status === 'PLANNED' && !purpose) throw required('purpose', tt('Укажите цель активности.'));
   let contact: string | null = null;
   if (b.contact_id) {
-    if (!isUuid(b.contact_id)) throw invalid('contact_id', 'Выберите контакт из списка.');
+    if (!isUuid(b.contact_id)) throw invalid('contact_id', tt('Выберите контакт из списка.'));
     const ok = (await tx.query('select 1 from kam.network_contact where client_id=$1 and id=$2 and network_id=$3', [ctx.clientId, b.contact_id, c.network_id])).rowCount;
-    if (!ok) throw invalid('contact_id', 'Контакт не относится к сети кампании.');
+    if (!ok) throw invalid('contact_id', tt('Контакт не относится к сети кампании.'));
     contact = b.contact_id;
   }
   const newId = id ?? randomUUID();
@@ -190,13 +191,13 @@ export async function listComments(ctx: Ctx, campaignId: string) {
 export async function addComment(tx: Tx, ctx: Ctx, campaignId: string, b: Record<string, unknown>): Promise<CommandResult> {
   await lockCampaignRecord(tx, ctx.clientId, campaignId);
   const c = await campaignOf(tx, ctx, campaignId);
-  const body = str(b.body, 'body', 4000, 'Комментарий', true);
+  const body = str(b.body, 'body', 4000, tt('Комментарий'), true);
   const ids = Array.isArray(b.mention_ids) ? [...new Set(b.mention_ids)] : [];
   if (!ids.every(isUuid)) throw malformed('mention_ids');
   let mentions: string[] = [];
   if (ids.length) {
     const allowed = new Set((await participants(tx, ctx, campaignId)).map((p) => p.id));
-    if (!ids.every((x) => allowed.has(x as string))) throw invalid('mention_ids', 'Упомянуть можно только участника, который видит кампанию.');
+    if (!ids.every((x) => allowed.has(x as string))) throw invalid('mention_ids', tt('Упомянуть можно только участника, который видит кампанию.'));
     mentions = ids as string[];
   }
   const id = randomUUID();
@@ -204,7 +205,7 @@ export async function addComment(tx: Tx, ctx: Ctx, campaignId: string, b: Record
     [ctx.clientId, id, campaignId, ctx.principal.userId, body, mentions]);
   if (mentions.length) {
     await notify(tx, ctx.clientId, { kind: 'MENTION', users: mentions, campaignId, actorId: ctx.principal.userId,
-      title: `Вас упомянули в переписке: ${c.network} — ${c.title}`, body: `${ctx.principal.displayName}: ${body.slice(0, 480)}` });
+      title: tt('Вас упомянули в переписке: {network} — {title}', { network: c.network, title: c.title }), body: `${ctx.principal.displayName}: ${body.slice(0, 480)}` });
   }
   return { status: 201, body: { id } };
 }

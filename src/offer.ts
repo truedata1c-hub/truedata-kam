@@ -2,6 +2,7 @@
 // справочник SKU, справочники цен, профиль предложения компании и расчёт позиций версии в упаковках и процентах.
 // Деньги (оборот, инвестиции) считаются всегда — маршруты, допуски, ROI и аналитика от профиля не зависят.
 
+import { headerIs, tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import type { FastifyRequest } from 'fastify';
@@ -35,10 +36,10 @@ const text = (v: unknown, field: string, max: number, label: string, opt = false
 export async function saveOfferProfile(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   const p = normalizeOfferProfile(b);
-  if (p.volume === 'QTY' && p.rows !== 'SKU') throw invalid('volume', 'Объём в упаковках возможен только при строках по SKU: цены заданы для SKU, а не для бренда.', 'QTY_NEEDS_SKU');
+  if (p.volume === 'QTY' && p.rows !== 'SKU') throw invalid('volume', tt('Объём в упаковках возможен только при строках по SKU: цены заданы для SKU, а не для бренда.'), 'QTY_NEEDS_SKU');
   if (p.volume === 'QTY') {
     const main = (await tx.query('select 1 from kam.price_list where client_id=$1 and is_main', [ctx.clientId])).rowCount;
-    if (!main) throw invalid('volume', 'Для объёма в упаковках нужен основной справочник цен. Загрузите справочник и отметьте его основным.', 'NO_MAIN_PRICE_LIST');
+    if (!main) throw invalid('volume', tt('Для объёма в упаковках нужен основной справочник цен. Загрузите справочник и отметьте его основным.'), 'NO_MAIN_PRICE_LIST');
   }
   const before = await offerProfile(tx, ctx.clientId);
   await writeSetting(tx, ctx.clientId, 'offer_profile', p);
@@ -60,11 +61,11 @@ export async function listSkus(ctx: Ctx) {
 export async function saveSku(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   await requireOwnCatalog(tx, ctx.clientId);
-  const name = text(b.name, 'name', 200, 'Название SKU');
-  const code = text(b.code, 'code', 64, 'Код', true) || null;
-  if (!isUuid(b.brand_id)) throw requiredLabel('brand_id', 'Бренд');
+  const name = text(b.name, 'name', 200, tt('Название SKU'));
+  const code = text(b.code, 'code', 64, tt('Код'), true) || null;
+  if (!isUuid(b.brand_id)) throw requiredLabel('brand_id', tt('Бренд'));
   const brand = (await tx.query('select 1 from kam.brand where client_id=$1 and id=$2 and not archived', [ctx.clientId, b.brand_id])).rowCount;
-  if (!brand) throw invalid('brand_id', 'Бренд удалён или в архиве. Выберите другой.');
+  if (!brand) throw invalid('brand_id', tt('Бренд удалён или в архиве. Выберите другой.'));
   try {
     if (id === null) {
       const sid = randomUUID();
@@ -79,13 +80,13 @@ export async function saveSku(tx: Tx, ctx: Ctx, id: string | null, b: Record<str
     // Бренд SKU не меняется, если SKU уже есть в версиях: версии неизменяемы, а итоги по бренду считаются по ним.
     if (b.brand_id !== before.brand_id) {
       const used = (await tx.query('select 1 from kam.offer_version_cell where client_id=$1 and sku_id=$2 limit 1', [ctx.clientId, id])).rowCount;
-      if (used) throw invalid('brand_id', 'SKU уже есть в версиях предложений — бренд изменить нельзя. Заведите новый SKU и перенесите старый в архив.', 'SKU_IN_USE');
+      if (used) throw invalid('brand_id', tt('SKU уже есть в версиях предложений — бренд изменить нельзя. Заведите новый SKU и перенесите старый в архив.'), 'SKU_IN_USE');
     }
     await tx.query('update kam.sku set brand_id=$3, code=$4, name=$5, archived=$6 where client_id=$1 and id=$2', [ctx.clientId, id, b.brand_id, code, name, archived]);
     await audit(tx, ctx, { entityType: 'sku', entityId: id, action: 'UPDATE', before, after: { brand_id: b.brand_id, code, name, archived } });
     return { status: 200, body: { id } };
   } catch (e) {
-    if ((e as { code?: string }).code === '23505') throw invalid(code ? 'code' : 'name', code ? `SKU с кодом «${code}» уже есть.` : `У бренда уже есть SKU «${name}».`, 'SKU_DUPLICATE');
+    if ((e as { code?: string }).code === '23505') throw invalid(code ? 'code' : 'name', code ? tt('SKU с кодом «{code}» уже есть.', { code: code }) : tt('У бренда уже есть SKU «{name}».', { name: name }), 'SKU_DUPLICATE');
     throw e;
   }
 }
@@ -108,22 +109,22 @@ const cellNum = (v: ExcelJS.CellValue): number | null | 'bad' => {
 };
 
 async function readSheet(req: FastifyRequest): Promise<{ ws: ExcelJS.Worksheet; fields: Record<string, unknown> }> {
-  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', 'Не удалось загрузить файл. Выберите файл и повторите.');
+  if (!req.isMultipart()) throw new ApiError(415, 'MULTIPART_REQUIRED', tt('Не удалось загрузить файл. Выберите файл и повторите.'));
   const part = await req.file({ limits: { fileSize: 10 * 1024 * 1024, files: 1, fields: 3 } });
-  if (!part) throw required('file', 'Выберите файл.');
+  if (!part) throw required('file', tt('Выберите файл.'));
   const buf = await part.toBuffer();
-  if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', 'Файл больше 10 МБ. Выберите файл меньшего размера.', {}, 'file');
+  if (part.file.truncated) throw new ApiError(413, 'FILE_TOO_LARGE', tt('Файл больше 10 МБ. Выберите файл меньшего размера.'), {}, 'file');
   const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { throw invalid('file', 'Файл не читается как Excel (.xlsx).', 'BAD_FILE'); }
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { throw invalid('file', tt('Файл не читается как Excel (.xlsx).'), 'BAD_FILE'); }
   const ws = wb.worksheets[0];
-  if (!ws) throw invalid('file', 'В файле нет листов.', 'BAD_FILE');
+  if (!ws) throw invalid('file', tt('В файле нет листов.'), 'BAD_FILE');
   const fields: Record<string, unknown> = {};
   for (const [k, f] of Object.entries(part.fields)) fields[k] = (f as { value?: unknown } | undefined)?.value;
   return { ws, fields };
 }
 
 const importErrors = (issues: Issue[]): CommandResult => ({
-  status: 422, body: { error: { code: 'IMPORT_ERRORS', message: `Найдено ошибок: ${issues.length}. Данные не изменены.`, field: 'file', details: { issues: issues.slice(0, 200) } } },
+  status: 422, body: { error: { code: 'IMPORT_ERRORS', message: tt('Найдено ошибок: {issues}. Данные не изменены.', { issues: issues.length }), field: 'file', details: { issues: issues.slice(0, 200) } } },
 });
 
 /** Импорт SKU: столбцы «Бренд», «SKU», «Код». Новые добавляются, найденные по коду (или бренду и названию) обновляются. */
@@ -132,7 +133,7 @@ export async function importSkus(ctx: Ctx, req: FastifyRequest): Promise<Command
   await requireOwnCatalog(ctx.db, ctx.clientId);
   const { ws } = await readSheet(req);
   const head = [1, 2, 3].map((i) => cellText(ws.getRow(1).getCell(i).value).toLowerCase());
-  if (head[0] !== 'бренд' || head[1] !== 'sku') return importErrors([{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: Бренд, SKU, Код.' }]);
+  if (!headerIs(head[0]!, 'Бренд') || head[1] !== 'sku') return importErrors([{ row: 1, column: '', message: tt('Первая строка должна содержать столбцы: Бренд, SKU, Код.') }]);
   const brands = new Map((await ctx.db.query<{ id: string; name: string }>('select id, name from kam.brand where client_id=$1 and not archived', [ctx.clientId])).rows.map((r) => [r.name.toLowerCase(), r.id]));
   const issues: Issue[] = [];
   const rows: { brand_id: string; name: string; code: string | null; row: number }[] = [];
@@ -142,18 +143,18 @@ export async function importSkus(ctx: Ctx, req: FastifyRequest): Promise<Command
     const brand = cellText(row.getCell(1).value), name = cellText(row.getCell(2).value).replace(/\s+/g, ' '), code = cellText(row.getCell(3).value) || null;
     if (!brand && !name && !code) return;
     const bid = brands.get(brand.toLowerCase());
-    if (!brand) issues.push({ row: r, column: 'A', message: 'Не указан бренд.' });
-    else if (!bid) issues.push({ row: r, column: 'A', message: `Бренд «${brand}» не найден. Сначала добавьте его в «Бренды».` });
-    if (!name) issues.push({ row: r, column: 'B', message: 'Не указано название SKU.' });
-    if (name.length > 200) issues.push({ row: r, column: 'B', message: 'Название длиннее 200 символов.' });
-    if (code && code.length > 64) issues.push({ row: r, column: 'C', message: 'Код длиннее 64 символов.' });
-    if (code && seenCode.has(code.toLowerCase())) issues.push({ row: r, column: 'C', message: `Код «${code}» уже есть выше.` });
-    if (bid && name && seenName.has(`${bid}|${name.toLowerCase()}`)) issues.push({ row: r, column: 'B', message: 'Этот SKU бренда уже есть выше.' });
+    if (!brand) issues.push({ row: r, column: 'A', message: tt('Не указан бренд.') });
+    else if (!bid) issues.push({ row: r, column: 'A', message: tt('Бренд «{brand}» не найден. Сначала добавьте его в «Бренды».', { brand: brand }) });
+    if (!name) issues.push({ row: r, column: 'B', message: tt('Не указано название SKU.') });
+    if (name.length > 200) issues.push({ row: r, column: 'B', message: tt('Название длиннее 200 символов.') });
+    if (code && code.length > 64) issues.push({ row: r, column: 'C', message: tt('Код длиннее 64 символов.') });
+    if (code && seenCode.has(code.toLowerCase())) issues.push({ row: r, column: 'C', message: tt('Код «{code}» уже есть выше.', { code: code }) });
+    if (bid && name && seenName.has(`${bid}|${name.toLowerCase()}`)) issues.push({ row: r, column: 'B', message: tt('Этот SKU бренда уже есть выше.') });
     if (code) seenCode.add(code.toLowerCase());
     if (bid && name) { seenName.add(`${bid}|${name.toLowerCase()}`); rows.push({ brand_id: bid, name, code, row: r }); }
   });
   if (issues.length) return importErrors(issues);
-  if (!rows.length) throw invalid('file', 'В файле нет строк с SKU.', 'EMPTY_IMPORT');
+  if (!rows.length) throw invalid('file', tt('В файле нет строк с SKU.'), 'EMPTY_IMPORT');
   return withTx(ctx.db, async (tx) => {
     const cur = (await tx.query<{ id: string; brand_id: string; code: string | null; name: string }>('select id, brand_id, code, name from kam.sku where client_id=$1 and not archived', [ctx.clientId])).rows;
     const byCode = new Map(cur.filter((s) => s.code).map((s) => [s.code!.toLowerCase(), s]));
@@ -165,7 +166,7 @@ export async function importSkus(ctx: Ctx, req: FastifyRequest): Promise<Command
         await tx.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [ctx.clientId, randomUUID(), r.brand_id, r.code, r.name]);
         added++;
       } else if (hit.name !== r.name || (hit.code ?? null) !== r.code) {
-        if (hit.brand_id !== r.brand_id) return importErrors([{ row: r.row, column: 'A', message: `SKU с кодом «${r.code}» относится к другому бренду.` }]);
+        if (hit.brand_id !== r.brand_id) return importErrors([{ row: r.row, column: 'A', message: tt('SKU с кодом «{code}» относится к другому бренду.', { code: r.code }) }]);
         await tx.query('update kam.sku set name=$3, code=$4 where client_id=$1 and id=$2', [ctx.clientId, hit.id, r.name, r.code]);
         updated++;
       }
@@ -200,7 +201,7 @@ export async function priceListItems(ctx: Ctx, id: string) {
 
 export async function savePriceList(tx: Tx, ctx: Ctx, id: string | null, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
-  const name = text(b.name, 'name', 120, 'Название справочника');
+  const name = text(b.name, 'name', 120, tt('Название справочника'));
   try {
     if (id === null) {
       const pid = randomUUID();
@@ -214,13 +215,13 @@ export async function savePriceList(tx: Tx, ctx: Ctx, id: string | null, b: Reco
     if (!before) throw notFound();
     const archived = b.archived === undefined ? before.archived : Boolean(b.archived);
     const isMain = b.is_main === true ? true : before.is_main && !archived;
-    if (archived && before.is_main) throw invalid('archived', 'Основной справочник нельзя перенести в архив. Сначала отметьте основным другой.', 'MAIN_PRICE_LIST');
+    if (archived && before.is_main) throw invalid('archived', tt('Основной справочник нельзя перенести в архив. Сначала отметьте основным другой.'), 'MAIN_PRICE_LIST');
     if (isMain && !before.is_main) await tx.query('update kam.price_list set is_main=false where client_id=$1 and is_main', [ctx.clientId]);
     await tx.query('update kam.price_list set name=$3, is_main=$4, archived=$5 where client_id=$1 and id=$2', [ctx.clientId, id, name, isMain, archived]);
     await audit(tx, ctx, { entityType: 'price_list', entityId: id, action: 'UPDATE', before, after: { name, is_main: isMain, archived } });
     return { status: 200, body: { id } };
   } catch (e) {
-    if ((e as { code?: string }).code === '23505') throw invalid('name', `Справочник «${name}» уже есть.`, 'PRICE_LIST_DUPLICATE');
+    if ((e as { code?: string }).code === '23505') throw invalid('name', tt('Справочник «{name}» уже есть.', { name: name }), 'PRICE_LIST_DUPLICATE');
     throw e;
   }
 }
@@ -233,11 +234,12 @@ export async function importPriceList(ctx: Ctx, req: FastifyRequest, id: string)
   if (!exists) throw notFound();
   const { ws } = await readSheet(req);
   const head = [1, 2].map((i) => cellText(ws.getRow(1).getCell(i).value).toLowerCase());
-  if (!['код', 'sku'].includes(head[0]!) || !head[1]!.startsWith('цена')) return importErrors([{ row: 1, column: '', message: 'Первая строка должна содержать столбцы: Код (или SKU), Цена.' }]);
+  const byCode = headerIs(head[0]!, 'Код');
+  if ((!byCode && head[0] !== 'sku') || !['цена', 'price'].some((p) => head[1]!.startsWith(p))) return importErrors([{ row: 1, column: '', message: tt('Первая строка должна содержать столбцы: Код (или SKU), Цена.') }]);
   const skus = (await ctx.db.query<{ id: string; code: string | null; name: string }>('select id, code, name from kam.sku where client_id=$1 and not archived', [ctx.clientId])).rows;
   const byKey = new Map<string, string>();
   for (const s of skus) {
-    if (head[0] === 'код' && s.code) byKey.set(s.code.toLowerCase(), s.id);
+    if (byCode && s.code) byKey.set(s.code.toLowerCase(), s.id);
     if (head[0] === 'sku') byKey.set(s.name.toLowerCase(), s.id);
   }
   const issues: Issue[] = [];
@@ -248,14 +250,14 @@ export async function importPriceList(ctx: Ctx, req: FastifyRequest, id: string)
     const p = cellNum(row.getCell(2).value);
     if (!key && p === null) return;
     const sku = byKey.get(key.toLowerCase());
-    if (!key) issues.push({ row: r, column: 'A', message: head[0] === 'код' ? 'Не указан код SKU.' : 'Не указан SKU.' });
-    else if (!sku) issues.push({ row: r, column: 'A', message: `SKU «${key}» не найден в справочнике SKU.` });
-    else if (items.has(sku)) issues.push({ row: r, column: 'A', message: 'Этот SKU уже есть выше.' });
-    if (p === null || p === 'bad' || p <= 0 || p >= 1e12) issues.push({ row: r, column: 'B', message: 'Цена — положительное число.' });
+    if (!key) issues.push({ row: r, column: 'A', message: byCode ? tt('Не указан код SKU.') : tt('Не указан SKU.') });
+    else if (!sku) issues.push({ row: r, column: 'A', message: tt('SKU «{key}» не найден в справочнике SKU.', { key: key }) });
+    else if (items.has(sku)) issues.push({ row: r, column: 'A', message: tt('Этот SKU уже есть выше.') });
+    if (p === null || p === 'bad' || p <= 0 || p >= 1e12) issues.push({ row: r, column: 'B', message: tt('Цена — положительное число.') });
     else if (sku) items.set(sku, money(p));
   });
   if (issues.length) return importErrors(issues);
-  if (!items.size) throw invalid('file', 'В файле нет строк с ценами.', 'EMPTY_IMPORT');
+  if (!items.size) throw invalid('file', tt('В файле нет строк с ценами.'), 'EMPTY_IMPORT');
   return withTx(ctx.db, async (tx) => {
     const before = (await tx.query('select count(*)::int n from kam.price_list_item where client_id=$1 and price_list_id=$2', [ctx.clientId, id])).rows[0].n;
     await tx.query('delete from kam.price_list_item where client_id=$1 and price_list_id=$2', [ctx.clientId, id]);
@@ -272,13 +274,13 @@ export async function importPriceList(ctx: Ctx, req: FastifyRequest, id: string)
 export async function campaignPriceList(q: Q, clientId: string, profile: OfferProfile, raw: unknown): Promise<string | null> {
   if (profile.volume !== 'QTY') return null;
   if (raw !== undefined && raw !== null && raw !== '') {
-    if (!isUuid(raw)) throw invalid('price_list_id', 'Выберите справочник цен.');
+    if (!isUuid(raw)) throw invalid('price_list_id', tt('Выберите справочник цен.'));
     const ok = (await q.query('select 1 from kam.price_list where client_id=$1 and id=$2 and not archived', [clientId, raw])).rowCount;
-    if (!ok) throw invalid('price_list_id', 'Справочник цен удалён или в архиве. Выберите другой.');
+    if (!ok) throw invalid('price_list_id', tt('Справочник цен удалён или в архиве. Выберите другой.'));
     return raw;
   }
   const main = (await q.query<{ id: string }>('select id from kam.price_list where client_id=$1 and is_main', [clientId])).rows[0];
-  if (!main) throw invalid('price_list_id', 'Нет основного справочника цен. Администратор отмечает его в «Справочниках цен».', 'NO_MAIN_PRICE_LIST');
+  if (!main) throw invalid('price_list_id', tt('Нет основного справочника цен. Администратор отмечает его в «Справочниках цен».'), 'NO_MAIN_PRICE_LIST');
   return main.id;
 }
 
@@ -298,33 +300,33 @@ const numIn = (v: unknown): number | null => (v === undefined || v === null || v
  */
 export async function normalizePositions(q: Q, clientId: string, periods: Period[], raw: unknown, profile: OfferProfile, priceListId: string | null): Promise<PositionCell[]> {
   const bySkuRows = profile.rows === 'SKU';
-  const unit = bySkuRows ? 'SKU' : 'бренду';
-  if (!Array.isArray(raw)) throw invalid('cells', bySkuRows ? 'Заполните разбивку по SKU и периодам.' : 'Заполните разбивку по брендам и периодам.');
+  const unit = bySkuRows ? 'SKU' : tt('бренду');
+  if (!Array.isArray(raw)) throw invalid('cells', bySkuRows ? tt('Заполните разбивку по SKU и периодам.') : tt('Заполните разбивку по брендам и периодам.'));
   const keys = new Set(periods.map((p) => p.key));
   // Строка позиции — SKU (строки по SKU) или бренд (строки по брендам, инвестиции в %).
   const byRow = new Map<string, Map<string, Record<string, unknown>>>();
   for (const [i, c] of raw.entries()) {
     const cell = (c ?? {}) as Record<string, unknown>;
     const id = bySkuRows ? cell.sku_id : cell.brand_id;
-    if (!isUuid(id)) throw invalid('cells', `Строка ${i + 1}: не указан ${bySkuRows ? 'SKU' : 'бренд'}.`);
-    if (typeof cell.period_key !== 'string' || !keys.has(cell.period_key)) throw invalid('cells', `Строка ${i + 1}: период не относится к кампании.`, 'UNKNOWN_PERIOD');
+    if (!isUuid(id)) throw invalid('cells', tt('Строка {p0}: не указан {p1}.', { p0: i + 1, p1: bySkuRows ? 'SKU' : tt('бренд') }));
+    if (typeof cell.period_key !== 'string' || !keys.has(cell.period_key)) throw invalid('cells', tt('Строка {p0}: период не относится к кампании.', { p0: i + 1 }), 'UNKNOWN_PERIOD');
     if (!byRow.has(id)) byRow.set(id, new Map());
     const m = byRow.get(id)!;
-    if (m.has(cell.period_key)) throw invalid('cells', `В разбивке один и тот же ${bySkuRows ? 'SKU' : 'бренд'} и период указаны дважды. Уберите повтор.`, 'DUPLICATE_CELL');
+    if (m.has(cell.period_key)) throw invalid('cells', tt('В разбивке один и тот же {p0} и период указаны дважды. Уберите повтор.', { p0: bySkuRows ? 'SKU' : tt('бренд') }), 'DUPLICATE_CELL');
     m.set(cell.period_key, cell);
   }
   const ids = [...byRow.keys()];
-  if (!ids.length) throw invalid('cells', `Заполните разбивку хотя бы по одному ${unit}.`, 'EMPTY_BREAKDOWN');
+  if (!ids.length) throw invalid('cells', tt('Заполните разбивку хотя бы по одному {unit}.', { unit: unit }), 'EMPTY_BREAKDOWN');
   const known = new Map((bySkuRows
     ? await q.query<{ id: string; brand_id: string; name: string }>(
       `select s.id, s.brand_id, s.name from kam.sku s join kam.brand b on b.client_id=s.client_id and b.id=s.brand_id
         where s.client_id=$1 and s.id = any($2::uuid[]) and not s.archived and not b.archived`, [clientId, ids])
     : await q.query<{ id: string; brand_id: string; name: string }>(
       'select id, id brand_id, name from kam.brand where client_id=$1 and id = any($2::uuid[]) and not archived', [clientId, ids])).rows.map((r) => [r.id, r]));
-  if (known.size !== ids.length) throw invalid('cells', bySkuRows ? 'SKU из разбивки удалён или в архиве. Уберите его из разбивки.' : 'Бренд из разбивки удалён или в архиве. Уберите его из разбивки.', bySkuRows ? 'UNKNOWN_SKU' : 'UNKNOWN_BRAND');
+  if (known.size !== ids.length) throw invalid('cells', bySkuRows ? tt('SKU из разбивки удалён или в архиве. Уберите его из разбивки.') : tt('Бренд из разбивки удалён или в архиве. Уберите его из разбивки.'), bySkuRows ? 'UNKNOWN_SKU' : 'UNKNOWN_BRAND');
   const prices = new Map<string, number>();
   if (profile.volume === 'QTY') {
-    if (!priceListId) throw invalid('price_list_id', 'У кампании не выбран справочник цен.', 'NO_PRICE_LIST');
+    if (!priceListId) throw invalid('price_list_id', tt('У кампании не выбран справочник цен.'), 'NO_PRICE_LIST');
     for (const r of (await q.query<{ sku_id: string; price: number }>('select sku_id, price::float8 price from kam.price_list_item where client_id=$1 and price_list_id=$2 and sku_id = any($3::uuid[])', [clientId, priceListId, ids])).rows) prices.set(r.sku_id, r.price);
   }
   const out: PositionCell[] = [];
@@ -337,22 +339,22 @@ export async function normalizePositions(q: Q, clientId: string, periods: Period
       let qty: number | null = null, price: number | null = null, pct: number | null = null, turnover: number, investment: number;
       if (profile.volume === 'QTY') {
         qty = numIn(cell.qty) ?? 0;
-        if (!Number.isInteger(qty) || qty < 0 || qty > MAX_QTY) throw invalid('cells', `«${row.name}»: упаковки — целое неотрицательное число.`, 'INVALID_QTY');
+        if (!Number.isInteger(qty) || qty < 0 || qty > MAX_QTY) throw invalid('cells', tt('«{name}»: упаковки — целое неотрицательное число.', { name: row.name }), 'INVALID_QTY');
         price = prices.get(rowId) ?? null;
         turnover = price === null ? 0 : money(qty * price);
       } else {
         turnover = numIn(cell.turnover) ?? 0;
-        if (!Number.isFinite(turnover) || turnover < 0 || turnover > 1e12) throw invalid('cells', 'Суммы — неотрицательные числа не больше триллиона.', 'INVALID_AMOUNT');
+        if (!Number.isFinite(turnover) || turnover < 0 || turnover > 1e12) throw invalid('cells', tt('Суммы — неотрицательные числа не больше триллиона.'), 'INVALID_AMOUNT');
         turnover = money(turnover);
       }
       if (profile.invest === 'PCT') {
         pct = numIn(cell.invest_pct) ?? 0;
-        if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw invalid('cells', `«${row.name}»: процент инвестиций — от 0 до 100.`, 'INVALID_PCT');
+        if (!Number.isFinite(pct) || pct < 0 || pct > 100) throw invalid('cells', tt('«{name}»: процент инвестиций — от 0 до 100.', { name: row.name }), 'INVALID_PCT');
         pct = Math.round(pct * 10000) / 10000;
         investment = money(turnover * pct / 100);
       } else {
         investment = numIn(cell.investment) ?? 0;
-        if (!Number.isFinite(investment) || investment < 0 || investment > 1e12) throw invalid('cells', 'Суммы — неотрицательные числа не больше триллиона.', 'INVALID_AMOUNT');
+        if (!Number.isFinite(investment) || investment < 0 || investment > 1e12) throw invalid('cells', tt('Суммы — неотрицательные числа не больше триллиона.'), 'INVALID_AMOUNT');
         investment = money(investment);
       }
       rows.push({ brand_id: row.brand_id, sku_id: bySkuRows ? rowId : null, period_key: p.key, investment, turnover, qty, price, invest_pct: pct,
@@ -364,8 +366,8 @@ export async function normalizePositions(q: Q, clientId: string, periods: Period
     out.push(...rows);
   }
   // Нет цены — версия не сохраняется: молча считать оборот нулём нельзя (ТЗ v0.3, правило 4 справочников цен).
-  if (noPrice.length) throw invalid('cells', `Нет цены в справочнике цен кампании: ${noPrice.slice(0, 5).join(', ')}${noPrice.length > 5 ? ` и ещё ${noPrice.length - 5}` : ''}. Попросите администратора добавить цены или выберите другой справочник.`, 'PRICE_MISSING');
-  if (!out.length) throw invalid('cells', bySkuRows ? 'Заполните упаковки или суммы хотя бы по одному SKU.' : 'Заполните суммы хотя бы по одному бренду.', 'EMPTY_BREAKDOWN');
+  if (noPrice.length) throw invalid('cells', tt('Нет цены в справочнике цен кампании: {p0}{p1}. Попросите администратора добавить цены или выберите другой справочник.', { p0: noPrice.slice(0, 5).join(', '), p1: noPrice.length > 5 ? tt(' и ещё {p0}', { p0: noPrice.length - 5 }) : '' }), 'PRICE_MISSING');
+  if (!out.length) throw invalid('cells', bySkuRows ? tt('Заполните упаковки или суммы хотя бы по одному SKU.') : tt('Заполните суммы хотя бы по одному бренду.'), 'EMPTY_BREAKDOWN');
   return out;
 }
 

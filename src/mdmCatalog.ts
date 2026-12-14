@@ -4,6 +4,7 @@
 // Выведенное из действующей версии MDM уходит в архив: прошлые кампании и данные прошлого года ссылаются на бренд и
 // SKU модуля и не меняются.
 
+import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 
@@ -19,7 +20,7 @@ export interface CatalogSync {
 /** Расхождения первого подключения: синхронизация не выполнена, справочник модуля не тронут. */
 export class CatalogMismatch extends Error {
   constructor(readonly issues: string[]) {
-    super(`Бренды и SKU не обновлены: расхождений с MDM — ${issues.length}.`);
+    super(tt('Бренды и SKU не обновлены: расхождений с MDM — {issues}.', { issues: issues.length }));
   }
 }
 
@@ -56,10 +57,10 @@ export async function syncCatalog(tx: Tx, clientId: string, cat: CatalogInput): 
     const hits = mdmByName.get(norm(b.name)) ?? [];
     if (b.archived) { if (hits.length === 1 && !(ownByName.get(norm(b.name))?.length)) brandOf.set(hits[0]!.brand_id, b); continue; }
     if (hits.length === 1 && ownByName.get(norm(b.name))!.length === 1) brandOf.set(hits[0]!.brand_id, b);
-    else if (!hits.length) issues.push(`Бренд «${b.name}» есть в модуле, а в MDM не найден.`);
-    else issues.push(`Бренд «${b.name}»: в MDM несколько брендов с таким названием.`);
+    else if (!hits.length) issues.push(tt('Бренд «{name}» есть в модуле, а в MDM не найден.', { name: b.name }));
+    else issues.push(tt('Бренд «{name}»: в MDM несколько брендов с таким названием.', { name: b.name }));
   }
-  for (const [k, list] of ownByName) if (list.length > 1 && mdmByName.has(k)) issues.push(`Бренд «${list[0]!.name}»: в модуле несколько брендов с таким названием.`);
+  for (const [k, list] of ownByName) if (list.length > 1 && mdmByName.has(k)) issues.push(tt('Бренд «{p0}»: в модуле несколько брендов с таким названием.', { p0: list[0]!.name }));
 
   // ── SKU: связь по id MDM, несвязанные — по коду ERP. SKU MDM без кода ERP модуль не принимает.
   const active = cat.skus.filter((s) => s.status === 'ACTIVE');
@@ -68,23 +69,23 @@ export async function syncCatalog(tx: Tx, clientId: string, cat: CatalogInput): 
   const byCode = new Map<string, MdmSku[]>();
   for (const m of active) {
     const codes = m.external_codes ?? [];
-    if (!codes.length) { issues.push(`SKU MDM «${m.name}» без кода ERP.`); continue; }
-    if (!mdmBrands.has(m.brand_id)) { issues.push(`SKU MDM «${m.name}»: его бренда нет в действующей версии на дату.`); continue; }
+    if (!codes.length) { issues.push(tt('SKU MDM «{name}» без кода ERP.', { name: m.name })); continue; }
+    if (!mdmBrands.has(m.brand_id)) { issues.push(tt('SKU MDM «{name}»: его бренда нет в действующей версии на дату.', { name: m.name })); continue; }
     for (const c of codes) { const k = c.trim().toLowerCase(); byCode.set(k, [...(byCode.get(k) ?? []), m]); }
   }
-  for (const [code, list] of byCode) if (new Set(list.map((m) => m.sku_id)).size > 1) issues.push(`Код ERP «${list[0]!.external_codes!.find((c) => c.trim().toLowerCase() === code)}» у нескольких SKU MDM.`);
+  for (const [code, list] of byCode) if (new Set(list.map((m) => m.sku_id)).size > 1) issues.push(tt('Код ERP «{p0}» у нескольких SKU MDM.', { p0: list[0]!.external_codes!.find((c) => c.trim().toLowerCase() === code) }));
   for (const s of skus.filter((x) => !x.mdm_sku_id)) {
-    if (!s.code) { if (!s.archived) issues.push(`SKU «${s.name}» в модуле без кода — сопоставить с MDM не по чему.`); continue; }
+    if (!s.code) { if (!s.archived) issues.push(tt('SKU «{name}» в модуле без кода — сопоставить с MDM не по чему.', { name: s.name })); continue; }
     const hits = [...new Set(byCode.get(s.code.trim().toLowerCase()) ?? [])];
     if (hits.length === 1 && !skuOf.has(hits[0]!.sku_id)) skuOf.set(hits[0]!.sku_id, s);
-    else if (!s.archived) issues.push(hits.length ? `SKU «${s.name}» (${s.code}): код уже связан с другим SKU модуля.` : `SKU «${s.name}» (${s.code}) есть в модуле, а в MDM кода нет.`);
+    else if (!s.archived) issues.push(hits.length ? tt('SKU «{name}» ({code}): код уже связан с другим SKU модуля.', { name: s.name, code: s.code }) : tt('SKU «{name}» ({code}) есть в модуле, а в MDM кода нет.', { name: s.name, code: s.code }));
   }
   // Бренд SKU в модуле меняется, только если SKU ещё не в версиях: версии неизменяемы, итоги по бренду считаются по ним.
   for (const m of active) {
     const own = skuOf.get(m.sku_id), target = brandOf.get(m.brand_id);
     if (!own || !target || own.brand_id === target.id) continue;
     const used = (await tx.query('select 1 from kam.offer_version_cell where client_id=$1 and sku_id=$2 limit 1', [clientId, own.id])).rowCount;
-    if (used) issues.push(`SKU «${m.name}» перенесён в MDM в другой бренд, а в модуле уже есть в версиях предложений.`);
+    if (used) issues.push(tt('SKU «{name}» перенесён в MDM в другой бренд, а в модуле уже есть в версиях предложений.', { name: m.name }));
   }
   if (issues.length) throw new CatalogMismatch([...new Set(issues)]);
 

@@ -1,3 +1,4 @@
+import { tt } from './i18n.js';
 // Часовой пояс модуля: «сегодня», сроки шагов, просрочки, замещения и закрепления считаются по нему,
 // а не по часовому поясу сервера (контейнеры работают в UTC). По умолчанию — Москва.
 
@@ -5,7 +6,7 @@ const DEFAULT_TZ = 'Europe/Moscow';
 
 function zone(v: string | undefined): string {
   const tz = (v ?? '').trim() || DEFAULT_TZ;
-  if (!/^[A-Za-z0-9_+\-/]{1,64}$/.test(tz)) throw new Error(`APP_TIMEZONE: некорректный часовой пояс «${tz}»`);
+  if (!/^[A-Za-z0-9_+\-/]{1,64}$/.test(tz)) throw new Error(tt('APP_TIMEZONE: некорректный часовой пояс «{tz}»', { tz: tz }));
   // Неизвестный пояс Intl отклоняет сразу — ошибка конфигурации видна при запуске, а не в отчётах.
   new Intl.DateTimeFormat('en-CA', { timeZone: tz });
   return tz;
