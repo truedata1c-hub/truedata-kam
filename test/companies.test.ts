@@ -656,3 +656,49 @@ test('повторное наполнение не трогает маршрут
       where s.client_id=$1 and s.title='Финансовый директор' and s.status <> 'SKIPPED' and a.total_investment >= 25000 and a.total_investment < 100000`, [id])).rows[0]!.n;
   assert.ok(cfo > 0);
 });
+
+test('структура условий задаётся при создании компании; демо-кампании идут в ней — SKU, упаковки, процент (решение 14.12.2026)', async () => {
+  // Упаковки без строк по SKU — нельзя.
+  const bad = await call(`${P}/companies`, { as: ROOT, body: { code: 'SKU_BAD', name: 'SKU', ...RU, demo: true, admin_email: 'skub@truedata.test', offer_rows: 'BRAND', offer_volume: 'QTY' } });
+  assert.equal(bad.json.error.code, 'QTY_NEEDS_SKU');
+  await createUser(env.db, 'sku@truedata.test', 'Админ', PASSWORD);
+  const r = await call(`${P}/companies`, { as: ROOT, body: { code: 'SKU_DEMO', name: 'SKU-демо', ...RU, demo: true, admin_email: 'sku@truedata.test', admin_name: 'Админ',
+    offer_rows: 'SKU', offer_volume: 'QTY', offer_invest: 'PCT', login_mode: 'PLATFORM_AND_PASSWORD' } });
+  assert.equal(r.status, 201, r.body);
+  const row = await company('SKU_DEMO');
+  assert.deepEqual([row.offer_rows, row.offer_volume, row.offer_invest], ['SKU', 'QTY', 'PCT']);
+  // Обычная компания — по умолчанию бренды в деньгах.
+  const plain = await company('TEST');
+  assert.deepEqual([plain.offer_rows, plain.offer_volume, plain.offer_invest], ['BRAND', 'MONEY', 'MONEY']);
+
+  const keys = { kam: 'sku.kam@truedata.test', head: 'sku.head@truedata.test', cfo: 'sku.cfo@truedata.test', brand: 'sku.brand@truedata.test', admin: 'sku@truedata.test' };
+  const fill = await call(`${P}/companies/${r.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys } });
+  assert.equal(fill.status, 200, fill.body);
+  const id = r.json.id;
+  const profiles = (await env.db.query<{ p: unknown; pl: string | null }>('select distinct offer_profile p, price_list_id pl from kam.campaign where client_id=$1', [id])).rows;
+  assert.equal(profiles.length, 1);
+  assert.deepEqual(profiles[0]!.p, { rows: 'SKU', volume: 'QTY', invest: 'PCT' });
+  assert.ok(profiles[0]!.pl, 'справочник цен кампании — основной');
+  const cells = (await env.db.query<{ sku_id: string | null; qty: number; price: number; invest_pct: number; investment: number; turnover: number; vi: string; ii: string }>(
+    `select x.sku_id, x.qty::float8 qty, x.price::float8 price, x.invest_pct::float8 invest_pct, x.investment::float8 investment, x.turnover::float8 turnover,
+            x.volume_input vi, x.invest_input ii
+       from kam.offer_version_cell x where x.client_id=$1`, [id])).rows;
+  assert.ok(cells.length > 100);
+  for (const x of cells) {
+    assert.ok(x.sku_id && x.vi === 'QTY' && x.ii === 'PCT');
+    assert.ok(Math.abs(x.turnover - Math.round(x.qty * x.price * 100) / 100) < 0.011, 'оборот = упаковки × цена');
+    assert.ok(Math.abs(x.investment - Math.round(x.turnover * x.invest_pct) / 100) < 0.011, 'инвестиции = оборот × процент');
+  }
+  // Итог версии сходится с ячейками; версия открывается как обычная версия по SKU.
+  const v = (await env.db.query<{ campaign_id: string; number: number; inv: number; sum: number }>(
+    `select v.campaign_id, v.number, v.total_investment::float8 inv, (select sum(investment)::float8 from kam.offer_version_cell x where x.client_id = v.client_id and x.version_id = v.id) sum
+       from kam.offer_version v where v.client_id=$1 order by v.created_at desc limit 1`, [id])).rows[0]!;
+  assert.ok(Math.abs(v.inv - v.sum) < 0.011);
+  const view = await call(`${C(env, id)}/campaigns/${v.campaign_id}/versions/${v.number}`, { as: 'sku@truedata.test' });
+  assert.equal(view.status, 200, view.body);
+
+  // В карточке структуру можно сменить: действует для новых кампаний.
+  const upd = await call(`${P}/companies/${id}`, { as: ROOT, method: 'PATCH', body: { offer_invest: 'MONEY' } });
+  assert.equal(upd.status, 200, upd.body);
+  assert.deepEqual([upd.json.offer_rows, upd.json.offer_volume, upd.json.offer_invest], ['SKU', 'QTY', 'MONEY']);
+});

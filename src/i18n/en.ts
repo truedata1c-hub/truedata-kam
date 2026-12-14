@@ -672,4 +672,7 @@ export const EN: Record<string, string> = {
   "шаблон по умолчанию": "default template",
   "юрлица": "legal entities",
   "янв": "Jan",
+  "Строки предложения: бренды или SKU.": "Offer rows: brands or SKUs.",
+  "Объём: оборот в деньгах или упаковки.": "Volume: turnover in money or packs.",
+  "Инвестиции: в деньгах или процент от оборота.": "Investment: in money or as a percentage of turnover.",
 };

@@ -14,6 +14,7 @@ import { BRAND_CODES, type BrandCode } from './brand.js';
 import { applyStarter } from './starter.js';
 import { fillDemo, KEY_ROLE_NAMES, KEY_ROLES, resetDemoData, shiftDemoDates, type KeyRole } from './demo.js';
 import { todayIso } from './time.js';
+import { normalizeOfferProfile, offerProfile, writeSetting, type OfferProfile } from './settings.js';
 
 export type Country = 'RU' | 'KZ';
 export const COUNTRIES: Country[] = ['RU', 'KZ'];
@@ -57,6 +58,8 @@ const clean = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, 
 interface CompanyFields {
   name?: string; country?: Country; currency?: Currency; seller_entity?: string; brand?: BrandCode;
   demo?: boolean; login_mode?: LoginMode; disabled?: boolean; locale?: 'ru' | 'en';
+  /** Структура условий (решение Сергея 14.12.2026): задаётся при создании компании, чтобы демо и первые кампании сразу шли в ней. */
+  offer_rows?: OfferProfile['rows']; offer_volume?: OfferProfile['volume']; offer_invest?: OfferProfile['invest'];
 }
 
 function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
@@ -95,9 +98,37 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
     if (l !== 'ru' && l !== 'en') throw invalid('locale', tt('Выберите язык: русский или английский.'));
     out.locale = l;
   }
+  if (b.offer_rows !== undefined) {
+    if (b.offer_rows !== 'BRAND' && b.offer_rows !== 'SKU') throw invalid('offer_rows', tt('Строки предложения: бренды или SKU.'));
+    out.offer_rows = b.offer_rows;
+  }
+  if (b.offer_volume !== undefined) {
+    if (b.offer_volume !== 'MONEY' && b.offer_volume !== 'QTY') throw invalid('offer_volume', tt('Объём: оборот в деньгах или упаковки.'));
+    out.offer_volume = b.offer_volume;
+  }
+  if (b.offer_invest !== undefined) {
+    if (b.offer_invest !== 'MONEY' && b.offer_invest !== 'PCT') throw invalid('offer_invest', tt('Инвестиции: в деньгах или процент от оборота.'));
+    out.offer_invest = b.offer_invest;
+  }
   if (b.demo !== undefined) out.demo = b.demo === true;
   if (b.disabled !== undefined) out.disabled = b.disabled === true;
   return out;
+}
+
+const OFFER_KEYS = ['offer_rows', 'offer_volume', 'offer_invest'] as const;
+const offerFlat = (p: OfferProfile) => ({ offer_rows: p.rows, offer_volume: p.volume, offer_invest: p.invest });
+
+/**
+ * Сохраняет структуру условий из карточки компании. Как и в настройках компании, действует для новых кампаний.
+ * Основной справочник цен для упаковок здесь не требуется: у демо-компании его заводит наполнение, у обычной —
+ * без него кампанию в упаковках не создать, модуль скажет об этом при создании кампании.
+ */
+async function saveOffer(tx: Tx, clientId: string, f: CompanyFields, current: OfferProfile): Promise<OfferProfile | null> {
+  if (!OFFER_KEYS.some((k) => f[k] !== undefined)) return null;
+  const next = normalizeOfferProfile({ rows: f.offer_rows ?? current.rows, volume: f.offer_volume ?? current.volume, invest: f.offer_invest ?? current.invest });
+  if (next.volume === 'QTY' && next.rows !== 'SKU') throw invalid('offer_volume', tt('Объём в упаковках возможен только при строках по SKU: цены заданы для SKU, а не для бренда.'), 'QTY_NEEDS_SKU');
+  await writeSetting(tx, clientId, 'offer_profile', next);
+  return next;
 }
 
 export async function platformEvent(tx: Pick<Tx, 'query'>, p: Principal, requestId: string, clientId: string | null, action: string, before: unknown, after: unknown) {
@@ -151,6 +182,7 @@ export async function listCompanies(db: Db, p: Principal | null) {
             (select count(*)::int from kam.campaign k where k.client_id = c.id) campaigns,
             exists (select 1 from kam.prior_period pp where pp.client_id = c.id) has_prior,
             (select s.settings->'demo' from kam.client_setting s where s.client_id = c.id) demo_data,
+            (select s.settings->'offer_profile' from kam.client_setting s where s.client_id = c.id) offer_profile,
             coalesce((select json_agg(json_build_object('id', u.id, 'email', u.email, 'display_name', u.display_name) order by u.email)
                from kam.app_user u where u.id in (
                  select ur.user_id from kam.user_business_role ur join kam.business_role r on r.client_id = ur.client_id and r.id = ur.role_id
@@ -161,7 +193,8 @@ export async function listCompanies(db: Db, p: Principal | null) {
   // Подсказки юрлиц-продавцов по брендам: бренд связан с юрлицом-продавцом.
   const sellers = (await db.query<{ brand: BrandCode; seller_entity: string }>(
     'select distinct brand, seller_entity from kam.client where seller_entity is not null order by seller_entity')).rows;
-  return { items: rows, sellers, key_roles: Object.keys(KEY_ROLES) };
+  const items = rows.map(({ offer_profile, ...r }) => ({ ...r, ...offerFlat(normalizeOfferProfile(offer_profile)) }));
+  return { items, sellers, key_roles: Object.keys(KEY_ROLES) };
 }
 
 export async function listEvents(db: Db, p: Principal | null, clientId?: string) {
@@ -225,6 +258,8 @@ export async function createCompany(tx: Tx, p: Principal, requestId: string, b: 
     [id, code, f.name, f.country, f.currency, f.seller_entity, f.brand, f.demo ?? false, f.login_mode, f.locale ?? 'ru', p.userId]);
   // Стартовые роли, типы и маршрут — на языке компании.
   await withLocale(f.locale ?? 'ru', () => applyStarter(tx, id));
+  const offer = (await saveOffer(tx, id, f, normalizeOfferProfile(null))) ?? normalizeOfferProfile(null);
+  Object.assign(f, offerFlat(offer));
   await platformEvent(tx, p, requestId, id, 'company.create', null, { code, ...f });
   const admin = await connectAccount(tx, p, requestId, id, f.login_mode!, {
     email: b.admin_email, display_name: b.admin_name, admin: true, temporary_password: b.temporary_password,
@@ -250,12 +285,14 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
     const n = Number((await tx.query<{ n: number }>('select count(*)::int n from kam.legal_entity where client_id=$1', [clientId])).rows[0]!.n);
     if (n) throw new ApiError(422, 'COUNTRY_LOCKED', tt('Страну нельзя сменить: у сетей уже заведены юрлица с кодами этой страны.'), { legal_entities: n }, 'country');
   }
-  const next = { ...cur, ...f };
+  const offerBefore = await offerProfile(tx, clientId);
+  const offerAfter = await saveOffer(tx, clientId, f, offerBefore);
+  const next = { ...cur, ...f, ...offerFlat(offerAfter ?? offerBefore) };
   await tx.query('update kam.client set name=$2, country=$3, currency=$4, seller_entity=$5, brand=$6, demo=$7, login_mode=$8, disabled=$9, locale=$10 where id=$1',
     [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled, next.locale]);
   forgetClientLocale(clientId);
   // Отключение компании прекращает её сессии сразу: компания исключается из доступных при каждом запросе (§13.3).
-  await platformEvent(tx, p, requestId, clientId, 'company.update', cur, next);
+  await platformEvent(tx, p, requestId, clientId, 'company.update', { ...cur, ...offerFlat(offerBefore) }, next);
   return { status: 200, body: { id: clientId, ...next } };
 }
 

@@ -8,11 +8,11 @@ import type { Db, Tx } from './db.js';
 import { withTx } from './db.js';
 import { hashPassword } from './auth.js';
 import { periodsFor, type Split } from './periods.js';
-import { versionTemplate } from './excel.js';
+import { positionTemplate, versionTemplate } from './excel.js';
 import { filesDir, mimeOf, storeBuffer } from './files.js';
 import { CURRENCY_SIGN, type Currency } from './money.js';
 import { BRANDS as PUBLISH_BRANDS, type BrandCode } from './brand.js';
-import { writeSetting } from './settings.js';
+import { isDefaultProfile, offerProfile, writeSetting, type OfferProfile } from './settings.js';
 import ExcelJS from 'exceljs';
 import { computeRoute } from './routes.js';
 import { addWorkdays } from './approval.js';
@@ -427,7 +427,16 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
         stage: isAssort ? pick(['FRESH', 'NEGOTIATION', 'APPROVAL']) : pick(['FINAL', 'CONFIRMED', 'CLOSED']), created: day(-Math.floor(10 + r() * 70)) });
     }
     await tx.query('insert into kam.campaign_counter(client_id, last_no) values ($1,$2)', [clientId, number]);
-    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big, scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir() });
+    // Структура условий компании (решение Сергея 14.12.2026): демо-кампании идут в ней же — по SKU, в упаковках и процентах,
+    // если так выбрано при создании компании. Справочник цен кампании — основной, как у новой кампании в модуле.
+    const profile = await offerProfile(tx, clientId);
+    const sku = profile.rows === 'SKU' ? await demoSkuCatalog(tx, clientId) : null;
+    if (!isDefaultProfile(profile)) {
+      await tx.query('update kam.campaign set offer_profile=$2, price_list_id=$3 where client_id=$1',
+        [clientId, JSON.stringify(profile), profile.volume === 'QTY' ? sku?.priceListId ?? null : null]);
+    }
+    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big, scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir(),
+      profile, sku });
     await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today, market: m, scale, sign: CURRENCY_SIGN[currency], show: Boolean(opts.keyEmails && Object.keys(opts.keyEmails).length) });
     await seedApprovals(tx, { clientId, made, today });
     await seedCommunications(tx, { clientId, made, nets, userIds, today, market: m, filesDir: opts.filesDir ?? filesDir() });
@@ -619,13 +628,64 @@ const JUSTIFY = [
   'Сеть не выполнила план прошлого года по части брендов: снижаем ставку и вводим ступенчатую шкалу за выполнение.',
 ];
 
+/** SKU демо-компании с ценами основного справочника — для версий по SKU. */
+interface DemoSkuCatalog { priceListId: string | null; priceListName: string | null;
+  items: { id: string; brand_id: string; brand: string; name: string; code: string | null; price: number | null }[] }
+
+async function demoSkuCatalog(tx: Tx, clientId: string): Promise<DemoSkuCatalog> {
+  const pl = (await tx.query<{ id: string; name: string }>('select id, name from kam.price_list where client_id=$1 and is_main limit 1', [clientId])).rows[0];
+  const items = (await tx.query<DemoSkuCatalog['items'][number]>(
+    `select s.id, s.brand_id, b.name brand, s.name, s.code, pi.price::float8 price
+       from kam.sku s join kam.brand b on b.client_id = s.client_id and b.id = s.brand_id
+       left join kam.price_list_item pi on pi.client_id = s.client_id and pi.price_list_id = $2 and pi.sku_id = s.id
+      where s.client_id=$1 and not s.archived order by b.name, s.code nulls last, s.name`, [clientId, pl?.id ?? null])).rows;
+  return { priceListId: pl?.id ?? null, priceListName: pl?.name ?? null, items };
+}
+
+type BrandCell = { brand_id: string; period_key: string; investment: number; turnover: number };
+type SkuCell = BrandCell & { sku_id: string | null; qty: number | null; price: number | null; invest_pct: number | null };
+
+/**
+ * Разбивает ячейки бренда по SKU. Доли SKU — свои у каждой версии, но постоянные по периодам. Упаковки — целые,
+ * оборот = упаковки × цена; процент инвестиций — один на бренд в версии (в шаблоне Excel процент — один на строку),
+ * инвестиции = оборот × процент, как считает редактор. Бренд без SKU (или без цены при упаковках) в версию не попадает.
+ */
+function skuCells(cells: BrandCell[], cat: DemoSkuCatalog, p: OfferProfile, r: () => number): SkuCell[] {
+  const money = (v: number) => Math.round(v * 100) / 100;
+  const out: SkuCell[] = [];
+  for (const brandId of [...new Set(cells.map((x) => x.brand_id))]) {
+    const skus = cat.items.filter((k) => k.brand_id === brandId && (p.volume !== 'QTY' || (k.price ?? 0) > 0));
+    if (!skus.length) continue;
+    const raw = skus.map(() => 0.5 + r());
+    const sum = raw.reduce((a, x) => a + x, 0);
+    const share = raw.map((x) => x / sum);
+    const mine = cells.filter((x) => x.brand_id === brandId);
+    const inv = mine.reduce((a, x) => a + x.investment, 0), turn = mine.reduce((a, x) => a + x.turnover, 0);
+    const pct = turn > 0 ? Math.min(100, Math.round((inv / turn) * 1000) / 10) : 0;
+    for (const x of mine) {
+      skus.forEach((k, i) => {
+        const target = x.turnover * share[i]!;
+        const qty = p.volume === 'QTY' ? Math.max(1, Math.round(target / k.price!)) : null;
+        const turnover = qty !== null ? money(qty * k.price!) : money(target);
+        const investment = p.invest === 'PCT' ? money(turnover * pct / 100) : money(x.investment * share[i]!);
+        out.push({ brand_id: brandId, period_key: x.period_key, sku_id: k.id, qty, price: qty !== null ? k.price : null,
+          invest_pct: p.invest === 'PCT' ? pct : null, investment, turnover });
+      });
+    }
+  }
+  return out;
+}
+
 async function seedVersions(tx: Tx, o: {
   clientId: string; nets: { id: string; name: string; kam: string }[];
   made: { id: string; net: { id: string; name: string }; type: string; from: string; to: string; stage: string; owner: string; times: Date[]; fresh?: boolean }[];
   brandIds: Record<string, string>; userIds: Record<string, string>; typeSplit: Record<string, string>; filesDir: string;
   big: string[]; scale: number; currency: Currency;
+  profile?: OfferProfile; sku?: DemoSkuCatalog | null;
 }) {
   const r = rng(20261117);
+  const profile = o.profile ?? { rows: 'BRAND', volume: 'MONEY', invest: 'MONEY' } as OfferProfile;
+  const bySku = profile.rows === 'SKU' && o.sku !== null && o.sku !== undefined;
   const between = (a: number, b: number) => a + r() * (b - a);
   // Шаг округления по масштабу сумм: рубли и тенге — до тысячи, евро и доллары — до единиц.
   const unit = 10 ** Math.max(0, Math.min(3, Math.floor(Math.log10(1000 * o.scale))));
@@ -702,23 +762,32 @@ async function seedVersions(tx: Tx, o: {
           cells.push({ brand_id: o.brandIds[b.brand]!, period_key: p.key, investment, turnover: round(investment * roiFact * roiShift.get(b.brand)!) });
         }
       }
-      if (!cells.length) continue;
+      // По SKU: сумма бренда делится между его SKU; упаковки — по цене основного справочника, процент — один на бренд.
+      const rows = bySku ? skuCells(cells, o.sku!, profile, r) : cells.map((x) => ({ ...x, sku_id: null, qty: null, price: null, invest_pct: null }));
+      if (!rows.length) continue;
       const id = randomUUID();
       const at = stamp(v - 1);
-      const totalInv = cells.reduce((a, x) => a + x.investment, 0);
-      const totalTurn = cells.reduce((a, x) => a + x.turnover, 0);
+      const totalInv = Math.round(rows.reduce((a, x) => a + x.investment, 0) * 100) / 100;
+      const totalTurn = Math.round(rows.reduce((a, x) => a + x.turnover, 0) * 100) / 100;
       await tx.query(
-        `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by, created_at)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by, created_at, price_list_id)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
         [o.clientId, id, c.id, v, JSON.stringify(periods), totalInv, totalTurn, v === count ? JUSTIFY[Math.floor(r() * JUSTIFY.length)]! : '',
-          v === 1 ? 'Первое предложение сети.' : 'Учтены комментарии сети.', c.owner, at]);
+          v === 1 ? 'Первое предложение сети.' : 'Учтены комментарии сети.', c.owner, at, bySku && profile.volume === 'QTY' ? o.sku!.priceListId : null]);
       await tx.query(
-        `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover)
-         select $1, $2, x.brand_id, x.period_key, x.investment, x.turnover from jsonb_to_recordset($3::jsonb) as x(brand_id uuid, period_key text, investment numeric, turnover numeric)`,
-        [o.clientId, id, JSON.stringify(cells)]);
+        `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover, sku_id, qty, price, invest_pct, volume_input, invest_input)
+         select $1, $2, x.brand_id, x.period_key, x.investment, x.turnover, x.sku_id, x.qty, x.price, x.invest_pct, $4, $5
+           from jsonb_to_recordset($3::jsonb) as x(brand_id uuid, period_key text, investment numeric, turnover numeric, sku_id uuid, qty numeric, price numeric, invest_pct numeric)`,
+        [o.clientId, id, JSON.stringify(rows), bySku ? profile.volume : 'MONEY', bySku ? profile.invest : 'MONEY']);
       // Файл предложения версии — в том же шаблоне, что скачивает КАМ.
       const fileName = `${c.net.name} — условия, версия ${v}.xlsx`;
-      const buf = await versionTemplate({ title: `${c.net.name}: предложение, версия ${v}`, periods, brands: brandList.filter((b) => cells.some((x) => x.brand_id === b.id)), cells, currency: o.currency });
+      const title = `${c.net.name}: предложение, версия ${v}`;
+      const buf = bySku
+        ? await positionTemplate({ title, periods, profile, currency: o.currency, priceList: profile.volume === 'QTY' ? o.sku!.priceListName : null,
+          rows: o.sku!.items.filter((k) => rows.some((x) => x.sku_id === k.id)).map((k) => ({ id: k.id, brand: k.brand, name: k.name, code: k.code, price: k.price })),
+          cells: rows.map((x) => ({ row_id: x.sku_id!, period_key: x.period_key, volume: profile.volume === 'QTY' ? x.qty! : x.turnover,
+            investment: profile.invest === 'PCT' ? null : x.investment, invest_pct: x.invest_pct })) })
+        : await versionTemplate({ title, periods, brands: brandList.filter((b) => cells.some((x) => x.brand_id === b.id)), cells, currency: o.currency });
       const stored = await storeBuffer(o.filesDir, o.clientId, buf);
       const docId = randomUUID();
       await tx.query(

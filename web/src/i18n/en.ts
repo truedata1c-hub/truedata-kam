@@ -1482,4 +1482,8 @@ export const EN: Record<string, string> = {
   "— из них не начатые": "— of which not started",
   "— цифры сети, внесённые КАМом.": "— the chain's figures, entered by the KAM.",
   "…и ещё {p0}": "…and {p0} more",
+  "По SKU — строки по SKU внутри бренда; SKU и цены — в «Брендах и SKU» и «Справочниках цен».": "By SKU: SKU rows within each brand; SKUs and prices are in “Brands and SKUs” and “Price lists”.",
+  "Оборот = упаковки × цена основного справочника. У демо-компании справочник заводит наполнение.": "Turnover = packs × main price list price. For a demo company the price list is created by demo data.",
+  "Упаковки — только при строках по SKU.": "Packs are available only with SKU rows.",
+  "Действует для новых кампаний. Администратор компании может сменить структуру в настройках.": "Applies to new campaigns. The company administrator can change the structure in settings.",
 };
