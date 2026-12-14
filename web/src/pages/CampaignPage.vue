@@ -91,7 +91,7 @@
         </div>
         <VersionCompare v-else-if="view === 'compare' && versions.length > 1" :campaign-id="c.id" :reload-key="versions[0]!.number" />
         <template v-else>
-          <div class="note" style="margin-bottom: 8px">{{ tt('Инвестиции и ожидаемый оборот по брендам{p0} и {splitText}, тыс. {sign}.{p1} Под суммой периода — факт того же периода прошлого года.', { p0: c.offer_profile?.rows === 'SKU' ? ', SKU' : '', splitText: splitText, sign: cur.sign, p1: c.offer_profile?.volume === 'QTY' ? tt(' Упаковки — под оборотом, процент — под инвестициями.') : c.offer_profile?.invest === 'PCT' ? tt(' Процент — под инвестициями.') : '' }) }}</div>
+          <div class="note" style="margin-bottom: 8px">{{ metric === 'qty' ? tt('Упаковки по брендам, SKU и {splitText}, шт. Оборот — упаковки × цена справочника.', { splitText: splitText }) : tt('Инвестиции и ожидаемый оборот по брендам{p0} и {splitText}, тыс. {sign}. Факт периода прошлого года — в подсказке к сумме.', { p0: c.offer_profile?.rows === 'SKU' ? tt(', SKU (раскрываются по клику на бренд)') : '', splitText: splitText, sign: cur.sign }) }}</div>
           <div v-if="nt" class="banner info" style="margin-bottom: 10px">
             <Icon id="info-circle" :size="15" />
             <span><b>{{ nt.mode === 'ADDS' ? tt('Вместе с {p0}', { p0: campaignNo(c.link!.base!.number) }) : tt('Условия сети после пересмотра {p0}', { p0: campaignNo(c.link!.base!.number) }) }}:</b>
@@ -246,7 +246,7 @@ import Icon from '../components/Icon.vue';
 import EditCampaignDialog from '../components/EditCampaignDialog.vue';
 import type { ApprovalView, Campaign, Doc, Version, VersionSummary } from '../types';
 import { isDefaultProfile } from '../types';
-import BreakdownTable from '../components/BreakdownTable.vue';
+import BreakdownTable, { type BreakdownMetric } from '../components/BreakdownTable.vue';
 import VersionEditor from '../components/VersionEditor.vue';
 import PositionEditor from '../components/PositionEditor.vue';
 import VersionCompare from '../components/VersionCompare.vue';
@@ -285,9 +285,13 @@ async function loadApproval() {
   approval.value = await api.get<ApprovalView>(`${base()}/campaigns/${props.id}/approval`);
 }
 const onApprovalChanged = () => Promise.all([load(), loadApproval(), refreshPending()]);
-type Metric = 'investment' | 'turnover' | 'roi';
+type Metric = BreakdownMetric;
 const metric = ref<Metric>('investment');
-const metrics: { key: Metric; label: string }[] = [{ key: 'investment', label: tt('Инвестиции') }, { key: 'turnover', label: tt('Оборот') }, { key: 'roi', label: 'ROI' }];
+// «Упаковки» — в кампаниях, где объём вводится упаковками (решение Сергея 15.12.2026).
+const metrics = computed<{ key: Metric; label: string }[]>(() => [
+  ...(version.value?.profile?.volume === 'QTY' ? [{ key: 'qty' as Metric, label: tt('Упаковки') }] : []),
+  { key: 'investment', label: tt('Инвестиции') }, { key: 'turnover', label: tt('Оборот') }, { key: 'roi', label: 'ROI' }]);
+watch(metrics, (m) => { if (!m.some((x) => x.key === metric.value)) metric.value = 'investment'; });
 function vsPrior(m: 'investment' | 'turnover') {
   const p = version.value?.totals.prior;
   const base = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;

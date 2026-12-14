@@ -1,77 +1,105 @@
 <template>
+  <!-- Вариант А (решение Сергея 15.12.2026): одна ячейка — одно число. Бренды свёрнуты, SKU раскрываются;
+       сравнение (факт прошлого года или прошлая версия) — переключателем, отдельными колонками; факт периода — в подсказке. -->
+  <div class="tableTools bdTools">
+    <template v-if="hasSkus">
+      <span class="toolLabel">{{ tt('Уровень') }}</span>
+      <div class="tdTabs small" role="tablist" :aria-label="tt('Уровень')">
+        <button role="tab" :class="{ active: !allOpen }" @click="setAll(false)">{{ tt('Бренды') }}</button>
+        <button role="tab" :class="{ active: allOpen }" @click="setAll(true)">SKU</button>
+      </div>
+    </template>
+    <span class="toolLabel">{{ tt('Сравнение') }}</span>
+    <div class="tdTabs small" role="tablist" :aria-label="tt('Сравнение')">
+      <button role="tab" :class="{ active: cmp === 'prior' }" @click="cmp = 'prior'">{{ priorTitle }}</button>
+      <button v-if="version.number > 1" role="tab" :class="{ active: cmp === 'previous' }" @click="cmp = 'previous'">{{ tt('Версия {p0}', { p0: version.number - 1 }) }}</button>
+      <button role="tab" :class="{ active: cmp === 'none' }" @click="cmp = 'none'">{{ tt('Нет') }}</button>
+    </div>
+  </div>
   <!-- Широкая таблица прокручивается вбок: «Бренд» закреплён, тень у правого края — признак, что справа есть ещё столбцы. -->
   <div class="bdOuter">
   <div ref="wrap" class="miniWrap breakdown" @scroll="measure">
     <table class="miniTable">
       <thead>
         <tr>
-          <th class="sticky">{{ tt('Бренд') }}</th>
+          <th class="sticky">{{ hasSkus ? tt('Бренд · SKU') : tt('Бренд') }}</th>
           <th v-for="p in version.periods" :key="p.key" class="num">{{ p.label }}</th>
           <th class="num total">{{ tt('Итого') }}</th>
-          <th class="num">{{ priorTitle }}</th>
-          <th class="num">{{ tt('К факту') }}</th>
-          <th>{{ tt('Предупреждения') }}</th>
+          <th v-if="showPct" class="num">{{ tt('Инв., %') }}</th>
+          <template v-if="cmp !== 'none'">
+            <th class="num">{{ cmp === 'prior' ? priorTitle : tt('Версия {p0}', { p0: version.number - 1 }) }}</th>
+            <th class="num">{{ cmp === 'prior' ? tt('К факту') : tt('Изменение') }}</th>
+          </template>
+          <th class="warnCol" :aria-label="tt('Предупреждения')" />
         </tr>
       </thead>
       <tbody>
         <template v-for="b in version.brands" :key="b.brand_id ?? 'other'">
-        <tr :class="{ other: b.brand_id === null }">
+        <tr class="brandRow" :class="{ other: b.brand_id === null, openable: !!b.skus?.length }" @click="toggle(b)">
           <td class="sticky">
-            <div class="brandName">{{ b.name }}</div>
-            <div v-if="b.note" class="cellSub" :title="b.note">{{ b.note }}</div>
-            <div v-if="b.previous" class="cellSub">{{ tt('к v{p0}: {p1}', { p0: version.number - 1, p1: previousText(b.total, b.previous) }) }}</div>
-          </td>
-          <td v-for="p in version.periods" :key="p.key" class="num">
-            <div>{{ cellText(b.cells[p.key]) }}</div>
-            <div v-if="b.period_prior?.[p.key]" class="cellSub" :title="tt('Факт {p0}', { p0: p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1)) })">{{ tt('факт {p0}', { p0: priorCell(b.period_prior[p.key]) }) }}</div>
-          </td>
-          <td class="num total"><b>{{ totalText(b.total) }}</b></td>
-          <td class="num">{{ b.prior ? priorText(b.prior) : '—' }}<div v-if="b.prior && metric === 'turnover' && b.prior.execution_pct !== null" class="cellSub">{{ tt('выполнение {p0}', { p0: fmtPct(b.prior.execution_pct) }) }}</div></td>
-          <td class="num" :class="toneOf(b)">{{ changeText(b) }}</td>
-          <td>
-            <div class="chips">
-              <span v-for="h in b.highlights" :key="h" class="pill" :class="HIGHLIGHT[h]?.tone">{{ HIGHLIGHT[h]?.short ?? h }}<q-tooltip max-width="320px"><b>{{ HIGHLIGHT[h]?.label }}.</b> {{ detailOf(b, h) }}</q-tooltip></span>
+            <div class="nameLine">
+              <Icon v-if="b.skus?.length" :id="isOpen(b) ? 'chevron-down' : 'chevron-right'" :size="14" class="chev" />
+              <span class="brandName">{{ b.name }}</span>
+              <span v-if="b.skus?.length" class="muted small">{{ b.skus.length }} SKU</span>
+              <span v-if="b.note" class="noteIcon muted"><Icon id="message-text-square-01" :size="14" /><q-tooltip max-width="320px">{{ b.note }}</q-tooltip></span>
             </div>
           </td>
-        </tr>
-        <!-- ТЗ v0.3: строки SKU внутри бренда; подстрочник — упаковки (оборот) или процент инвестиций -->
-        <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="childRow">
-          <td class="sticky"><div class="skuName">{{ k.name }}</div><div v-if="k.code || k.price !== null" class="cellSub">{{ [k.code, k.price !== null ? tt('цена {p0}', { p0: fmtMoney(k.price) }) : ''].filter(Boolean).join(' · ') }}</div></td>
-          <td v-for="p in version.periods" :key="p.key" class="num">
-            <div>{{ cellText(k.cells[p.key]) }}</div>
-            <div v-if="subOf(k.cells[p.key])" class="cellSub">{{ subOf(k.cells[p.key]) }}</div>
+          <td v-for="p in version.periods" :key="p.key" class="num">{{ brandCell(b, p.key) }}
+            <q-tooltip v-if="cmp === 'prior' && metric !== 'qty' && b.period_prior?.[p.key]">{{ tt('Факт {p0}: {p1}', { p0: priorPeriodLabel(p), p1: priorCell(b.period_prior[p.key]) }) }}</q-tooltip>
           </td>
-          <td class="num total"><div>{{ totalText(k.total) }}</div><div v-if="subOf(k.total)" class="cellSub">{{ subOf(k.total) }}</div></td>
-          <td class="num">{{ k.prior ? priorText(k.prior) : '—' }}<div v-if="k.prior && skuPriorSub(k.prior)" class="cellSub">{{ skuPriorSub(k.prior) }}</div></td>
-          <td class="num">{{ k.prior ? changeText({ total: k.total, prior: k.prior }) : '—' }}</td>
+          <td class="num total">{{ brandTotal(b) }}</td>
+          <td v-if="showPct" class="num">{{ pctText(b.total) }}</td>
+          <template v-if="cmp !== 'none'">
+            <td class="num">{{ baseText(b) }}</td>
+            <td class="num" :class="toneOf(b)">{{ deltaText(b) }}</td>
+          </template>
+          <td class="warnCol">
+            <span v-if="b.highlights.length && b.highlights[0] !== 'NO_PRIOR'" class="warnIcon" :class="worstTone(b.highlights)">
+              <Icon id="alert-triangle" :size="15" />
+              <q-tooltip max-width="340px"><div v-for="h in b.highlights" :key="h"><b>{{ HIGHLIGHT[h]?.label ?? h }}.</b> {{ detailOf(b, h) }}</div></q-tooltip>
+            </span>
+          </td>
+        </tr>
+        <template v-if="isOpen(b)">
+        <!-- ТЗ v0.3: строки SKU внутри бренда -->
+        <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="childRow">
+          <td class="sticky"><div class="nameLine sku"><span class="skuName">{{ k.name }}</span><template v-if="k.code">{{ ' ' }}<span class="muted small">{{ k.code }}</span></template></div>
+            <q-tooltip v-if="k.price !== null">{{ tt('Цена справочника: {p0}', { p0: fmtMoney(k.price) }) }}</q-tooltip></td>
+          <td v-for="p in version.periods" :key="p.key" class="num">{{ skuCell(k.cells[p.key]) }}</td>
+          <td class="num total">{{ skuCell(k.total) }}</td>
+          <td v-if="showPct" class="num">{{ typeof k.total.invest_pct === 'number' ? fmtPctPlain(k.total.invest_pct) : pctText(k.total) }}</td>
+          <template v-if="cmp !== 'none'">
+            <td class="num">{{ cmp === 'prior' && k.prior ? skuPrior(k.prior) : '—' }}</td>
+            <td class="num">{{ cmp === 'prior' && k.prior ? skuDelta(k) : '—' }}</td>
+          </template>
           <td />
         </tr>
         <!-- SKU бренда с фактом прошлого года, которых нет в версии: факт бренда — сумма всех его SKU (v0.8.10). -->
         <tr v-if="b.missing_skus" class="childRow missing">
           <td class="sticky">
-            <div class="skuName">{{ tt('Нет в предложении') }}</div>
-            <div class="cellSub">{{ tt('{count} SKU с фактом {prior_label}', { count: b.missing_skus.count, prior_label: version.prior_label }) }}</div>
+            <div class="nameLine sku"><span>{{ tt('Нет в предложении') }}</span><span class="muted small">{{ b.missing_skus.count }} SKU</span></div>
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по SKU бренда, которых нет в этой версии: {p0}. Без этой строки факт бренда не сходился бы со строками SKU.', { p0: b.missing_skus.names.join(', ') }) }}</q-tooltip>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">—</td>
           <td class="num total">—</td>
-          <td class="num">{{ b.missing_skus.prior ? priorText(b.missing_skus.prior) : '—' }}<div v-if="b.missing_skus.prior && skuPriorSub(b.missing_skus.prior)" class="cellSub">{{ skuPriorSub(b.missing_skus.prior) }}</div></td>
-          <td class="num">—</td>
+          <td v-if="showPct" class="num">—</td>
+          <template v-if="cmp !== 'none'">
+            <td class="num">{{ cmp === 'prior' && b.missing_skus.prior ? skuPrior(b.missing_skus.prior) : '—' }}</td>
+            <td class="num">—</td>
+          </template>
           <td />
         </tr>
         </template>
-        <tr v-if="version.prior_missing" class="missing">
+        </template>
+        <tr v-if="version.prior_missing && cmp === 'prior'" class="missing">
           <td class="sticky">
-            <div>{{ tt('Нет в предложении') }}</div>
-            <div class="cellSub">{{ tt('{count} {p0} с фактом {prior_label}', { count: version.prior_missing.count, p0: plural(version.prior_missing.count, 'бренд', 'бренда', 'брендов'), prior_label: version.prior_label }) }}</div>
+            <div class="nameLine"><span>{{ tt('Нет в предложении') }}</span><span class="muted small">{{ version.prior_missing.count }} {{ plural(version.prior_missing.count, 'бренд', 'бренда', 'брендов') }}</span></div>
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по брендам сети, которых нет в этой версии: {p0}. Без этой строки итог факта не сходился бы со строками.', { p0: version.prior_missing.names.join(', ') }) }}</q-tooltip>
           </td>
-          <td v-for="p in version.periods" :key="p.key" class="num">
-            <div>—</div>
-            <div v-if="version.prior_missing.period_prior?.[p.key]" class="cellSub">{{ tt('факт {p0}', { p0: priorCell(version.prior_missing.period_prior[p.key]) }) }}</div>
-          </td>
+          <td v-for="p in version.periods" :key="p.key" class="num">—</td>
           <td class="num total">—</td>
-          <td class="num">{{ version.prior_missing.prior ? priorText(version.prior_missing.prior) : '—' }}</td>
+          <td v-if="showPct" class="num">—</td>
+          <td class="num">{{ metric === 'qty' ? '—' : version.prior_missing.prior ? priorText(version.prior_missing.prior) : '—' }}</td>
           <td class="num">—</td>
           <td />
         </tr>
@@ -79,10 +107,13 @@
       <tfoot>
         <tr>
           <td class="sticky"><b>{{ tt('Итого') }}</b></td>
-          <td v-for="p in version.periods" :key="p.key" class="num"><b>{{ cellText(periodTotal(p.key)) }}</b></td>
-          <td class="num total"><b>{{ totalText(version.totals) }}</b></td>
-          <td class="num"><b>{{ version.totals.prior ? priorText(version.totals.prior) : '—' }}</b></td>
-          <td class="num" :class="toneOf({ total: version.totals, prior: version.totals.prior, compare: version.totals.compare })"><b>{{ changeText({ total: version.totals, prior: version.totals.prior, compare: version.totals.compare }) }}</b></td>
+          <td v-for="p in version.periods" :key="p.key" class="num"><b>{{ footCell(p.key) }}</b></td>
+          <td class="num total"><b>{{ footTotal() }}</b></td>
+          <td v-if="showPct" class="num"><b>{{ pctText(version.totals) }}</b></td>
+          <template v-if="cmp !== 'none'">
+            <td class="num"><b>{{ baseText(totalsRow) }}</b></td>
+            <td class="num" :class="toneOf(totalsRow)"><b>{{ deltaText(totalsRow) }}</b></td>
+          </template>
           <td />
         </tr>
       </tfoot>
@@ -94,28 +125,35 @@
 
 <script setup lang="ts">
 import { intlLocale, tt } from '../i18n';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import type { Money, PositionMoney, PriorSkuView, PriorView, Version } from '../types';
-import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import type { Money, Period, PositionMoney, PriorSkuView, PriorView, Version, VersionBrand, VersionSku } from '../types';
+import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
+import Icon from './Icon.vue';
 
-const props = defineProps<{ version: Version; metric: 'investment' | 'turnover' | 'roi' }>();
+export type BreakdownMetric = 'investment' | 'turnover' | 'roi' | 'qty';
+const props = defineProps<{ version: Version; metric: BreakdownMetric }>();
 const nfMoney = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfInt = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
-const nfPct = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
+const nfPct = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const fmtMoney = (v: number) => nfMoney.format(v);
-/** Подстрочник SKU: при обороте — упаковки, при инвестициях — процент от оборота; при ROI — ничего. */
-function subOf(m: PositionMoney | undefined) {
-  if (!m) return '';
-  if (props.metric === 'turnover' && typeof m.qty === 'number') return tt('{p0} уп.', { p0: nfInt.format(m.qty) });
-  if (props.metric === 'investment' && typeof m.invest_pct === 'number') return `${nfPct.format(m.invest_pct)} %`;
-  return '';
-}
-/** Подстрочник прошлого года по SKU: упаковки и выполнение в упаковках (ТЗ v0.3: в единицах ввода). */
-function skuPriorSub(p: PriorSkuView) {
-  if (props.metric !== 'turnover' || p.fact_qty === null) return '';
-  return tt('{p0} уп.{p1}', { p0: nfInt.format(p.fact_qty), p1: p.execution_qty_pct !== null ? tt(' · выполнение {p0}', { p0: fmtPct(p.execution_qty_pct) }) : '' });
-}
+const fmtQty = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nfInt.format(v));
+const fmtPctPlain = (v: number) => nfPct.format(v);
 const roiOf = (m: Money | undefined) => (m ? roiOfMoney(m.investment, m.turnover) : null);
+
+// Раскрытие: бренды свёрнуты, «SKU» раскрывает все; клик по бренду — только его.
+const open = reactive(new Set<string>());
+const keyOf = (b: VersionBrand) => b.brand_id ?? 'other';
+const hasSkus = computed(() => props.version.brands.some((b) => b.skus?.length));
+const isOpen = (b: VersionBrand) => !!b.skus?.length && open.has(keyOf(b));
+function toggle(b: VersionBrand) { if (!b.skus?.length) return; const k = keyOf(b); if (open.has(k)) open.delete(k); else open.add(k); }
+const allOpen = computed(() => hasSkus.value && props.version.brands.filter((b) => b.skus?.length).every((b) => open.has(keyOf(b))));
+function setAll(v: boolean) { open.clear(); if (v) for (const b of props.version.brands) if (b.skus?.length) open.add(keyOf(b)); }
+
+// Сравнение: факт прошлого периода (по умолчанию — на нём держатся предупреждения), прошлая версия или ничего.
+const cmp = ref<'prior' | 'previous' | 'none'>('prior');
+watch(() => props.version.number, (n) => { if (n <= 1 && cmp.value === 'previous') cmp.value = 'prior'; });
+const showPct = computed(() => props.version.profile?.invest === 'PCT');
+
 const wrap = ref<HTMLElement | null>(null);
 const moreRight = ref(false);
 function measure() {
@@ -125,72 +163,127 @@ function measure() {
 let ro: ResizeObserver | null = null;
 onMounted(() => { measure(); ro = new ResizeObserver(measure); if (wrap.value) ro.observe(wrap.value); });
 onBeforeUnmount(() => ro?.disconnect());
-watch(() => [props.version, props.metric], () => nextTick(measure));
+watch(() => [props.version, props.metric, cmp.value, open.size], () => nextTick(measure));
+
+// Значения -----------------------------------------------------------------------
 const val = (m: Money) => (props.metric === 'turnover' ? m.turnover : m.investment);
-const cellText = (m: Money | undefined) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(m ? val(m) : 0));
-const totalText = (m: Money) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(val(m)));
-// Подсказка к предупреждению — цифрами и порогом; для редких кодов без расчёта — общее пояснение.
-function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | null }, code: string) {
-  const d = explainHighlights(b.compare ?? b.total, b.prior, props.version.thresholds, props.version.prior_label).find((x) => x.code === code);
-  return d?.detail ?? HIGHLIGHT[code]?.hint ?? '';
+const moneyText = (m: Money | undefined) => (props.metric === 'roi' ? fmtRoi(roiOf(m)) : fmtThousands(m ? val(m) : 0));
+/** Упаковки бренда за период — сумма его SKU; у бренда без SKU упаковок нет. */
+function brandQty(b: VersionBrand, key: string | null): number | null {
+  if (!b.skus?.length) return null;
+  return b.skus.reduce((a, k) => a + ((key === null ? k.total.qty : k.cells[key]?.qty) ?? 0), 0);
 }
+const brandCell = (b: VersionBrand, key: string) => (props.metric === 'qty' ? fmtQty(brandQty(b, key)) : moneyText(b.cells[key]));
+const brandTotal = (b: VersionBrand) => (props.metric === 'qty' ? fmtQty(brandQty(b, null)) : moneyText(b.total));
+const skuCell = (m: PositionMoney | undefined) => (props.metric === 'qty' ? fmtQty(m?.qty ?? null) : moneyText(m));
+function footCell(key: string) {
+  if (props.metric === 'qty') return fmtQty(qtySum(props.version.brands.map((b) => brandQty(b, key))));
+  return moneyText(props.version.brands.reduce((a, b) => ({ investment: a.investment + (b.cells[key]?.investment ?? 0), turnover: a.turnover + (b.cells[key]?.turnover ?? 0) }), { investment: 0, turnover: 0 }));
+}
+const footTotal = () => (props.metric === 'qty' ? fmtQty(qtySum(props.version.brands.map((b) => brandQty(b, null)))) : moneyText(props.version.totals));
+function qtySum(v: (number | null)[]) { const x = v.filter((n): n is number => n !== null); return x.length ? x.reduce((a, n) => a + n, 0) : null; }
+const pctText = (m: Money) => (m.turnover > 0 ? fmtPctPlain((m.investment / m.turnover) * 100) : '—');
+
+// Сравнение ------------------------------------------------------------------------
+type Row = { total: Money; prior: PriorView | null; previous?: Money | null; compare?: Money | null; qty?: number | null; priorQty?: number | null };
 const priorTitle = computed(() => tt('Факт {p0}', { p0: props.version.prior_label || tt('прошлого периода') }));
 const priorFact = (p: PriorView) => (props.metric === 'roi' ? p.fact_roi : props.metric === 'turnover' ? p.fact_turnover : p.fact_investment);
 const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p)));
 const priorCell = (p: PriorView | null) => (p ? priorText(p) : '—');
-// Подстрочники одинаковы во всех показателях: при переключении «Инвестиции / Оборот / ROI» высота таблицы не меняется.
-function previousText(now: Money, before: Money) {
-  if (props.metric !== 'roi') return fmtDelta(deltaPct(val(now), val(before))) || '0 %';
-  const a = roiOf(now), b = roiOf(before);
-  if (a === null || b === null) return '—';
-  const d = a - b;
-  return d === 0 ? '0' : `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}`;
+const priorPeriodLabel = (p: Period) => p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1));
+/** Факт бренда в упаковках — сумма фактов его SKU, включая SKU не из версии. */
+function brandPriorQty(b: VersionBrand): number | null {
+  const v = [...(b.skus ?? []).map((k) => k.prior?.fact_qty ?? null), b.missing_skus?.prior?.fact_qty ?? null];
+  return qtySum(v);
 }
-// У дополнения с прошлым годом сравнивается базовая вместе с ним (compare), строки показывают свои цифры.
-function change(b: { total: Money; prior: PriorView | null; compare?: Money | null }) {
-  if (!b.prior) return null;
-  const base = priorFact(b.prior);
-  const cur = b.compare ?? b.total;
-  if (props.metric === 'roi') { const r = roiOf(cur); return r !== null && base ? r - base : null; }
-  return deltaPct(val(cur), base);
+const totalsRow = computed<Row>(() => ({ total: props.version.totals, prior: props.version.totals.prior, previous: props.version.totals.previous, compare: props.version.totals.compare,
+  qty: qtySum(props.version.brands.map((b) => brandQty(b, null))), priorQty: qtySum(props.version.brands.map(brandPriorQty)) }));
+const rowOf = (b: VersionBrand): Row => ({ total: b.total, prior: b.prior, previous: b.previous, compare: b.compare, qty: brandQty(b, null), priorQty: brandPriorQty(b) });
+function baseText(x: Row | VersionBrand) {
+  const r = 'name' in x ? rowOf(x) : x;
+  if (cmp.value === 'prior') {
+    if (props.metric === 'qty') return fmtQty(r.priorQty ?? null);
+    return r.prior ? priorText(r.prior) : '—';
+  }
+  if (props.metric === 'qty') return '—';
+  return r.previous ? moneyText(r.previous) : '—';
 }
-function changeText(b: { total: Money; prior: PriorView | null; compare?: Money | null }) {
-  const d = change(b);
+/** Изменение: к факту — у дополнения от базовой вместе с ним (compare); к прошлой версии — своих цифр. */
+function delta(x: Row | VersionBrand): number | null {
+  const r = 'name' in x ? rowOf(x) : x;
+  if (cmp.value === 'prior') {
+    if (props.metric === 'qty') return r.qty !== null && r.qty !== undefined ? deltaPct(r.qty, r.priorQty) : null;
+    if (!r.prior) return null;
+    const cur = r.compare ?? r.total, base = priorFact(r.prior);
+    if (props.metric === 'roi') { const v = roiOf(cur); return v !== null && base ? v - base : null; }
+    return deltaPct(val(cur), base);
+  }
+  if (!r.previous || props.metric === 'qty') return null;
+  if (props.metric === 'roi') { const a = roiOf(r.total), b = roiOf(r.previous); return a !== null && b !== null ? a - b : null; }
+  return deltaPct(val(r.total), val(r.previous));
+}
+function deltaText(x: Row | VersionBrand) {
+  const d = delta(x);
   if (d === null) return '—';
-  return props.metric === 'roi' ? `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}` : fmtDelta(d);
+  return props.metric === 'roi' ? `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}` : fmtDelta(d) || '0 %';
 }
-// Для инвестиций рост — повод присмотреться; для оборота и ROI тревожно падение.
-function toneOf(b: { total: Money; prior: PriorView | null; compare?: Money | null }) {
-  const d = change(b);
-  if (d === null) return '';
+// Для инвестиций рост к факту — повод присмотреться; для оборота, упаковок и ROI тревожно падение.
+function toneOf(x: Row | VersionBrand) {
+  const d = delta(x);
+  if (d === null || cmp.value !== 'prior') return '';
   if (props.metric === 'investment') return props.version.thresholds.investment_growth_on && d > props.version.thresholds.investment_growth_pct ? 'warn' : '';
   return d < 0 ? 'bad' : 'good';
 }
-function periodTotal(key: string): Money {
-  return props.version.brands.reduce((a, b) => ({ investment: a.investment + (b.cells[key]?.investment ?? 0), turnover: a.turnover + (b.cells[key]?.turnover ?? 0) }), { investment: 0, turnover: 0 });
+const skuPrior = (p: PriorSkuView) => (props.metric === 'qty' ? fmtQty(p.fact_qty) : priorText(p));
+function skuDelta(k: VersionSku) {
+  if (!k.prior) return '—';
+  if (props.metric === 'qty') { const d = k.total.qty !== null ? deltaPct(k.total.qty, k.prior.fact_qty) : null; return d === null ? '—' : fmtDelta(d) || '0 %'; }
+  if (props.metric === 'roi') { const a = roiOf(k.total), b = k.prior.fact_roi; if (a === null || !b) return '—'; const d = a - b; return `${d > 0 ? '+' : ''}${fmtRoi(d).replace('×', '')}`; }
+  const d = deltaPct(val(k.total), priorFact(k.prior));
+  return d === null ? '—' : fmtDelta(d) || '0 %';
 }
+
+// Предупреждения — значком с подсказкой: цифрами и порогом; для редких кодов без расчёта — общее пояснение.
+function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | null }, code: string) {
+  const d = explainHighlights(b.compare ?? b.total, b.prior, props.version.thresholds, props.version.prior_label).find((x) => x.code === code);
+  return d?.detail ?? HIGHLIGHT[code]?.hint ?? '';
+}
+const worstTone = (h: string[]) => (h.some((x) => HIGHLIGHT[x]?.tone === 'red') ? 'red' : 'amber');
 </script>
 
 <style scoped>
+.bdTools { margin: 0 0 8px; }
+.toolLabel { font-size: 11px; color: var(--muted); }
+.toolLabel + .tdTabs { margin-right: 10px; }
 .bdOuter { position: relative; }
 .breakdown { overflow-x: auto; }
 .edgeShadow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 24px; pointer-events: none; border-radius: 0 8px 8px 0;
   background: linear-gradient(to right, rgba(16, 24, 40, 0), rgba(16, 24, 40, 0.08)); }
-.breakdown tr.missing td { color: var(--muted); background: var(--surface); }
-.breakdown tr.missing .sticky { background: var(--surface); }
 .breakdown th, .breakdown td { white-space: nowrap; }
 .breakdown .num { text-align: right; font-variant-numeric: tabular-nums; }
 .breakdown .total { background: var(--subtle); }
-.breakdown .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 150px; max-width: 220px; white-space: normal; }
+.breakdown .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 180px; max-width: 280px; white-space: normal; }
 .breakdown thead .sticky { background: var(--head); }
 .breakdown tfoot td { border-top: 1px solid var(--line); background: var(--surface); }
 .breakdown tfoot .sticky { background: var(--surface); }
+/* Бренд — строка-группа: мягкий фон и полужирный; SKU — с отступом, обычным начертанием. */
+.breakdown tr.brandRow td { background: var(--surface); }
+.breakdown tr.brandRow td.total { background: var(--subtle); }
+.breakdown tr.brandRow.openable { cursor: pointer; }
+.breakdown tr.brandRow.openable:hover td { background: var(--hover); }
 .breakdown tr.other td { color: var(--muted); }
-.brandName { font-weight: 600; color: var(--ink); }
 .breakdown tr.childRow td { color: var(--text-2); }
+.breakdown tr.missing td { color: var(--muted); }
+.nameLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nameLine.sku { display: block; padding-left: 20px; }
+.nameLine .small { font-size: 11px; white-space: nowrap; }
+.chev { flex: none; color: var(--muted); }
+.brandName { font-weight: 600; color: var(--ink); }
 .skuName { color: var(--text); }
-.cellSub { overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-td .chips { display: flex; flex-wrap: wrap; gap: 4px; max-width: 170px; white-space: normal; }
+.warnCol { width: 28px; text-align: center; }
+.warnIcon, .noteIcon { display: inline-flex; cursor: default; }
+.warnIcon.amber { color: var(--amber-text); }
+.warnIcon.red { color: var(--red); }
 .warn { color: var(--amber-text); font-weight: 500; }
 .bad { color: var(--red); font-weight: 500; }
 .good { color: var(--green); font-weight: 500; }
