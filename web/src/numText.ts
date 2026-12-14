@@ -4,6 +4,8 @@
 let DEC = ',';
 let GROUP = '\u00a0';
 /** Язык компании задаёт вид чисел в полях; вызывается из i18n при смене языка. */
+/** Язык чисел для Intl — без зависимостей от Vue: модуль проверяется в Node. */
+export const numberIntlLocale = () => (DEC === '.' ? 'en-GB' : 'ru-RU');
 export function setNumberLocale(l: 'ru' | 'en') {
   DEC = l === 'en' ? '.' : ',';
   GROUP = l === 'en' ? ',' : '\u00a0';

@@ -120,6 +120,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { cur } from '../store';
 const thisYear = new Date().getFullYear();
 import { computed, onMounted, ref, watch } from 'vue';
@@ -162,7 +163,7 @@ const touched = computed(() => {
   return new Set(keys);
 });
 const touchedNets = computed(() => new Set([...touched.value].map((k) => k.split('|')[0]!)));
-const nfFull = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const nfFull = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
 const fmtFull = (v: number | null) => (v === null ? 'пусто' : nfFull.format(v));
 const plural = (n: number, one: string, few: string, many: string) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 // В списке изменений: по записи на каждое изменённое значение и на каждую добавленную или удалённую строку.
@@ -185,7 +186,7 @@ const reportText = computed(() => {
 function toggle(id: string) { const s = new Set(open.value); if (!s.delete(id)) s.add(id); open.value = s; }
 const brandsOf = (id: string) => data.value?.brands.filter((b) => b.network_id === id) ?? [];
 const skusOf = (b: { network_id: string; brand_id: string }) => data.value?.skus?.filter((k) => k.network_id === b.network_id && k.brand_id === b.brand_id) ?? [];
-const fmtQty = (v: number) => Math.round(v).toLocaleString('ru-RU');
+const fmtQty = (v: number) => Math.round(v).toLocaleString(intlLocale());
 const QUARTER = ['', 'I', 'II', 'III', 'IV'];
 const openBrands = ref(new Set<string>());
 const bk = (b: { network_id: string; brand_id: string }) => `${b.network_id}|${b.brand_id}`;

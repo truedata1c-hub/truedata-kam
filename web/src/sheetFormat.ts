@@ -1,3 +1,4 @@
+import { numberIntlLocale } from './numText';
 // Показ значений ячеек Excel в просмотре книги: число по формату ячейки (разряды, знаки после запятой, %, ₽, «–» для нуля
 // в финансовом формате), дата — ДД.ММ.ГГГГ. Полной поддержки форматов Excel нет и не нужно: важно не исказить число.
 
@@ -15,7 +16,7 @@ const noSpacers = (sec: string) => sec.replace(/_./g, '').replace(/\*./g, '');
 const skeleton = (sec: string) => noSpacers(sec).replace(/"[^"]*"/g, '').replace(/\\./g, '').replace(/\[[^\]]*\]/g, '');
 
 const group = (v: number, minD: number, maxD: number) =>
-  v.toLocaleString('ru-RU', { minimumFractionDigits: minD, maximumFractionDigits: maxD });
+  v.toLocaleString(numberIntlLocale(), { minimumFractionDigits: minD, maximumFractionDigits: maxD });
 
 export function numText(v: number, f?: string): string {
   // Общий формат: целые — с разрядами, дробные — до 4 знаков без хвостовых нулей.

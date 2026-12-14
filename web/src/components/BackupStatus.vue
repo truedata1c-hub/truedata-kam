@@ -20,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { onMounted, ref } from 'vue';
 import { api } from '../api';
 import { base } from '../store';
@@ -27,7 +28,7 @@ import { fmtTime } from '../format';
 import Icon from './Icon.vue';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const d = ref<any>(null);
-const fmtBytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
+const fmtBytes = (n: number) => (n >= 1048576 ? `${(n / 1048576).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} МБ` : `${Math.max(1, Math.round(n / 1024))} КБ`);
 async function load() { d.value = await api.get(`${base()}/backups`); }
 onMounted(load);
 </script>

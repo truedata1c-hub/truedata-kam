@@ -235,6 +235,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, defineComponent, h, onMounted, ref, watch } from 'vue';
 import { QTooltip } from 'quasar';
 import { api } from '../api';
@@ -248,9 +249,9 @@ const d = ref<any>(null);
 const consBy = ref<'network' | 'owner'>('network');
 const consRows = computed<any[]>(() => (consBy.value === 'network' ? d.value?.concessions?.by_network : d.value?.concessions?.by_owner) ?? []);
 const consQty = computed(() => consRows.value.some((r) => r.first_qty !== null));
-const nfPctA = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 });
+const nfPctA = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
 const pctText = (v: number | null) => (v === null ? '—' : `${nfPctA.format(v)} %`);
-const intText = (v: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 }).format(v);
+const intText = (v: number) => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 }).format(v);
 const loading = ref(false);
 const thisYear = new Date().getFullYear();
 const year = ref(String(thisYear + 1));
@@ -278,8 +279,8 @@ const maxTiming = computed(() => Math.max(1, ...(d.value?.timing ?? []).map((t: 
 const maxBrand = computed(() => Math.max(1, ...(d.value?.by_brand ?? []).filter((b: any) => b.brand_id).flatMap((b: any) => [b.investment, b.prior_fact_investment])));
 const maxQuarter = computed(() => Math.max(1, ...(d.value?.by_quarter ?? []).flatMap((q: any) => [q.investment, q.prior_fact_investment])));
 const pct = (v: number, max: number) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
-const ru = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString('ru-RU'));
-const sign = (v: number) => (v > 0 ? `+${v.toLocaleString('ru-RU')}` : v.toLocaleString('ru-RU'));
+const ru = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString(intlLocale()));
+const sign = (v: number) => (v > 0 ? `+${v.toLocaleString(intlLocale())}` : v.toLocaleString(intlLocale()));
 const tone = (g: number | null, limit: number) => ({ warnText: g !== null && g > limit });
 
 // Полоса плана и отметка факта прошлого года на одной шкале.

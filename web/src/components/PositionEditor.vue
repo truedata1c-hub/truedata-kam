@@ -196,6 +196,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useBackToClose } from '../backClose';
 import { api } from '../api';
@@ -251,8 +252,8 @@ const brandName = (id: string) => state.ref?.brands.find((b) => b.id === id)?.na
 
 const num = (s: string | undefined) => { const n = parseNumberText((s ?? '').replace(/[₽₸€$]/g, '')); return s?.trim() ? n ?? NaN : 0; };
 const money = (v: number) => Math.round(v * 100) / 100;
-const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
-const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
+const nf = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
+const nf0 = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
 const fmtNum = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? '—' : nf.format(v));
 const fmtInt = (v: number) => nf0.format(v);
 const fmtCell = (v: number) => (editing.value === 'qty' ? fmtInt(v) : fmtNum(v));

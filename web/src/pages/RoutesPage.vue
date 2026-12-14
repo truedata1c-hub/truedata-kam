@@ -74,6 +74,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -122,7 +123,7 @@ function appliesText(t: RouteTemplate): string {
   return own.length ? `Применяется: ${own.join('; ')}.` : 'Не применяется: нет правила выбора с этим шаблоном.';
 }
 const defaultInName = (t: RouteTemplate) => t.name.trim().toLowerCase() === 'по умолчанию';
-const pct = (v: number) => v.toLocaleString('ru-RU');
+const pct = (v: number) => v.toLocaleString(intlLocale());
 function toleranceText(t: RouteTemplate): string {
   const inv = Number(t.tolerance_investment_pct) || 0;
   const turn = Number(t.tolerance_turnover_pct) || 0;

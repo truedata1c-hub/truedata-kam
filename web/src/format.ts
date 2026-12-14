@@ -1,4 +1,5 @@
 import { cur } from './store';
+import { intlLocale, locale, t } from './i18n';
 import { groupNumberText } from './numText';
 export const STAGES = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'] as const;
 export const STAGE_LABEL: Record<string, string> = {
@@ -30,8 +31,8 @@ export const SCOPE_HINT: Record<string, string> = {
   BRANDS: 'Все кампании; суммы видны по назначенным сотруднику брендам, остальные бренды — одной строкой «Прочие бренды».',
 };
 
-export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso).toLocaleDateString('ru-RU') : '—');
-export const fmtTime = (iso: string) => new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso).toLocaleDateString(intlLocale()) : '—');
+export const fmtTime = (iso: string) => new Date(iso).toLocaleString(intlLocale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const fmtPeriod = (a: string, b: string) => `${fmtDate(a)} – ${fmtDate(b)}`;
 export const campaignNo = (n: number) => `К-${String(n).padStart(4, '0')}`;
 export const initials = (name: string) => {
@@ -39,14 +40,17 @@ export const initials = (name: string) => {
   return ((n[0]?.[0] ?? '') + (n[1]?.[0] ?? '')).toUpperCase() || '?';
 };
 export const plural = (n: number, one: string, few: string, many: string) => {
+  // Английский: одна форма для 1, вторая (перевод «few») — для остальных.
+  if (locale.value === 'en') return Math.abs(n) === 1 ? one : few;
   const m10 = n % 10, m100 = n % 100;
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
 
 // Суммы: в таблицах — тыс. ₽ без лишних знаков, в карточках — сокращённо (млн / тыс.), в подсказках — полностью.
-const nf0 = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const nf2 = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Форматы создаются при загрузке модуля: язык к этому времени уже известен (i18n.ts), смена языка — перезагрузкой.
+const nf0 = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
+const nf1 = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Копейки — только если они есть: 24 950 000 ₽, но 200 000,50 ₽.
 export const fmtRub = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(Math.round(v * 100) % 100 === 0 ? nf0 : nf2).format(v)} ${cur.value.sign}`);
 export const fmtShort = (v: number | null | undefined) => {

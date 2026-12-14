@@ -93,14 +93,15 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Money, PositionMoney, PriorSkuView, PriorView, Version } from '../types';
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
 
 const props = defineProps<{ version: Version; metric: 'investment' | 'turnover' | 'roi' }>();
-const nfMoney = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const nfInt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
-const nfPct = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const nfMoney = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nfInt = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
+const nfPct = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
 const fmtMoney = (v: number) => nfMoney.format(v);
 /** Подстрочник SKU: при обороте — упаковки, при инвестициях — процент от оборота; при ROI — ничего. */
 function subOf(m: PositionMoney | undefined) {

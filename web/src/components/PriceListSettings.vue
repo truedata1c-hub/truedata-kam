@@ -63,6 +63,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, onMounted, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, type ApiError } from '../api';
@@ -88,7 +89,7 @@ const columns = [
   { name: 'items', label: 'Цен', field: 'items', align: 'left' as const, sortable: true },
   { name: 'campaigns', label: 'Кампаний', field: 'campaigns', align: 'left' as const, sortable: true },
 ];
-const nf = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtPrice = (v: number) => nf.format(v);
 const snap = (e: NonNullable<typeof editing.value>) => JSON.stringify([e.name.trim(), e.is_main, e.archived]);
 const dirty = computed(() => !!editing.value && (!editing.value.id || snap(editing.value) !== editing.value.orig));

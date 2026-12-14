@@ -234,6 +234,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { cur } from '../store';
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
@@ -321,7 +322,7 @@ const covering = computed(() => coveringOf(c.value?.owner.id));
 const coveredMe = computed(() => (c.value && c.value.owner.id === state.me?.user_id ? coveredBy() : []));
 
 /** «Что изменилось» к предыдущей версии: суммы, ROI и бренды — считает сервер, здесь только текст. */
-const signedPct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} %`;
+const signedPct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} %`;
 function changeLines(v: VersionSummary): string[] {
   if (v.first || !v.changes) return ['первая версия'];
   const ch = v.changes, sums: string[] = [], out: string[] = [];

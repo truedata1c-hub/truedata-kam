@@ -181,6 +181,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { cur } from '../store';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useBackToClose } from '../backClose';
@@ -224,7 +225,7 @@ const parseNum = (s: string | undefined) => {
   const t = (s ?? '').replace(/[\s ₽₸€$]/g, '').replace(',', '.');
   return t === '' ? 0 : Number(t);
 };
-const nf = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const nf = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
 const fmtNum = (v: number | null | undefined) => (v === null || v === undefined || Number.isNaN(v) ? '—' : nf.format(v));
 const roi = (m: Money) => roiOfMoney(m.investment, m.turnover);
 

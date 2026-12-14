@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api';
 import { base, cur } from '../store';
@@ -89,9 +90,9 @@ const qty = computed(() => !!data.value?.versions.some((v) => v.total.qty !== nu
 const pct = computed(() => data.value?.profile.invest === 'PCT');
 const xlsxUrl = computed(() => api.url(`${base()}/campaigns/${props.campaignId}/versions/compare.xlsx`));
 const legend = computed(() => (qty.value ? 'В ячейке — упаковки и процент инвестиций.' : pct.value ? 'В ячейке — оборот и процент инвестиций.' : 'В ячейке — инвестиции и оборот.'));
-const nfInt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 0 });
-const nfMoney = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const nfPct = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 });
+const nfInt = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
+const nfMoney = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nfPct = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
 const fmtInt = (v: number) => nfInt.format(v);
 const fmtMoney = (v: number) => nfMoney.format(v);
 const pctText = (v: number | null) => (v === null ? '—' : `${nfPct.format(v)} %`);

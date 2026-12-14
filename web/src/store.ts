@@ -2,6 +2,7 @@
 
 import { computed, reactive } from 'vue';
 import { api } from './api';
+import { locale, setLocale } from './i18n';
 
 export interface Company {
   id: string; code: string; name: string; display_name: string; roles: string[]; permissions: string[]; scopes: string[];
@@ -10,6 +11,8 @@ export interface Company {
   /** Кто замещает самого пользователя сегодня (решение Сергея 11.12.2026): плашка в портфеле, строки в карточке и «Согласовании». */
   covered_by?: { id: string; deputy_id: string; name: string; to: string }[];
   country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
+  /** Язык модуля компании (v0.9.0). */
+  locale?: 'ru' | 'en';
 }
 export interface Brand { code: 'TRUEDATA' | 'OMNI'; company: string; product: string; title: string; logo: string; mark: string; embed_origins?: string[] }
 export interface Me { user_id: string; email: string; display_name: string; must_change_password: boolean; via: 'PASSWORD' | 'SSO'; platform_admin: boolean; brand: Brand['code']; companies: Company[];
@@ -79,10 +82,24 @@ export async function loadMe(preferredCompany?: string | null) {
   state.me = await api.get<Me>('/me');
   const wanted = preferredCompany ?? params.get('client') ?? readStored();
   state.companyId = state.me.companies.find((c) => c.id === wanted)?.id ?? state.me.companies[0]?.id ?? null;
+  // Язык компании: если он не тот, с которым открылась страница, — перезагрузка (меню и страницы на нужном языке).
+  applyLocale(company.value?.locale);
+}
+/**
+ * Язык другой компании или новый язык своей: страница перезагружается — тексты, вычисленные при создании
+ * страниц и меню, не должны остаться на прежнем языке.
+ */
+export function applyLocale(next: 'ru' | 'en' | undefined) {
+  const l = next === 'en' ? 'en' : 'ru';
+  if (l === locale.value) return false;
+  setLocale(l);
+  location.reload();
+  return true;
 }
 /** Обновить сведения о пользователе без смены компании (например, после назначения замещения). */
 export async function refreshMe() {
-  try { state.me = await api.get<Me>('/me'); } catch { /* останутся прежние */ }
+  try { state.me = await api.get<Me>('/me'); } catch { return; /* останутся прежние */ }
+  applyLocale(company.value?.locale);
 }
 export async function loadRef() {
   if (state.companyId) state.ref = await api.get<Reference>(`${base()}/reference`);
@@ -90,6 +107,7 @@ export async function loadRef() {
 export function selectCompany(id: string) {
   state.companyId = id;
   try { localStorage.setItem('kam.company', id); } catch { /* удобство */ }
+  applyLocale(company.value?.locale);
 }
 function readStored() { try { return localStorage.getItem('kam.company'); } catch { return null; } }
 

@@ -35,6 +35,7 @@
 </template>
 
 <script setup lang="ts">
+import { intlLocale } from '../i18n';
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { api } from '../api';
 import Icon from './Icon.vue';
@@ -62,7 +63,7 @@ function measure() {
   const trs = scroller.value?.querySelectorAll<HTMLTableRowElement>('thead tr');
   if (trs?.length) headH.value = Array.from(trs).map((t) => t.getBoundingClientRect().height);
 }
-const fmtInt = (n: number) => n.toLocaleString('ru-RU');
+const fmtInt = (n: number) => n.toLocaleString(intlLocale());
 // Ширина столбца Excel (в символах) → пиксели, в разумных пределах.
 const widths = computed(() => (data.value?.widths ?? []).map((w) => Math.round(Math.min(360, Math.max(56, w ? w * 7 + 8 : 90)))));
 const notes = computed(() => {
