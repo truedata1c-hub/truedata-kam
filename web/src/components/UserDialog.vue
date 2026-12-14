@@ -49,7 +49,7 @@
 
         <!-- Руководитель -->
         <template v-else-if="tab === 'manager'">
-          <div class="note" style="margin-bottom: 12px">{{ tt('Текущий руководитель:') }} <b>{{ user.manager?.name ?? tt('не назначен') }}</b><span v-if="user.manager"> {{ tt('· с {p0}', { p0: fmtDate(user.manager.from) }) }}</span>{{ tt('. Руководитель видит все кампании сотрудника и согласует их на шаге «Руководитель ответственного», если такой шаг есть в маршруте.') }}</div>
+          <div class="note" style="margin-bottom: 12px">{{ tt('Текущий руководитель:') }} <b>{{ user.manager?.name ?? tt('не назначен') }}</b><span v-if="user.manager">{{ ' ' }}{{ tt('· с {p0}', { p0: fmtDate(user.manager.from) }) }}</span>{{ tt('. Руководитель видит все кампании сотрудника и согласует их на шаге «Руководитель ответственного», если такой шаг есть в маршруте.') }}</div>
           <div class="formGrid">
             <div><label class="fieldLabel">{{ tt('Новый руководитель') }}</label>
               <TdSelect v-model="managerId" clearable :options="managerOptions" :placeholder="tt('Без руководителя')" style="width: 100%" :aria-label="tt('Руководитель')" /></div>

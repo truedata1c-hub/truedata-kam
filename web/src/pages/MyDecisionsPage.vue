@@ -44,7 +44,7 @@
               <div v-if="p.row.current.deputies" class="cellSub">{{ tt('замещает: {deputies}', { deputies: p.row.current.deputies }) }}</div>
             </template>
             <template v-else-if="p.row.last_decision">
-              <div>{{ p.row.status === 'REJECTED' ? tt('Вернул(а)') : p.row.status === 'APPROVED' ? tt('Согласовал(а)') : tt('Решение') }}: {{ p.row.last_decision.by }}<template v-if="p.row.last_decision.for"> {{ tt('за {for}', { for: p.row.last_decision.for }) }}</template></div>
+              <div>{{ p.row.status === 'REJECTED' ? tt('Вернул(а)') : p.row.status === 'APPROVED' ? tt('Согласовал(а)') : tt('Решение') }}: {{ p.row.last_decision.by }}<template v-if="p.row.last_decision.for">{{ ' ' }}{{ tt('за {for}', { for: p.row.last_decision.for }) }}</template></div>
               <div v-if="p.row.last_decision.comment" class="cellSub clip2" :title="p.row.last_decision.comment">«{{ p.row.last_decision.comment }}»</div>
             </template>
             <template v-else><div class="muted">—</div></template>
@@ -60,7 +60,7 @@
           </q-td>
         </template>
         <template #body-cell-money="p">
-          <q-td :props="p" class="num"><div class="nowrap">{{ fmtShort(p.row.investment) }}</div><div class="cellSub nowrap">{{ p.row.turnover ? fmtShort(p.row.turnover) : '—' }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}<span v-if="p.row.version_side === 'NETWORK'" class="sideNet"> {{ tt('· ответ сети') }}</span></div></q-td>
+          <q-td :props="p" class="num"><div class="nowrap">{{ fmtShort(p.row.investment) }}</div><div class="cellSub nowrap">{{ p.row.turnover ? fmtShort(p.row.turnover) : '—' }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}<span v-if="p.row.version_side === 'NETWORK'" class="sideNet">{{ ' ' }}{{ tt('· ответ сети') }}</span></div></q-td>
         </template>
         <template #no-data><div class="emptyState" style="width: 100%">{{ sentScope === 'active' ? tt('Ваших кампаний на согласовании сейчас нет.') : tt('Вы ещё не отправляли кампании на согласование.') }}</div></template>
       </q-table>
@@ -72,10 +72,10 @@
           <q-td :props="p"><div style="font-weight: 600; color: var(--ink)">{{ p.row.network }}</div><div class="cellSub">{{ p.row.title }} · {{ campaignNo(p.row.number) }}</div></q-td>
         </template>
         <template #body-cell-step="p">
-          <q-td :props="p"><div>{{ p.row.step_title }}</div><div class="cellSub">{{ tt('шаг {position} из {steps_total} · раунд {round}', { position: p.row.position, steps_total: p.row.steps_total, round: p.row.round }) }}<template v-if="p.row.on_behalf_of"> {{ tt('· за {on_behalf_of}', { on_behalf_of: p.row.on_behalf_of }) }}</template><template v-if="p.row.decided_for"> {{ tt('· за {decided_for}', { decided_for: p.row.decided_for }) }}</template></div></q-td>
+          <q-td :props="p"><div>{{ p.row.step_title }}</div><div class="cellSub">{{ tt('шаг {position} из {steps_total} · раунд {round}', { position: p.row.position, steps_total: p.row.steps_total, round: p.row.round }) }}<template v-if="p.row.on_behalf_of">{{ ' ' }}{{ tt('· за {on_behalf_of}', { on_behalf_of: p.row.on_behalf_of }) }}</template><template v-if="p.row.decided_for">{{ ' ' }}{{ tt('· за {decided_for}', { decided_for: p.row.decided_for }) }}</template></div></q-td>
         </template>
         <template #body-cell-money="p">
-          <q-td :props="p" class="num"><div>{{ fmtShort(p.row.investment) }}</div><div class="cellSub">{{ fmtShort(p.row.turnover) }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}<span v-if="p.row.version_side === 'NETWORK'" class="sideNet"> {{ tt('· ответ сети') }}</span></div></q-td>
+          <q-td :props="p" class="num"><div>{{ fmtShort(p.row.investment) }}</div><div class="cellSub">{{ fmtShort(p.row.turnover) }} · ROI {{ fmtRoi(p.row.roi) }} · v{{ p.row.version }}<span v-if="p.row.version_side === 'NETWORK'" class="sideNet">{{ ' ' }}{{ tt('· ответ сети') }}</span></div></q-td>
         </template>
         <template #body-cell-when="p">
           <q-td :props="p">

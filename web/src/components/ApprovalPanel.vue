@@ -9,7 +9,7 @@
     <div class="panelBody">
       <!-- Решение текущего пользователя -->
       <div v-if="view.my_decision && view.current" class="decideBox">
-        <div><b>{{ tt('Ваше решение') }}</b> {{ tt('по шагу «{title}»', { title: activeStep?.title }) }}<span v-if="view.my_decision.for_user"> {{ tt('— за {for_user} (замещение)', { for_user: view.my_decision.for_user }) }}</span>.</div>
+        <div><b>{{ tt('Ваше решение') }}</b> {{ tt('по шагу «{title}»', { title: activeStep?.title }) }}<span v-if="view.my_decision.for_user">{{ ' ' }}{{ tt('— за {for_user} (замещение)', { for_user: view.my_decision.for_user }) }}</span>.</div>
         <div class="note">{{ tt('Версия {version}: {p0} инвестиций, ROI {p1}.', { version: view.current.version, p0: fmtShort(view.current.investment), p1: fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }) }}</div>
         <div v-if="networkTotals?.own" class="note">{{ tt('{p0}: инвестиции {p1}, ROI {p2} (было {p3}).', { p0: networkTotals.mode === 'ADDS' ? tt('Вместе с {baseNo}', { baseNo: baseNo }) : tt('После пересмотра {baseNo}', { baseNo: baseNo }), p1: fmtShort(networkTotals.after.investment), p2: fmtRoi(networkTotals.after.roi), p3: fmtRoi(networkTotals.before.roi) }) }}</div>
         <div v-if="view.current.version_side === 'NETWORK'" class="note amberText"><b>{{ tt('Согласуется ответ сети') }}</b> {{ tt('— цифры сети, внесённые КАМом.') }}</div>
@@ -25,7 +25,7 @@
         <Icon :id="view.i_am_sender ? 'alert-triangle' : 'info-circle'" :size="15" />
         <div>
           <div v-if="view.returned.by_me">{{ tt('Вы отклонили версию {version} {p0}.', { version: view.returned.version, p0: fmtTime(view.returned.at) }) }}</div>
-          <div v-else>{{ tt('Версия {version} отклонена · {by}', { version: view.returned.version, by: view.returned.by }) }}<template v-if="view.returned.for"> {{ tt('за {for}', { for: view.returned.for }) }}</template>, {{ fmtTime(view.returned.at) }}.</div>
+          <div v-else>{{ tt('Версия {version} отклонена · {by}', { version: view.returned.version, by: view.returned.by }) }}<template v-if="view.returned.for">{{ ' ' }}{{ tt('за {for}', { for: view.returned.for }) }}</template>, {{ fmtTime(view.returned.at) }}.</div>
           <div v-if="view.returned.comment" class="comment" style="margin: 4px 0">«{{ view.returned.comment }}»</div>
           <div v-if="view.i_am_sender">{{ tt('Учтите замечания в новой версии и отправьте её снова.') }}</div>
           <button v-if="awaitingNewVersion" class="tdBtn primary compact" style="margin-top: 8px" @click="emit('new-version')"><Icon id="plus" :size="14" /><span>{{ tt('Новая версия') }}</span></button>
@@ -51,7 +51,7 @@
             <span class="dot">{{ s.position }}</span>
             <div>
               <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">{{ tt('не требуется') }}</span></div>
-              <div class="cellSub">{{ s.assignee_rule }}<template v-if="s.condition_text"> {{ tt('· если {condition_text}', { condition_text: s.condition_text }) }}</template></div>
+              <div class="cellSub">{{ s.assignee_rule }}<template v-if="s.condition_text">{{ ' ' }}{{ tt('· если {condition_text}', { condition_text: s.condition_text }) }}</template></div>
               <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }}<template v-if="!s.at_submit"> · {{ s.deadline_days }} {{ plural(s.deadline_days, 'раб. день', 'раб. дня', 'раб. дней') }}</template></div>
               <div v-if="s.assign_note" class="cellSub">{{ s.assign_note }}</div>
               <div v-if="s.skip_reason" class="cellSub">{{ s.skip_reason }}</div>

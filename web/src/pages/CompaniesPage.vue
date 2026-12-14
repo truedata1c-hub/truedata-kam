@@ -114,7 +114,7 @@
                   <tr><td>{{ tt('Адрес') }}</td><td class="ident">{{ card.mdm_url }}</td></tr>
                   <tr><td>{{ tt('Клиент MDM') }}</td><td>{{ card.mdm_status?.client ? `${card.mdm_status.client.name} · ${card.mdm_status.client.code}` : '—' }}</td></tr>
                   <tr><td>{{ tt('Ключ') }}</td><td class="ident">{{ card.mdm_key_prefix }}</td></tr>
-                  <tr><td>{{ tt('Проверено') }}</td><td>{{ card.mdm_status ? fmtTime(card.mdm_status.at) : '—' }}<span v-if="card.mdm_status?.catalog" class="muted"> {{ tt('· справочник {p0}', { p0: card.mdm_status.catalog.state === 'PUBLISHED' ? `№${card.mdm_status.catalog.number ?? '—'}` : tt('не опубликован') }) }}</span></td></tr>
+                  <tr><td>{{ tt('Проверено') }}</td><td>{{ card.mdm_status ? fmtTime(card.mdm_status.at) : '—' }}<span v-if="card.mdm_status?.catalog" class="muted">{{ ' ' }}{{ tt('· справочник {p0}', { p0: card.mdm_status.catalog.state === 'PUBLISHED' ? `№${card.mdm_status.catalog.number ?? '—'}` : tt('не опубликован') }) }}</span></td></tr>
                 </tbody>
               </table>
               <div v-if="card.mdm_status && !card.mdm_status.ok" class="banner warn" style="margin-top: 12px">

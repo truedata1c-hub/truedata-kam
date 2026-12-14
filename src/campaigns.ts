@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, malformed, notFound, required, requiredLabel, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor, actsAsOwner } from './access.js';
+import { relabel } from './periods.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
 import { closeApproval } from './approval.js';
 import { notify } from './notify.js';
@@ -531,7 +532,7 @@ export async function finalSnapshot(ctx: Ctx, id: string) {
     network: { id: c.network_id, name: c.network_name },
     legal_entities: entities,
     owner: { id: c.owner_id, name: c.owner_name, email: c.owner_email },
-    version: { number: v.number, created_at: v.created_at, periods: v.periods, total_investment: v.investment, total_turnover: v.turnover,
+    version: { number: v.number, created_at: v.created_at, periods: relabel(v.periods), total_investment: v.investment, total_turnover: v.turnover,
       profile: normalizeOfferProfile(c.offer_profile), price_list: v.price_list, cells },
     final_document: doc,
     vat: 'NOT_SPECIFIED',

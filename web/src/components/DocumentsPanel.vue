@@ -18,7 +18,7 @@
                 @click="openDoc(d)" @keydown.enter.prevent="openDoc(d)">
               <td>
                 <div class="docName" :title="d.file_name">{{ d.file_name }}</div>
-                <div class="cellSub">{{ DOC_KIND[d.kind] }} · {{ fmtSize(d.size) }}<template v-if="d.versions.length"> {{ tt('· версия {p0}', { p0: d.versions.join(', ') }) }}</template><template v-if="d.comment"> · {{ d.comment }}</template></div>
+                <div class="cellSub">{{ DOC_KIND[d.kind] }} · {{ fmtSize(d.size) }}<template v-if="d.versions.length">{{ ' ' }}{{ tt('· версия {p0}', { p0: d.versions.join(', ') }) }}</template><template v-if="d.comment"> · {{ d.comment }}</template></div>
                 <div v-if="d.archived_at" class="cellSub" style="color: var(--red)">{{ tt('В архиве: {archive_reason}', { archive_reason: d.archive_reason }) }}</div>
               </td>
               <td>{{ d.uploaded_by_name }}<div class="cellSub">{{ fmtTime(d.uploaded_at) }}</div></td>
@@ -82,7 +82,7 @@
     <!-- Просмотр PDF, изображений и книг Excel -->
     <q-dialog v-if="preview" :model-value="true" maximized @hide="preview = null">
       <div class="q-card" style="display: flex; flex-direction: column; background: #fff">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}<template v-if="preview.sheet && !preview.previewable"> {{ tt('· только просмотр, значения на момент сохранения книги') }}</template></div></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}<template v-if="preview.sheet && !preview.previewable">{{ ' ' }}{{ tt('· только просмотр, значения на момент сохранения книги') }}</template></div></div>
           <div class="spacer" /><a class="tdBtn" :href="fileUrl(preview, false)" download><Icon id="download-01" :size="15" /><span>{{ tt('Скачать') }}</span></a>
           <button v-close-popup class="tdBtn"><Icon id="x-close" :size="15" /><span>{{ tt('Закрыть') }}</span></button></div>
         <SheetView v-if="preview.sheet && !preview.previewable" :path="`${base()}/campaigns/${campaignId}/documents/${preview.id}/sheet`" />

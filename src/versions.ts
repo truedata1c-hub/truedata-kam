@@ -8,7 +8,7 @@ import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, malformed, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
-import { type Period, type Split, periodsFor, quartersOf, yearBack } from './periods.js';
+import { type Period, type Split, periodsFor, quartersOf, relabel, yearBack } from './periods.js';
 import { thresholds, type Thresholds } from './settings.js';
 import { checkTolerance, newRequiredSteps, notifyVersionChanged, type ToleranceResult } from './approval.js';
 
@@ -321,6 +321,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
        from kam.offer_version v join kam.employee_profile u on u.client_id = v.client_id and u.id = v.created_by where v.client_id=$1 and v.campaign_id=$2 and v.number=$3`,
     [ctx.clientId, campaignId, number])).rows[0];
   if (!v) throw notFound();
+  v.periods = relabel(v.periods);
   type CellRow = { brand_id: string; name: string; period_key: string; investment: number; turnover: number;
     sku_id: string | null; sku_name: string | null; sku_code: string | null; qty: number | null; price: number | null; invest_pct: number | null };
   const cellsOf = async (versionId: string) => (await ctx.db.query<CellRow>(

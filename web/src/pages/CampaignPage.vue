@@ -44,8 +44,8 @@
         </div>
       </div>
       <div v-if="c.confirmation || c.final_terms || c.contract" class="stageDocs">
-        <span v-if="c.confirmation"><Icon id="check-done-01" :size="14" />{{ tt('Подтверждение сети:') }} <a :href="docUrl(c.confirmation.id)" class="docLink">{{ c.confirmation.file_name }}</a> · {{ fmtDate(c.confirmation.at) }}<template v-if="c.confirmation.version"> {{ tt('· версия {version}', { version: c.confirmation.version }) }}</template></span>
-        <span v-if="c.final_terms"><Icon id="file-05" :size="14" />{{ tt('Финальные условия:') }} <a :href="docUrl(c.final_terms.id)" class="docLink">{{ c.final_terms.file_name }}</a> · {{ fmtDate(c.final_terms.at) }}<template v-if="c.final_terms.version"> {{ tt('· версия {version}', { version: c.final_terms.version }) }}</template></span>
+        <span v-if="c.confirmation"><Icon id="check-done-01" :size="14" />{{ tt('Подтверждение сети:') }} <a :href="docUrl(c.confirmation.id)" class="docLink">{{ c.confirmation.file_name }}</a> · {{ fmtDate(c.confirmation.at) }}<template v-if="c.confirmation.version">{{ ' ' }}{{ tt('· версия {version}', { version: c.confirmation.version }) }}</template></span>
+        <span v-if="c.final_terms"><Icon id="file-05" :size="14" />{{ tt('Финальные условия:') }} <a :href="docUrl(c.final_terms.id)" class="docLink">{{ c.final_terms.file_name }}</a> · {{ fmtDate(c.final_terms.at) }}<template v-if="c.final_terms.version">{{ ' ' }}{{ tt('· версия {version}', { version: c.final_terms.version }) }}</template></span>
         <span v-if="c.contract"><Icon id="check-done-01" :size="14" />{{ tt('Договор № {contract_number} в {product}:', { contract_number: c.contract.contract_number, product: cur.product }) }}
           <a :href="c.contract.contract_url" target="_top" class="docLink" @click.prevent="openInPlatform(c.contract.contract_url)">{{ tt('открыть') }}</a> {{ tt('· {p0} · файл «{file_name}»', { p0: fmtDate(c.contract.linked_at), file_name: c.contract.file_name }) }}</span>
       </div>
@@ -60,7 +60,7 @@
       <div class="kpi"><div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}</div><div class="kpiSub">{{ vsPrior('turnover') }}</div></div>
       <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>{{ tt('Ожидаемый оборот на 1 {sign} инвестиций; это не окупаемость.', { sign: cur.sign }) }}</q-tooltip></div><div class="kpiValue">{{ fmtRoi(roiOfMoney(version.totals.investment, version.totals.turnover)) }}</div>
         <div class="kpiSub">{{ version.totals.prior?.fact_roi ? tt('факт {prior_label}: {p0}', { prior_label: version.prior_label, p0: fmtRoi(version.totals.prior.fact_roi) }) : tt('нет факта прошлого периода') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">{{ tt('Версия предложения') }}</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500"> {{ tt('· не текущая') }}</span></div>
+      <div class="kpi"><div class="kpiLabel">{{ tt('Версия предложения') }}</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500">{{ ' ' }}{{ tt('· не текущая') }}</span></div>
         <div class="kpiSub">{{ version.author }}, {{ fmtDate(version.created_at) }}</div></div>
     </div>
 
@@ -68,7 +68,7 @@
     <div class="panel offerPanel" data-focus="offer">
       <div class="panelHead offerHead">
         <!-- Главный блок кампании: условия, которые согласуют. Номер — показанной версии; старая версия помечена. -->
-        <div class="panelTitle">{{ tt('Предложение') }}<template v-if="version"> {{ tt('· версия {number}', { number: version.number }) }}</template></div>
+        <div class="panelTitle">{{ tt('Предложение') }}<template v-if="version">{{ ' ' }}{{ tt('· версия {number}', { number: version.number }) }}</template></div>
         <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">{{ tt('не текущая') }}</span>
         <span v-if="version?.brand_limited" class="pill gray">{{ tt('ваши бренды подробно, остальные — итогом') }}</span>
         <span v-if="version?.side === 'NETWORK' && view === 'version'" class="pill amber">{{ tt('ответ сети') }}</span>
@@ -96,7 +96,7 @@
             <Icon id="info-circle" :size="15" />
             <span><b>{{ nt.mode === 'ADDS' ? tt('Вместе с {p0}', { p0: campaignNo(c.link!.base!.number) }) : tt('Условия сети после пересмотра {p0}', { p0: campaignNo(c.link!.base!.number) }) }}:</b>
               {{ tt('инвестиции {p0}, оборот {p1}, ROI {p2} (было {p3}, ROI {p4}).', { p0: fmtShort(nt.after.investment), p1: fmtShort(nt.after.turnover), p2: fmtRoi(nt.after.roi), p3: fmtShort(nt.before.investment), p4: fmtRoi(nt.before.roi) }) }}
-              <template v-if="nt.replaced"> {{ tt('Заменяются условия базовой на {p0} инвестиций с {p1}.', { p0: fmtShort(nt.replaced.investment), p1: fmtDate(c.link!.revise_from) }) }}</template>
+              <template v-if="nt.replaced">{{ ' ' }}{{ tt('Заменяются условия базовой на {p0} инвестиций с {p1}.', { p0: fmtShort(nt.replaced.investment), p1: fmtDate(c.link!.revise_from) }) }}</template>
               {{ tt('Пороги маршрута считаются по цифрам этой кампании.') }}</span>
           </div>
           <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">{{ tt('Факт {prior_label} и колонка «К факту» — для {p0} вместе с этим дополнением.', { prior_label: version.prior_label, p0: campaignNo(version.compare_with.number) }) }}</div>
@@ -387,7 +387,7 @@ function eventTitle(e: Campaign['events'][number]) {
   if (e.kind === 'DECISION_REVOKED') return tt('Согласование шага «{step}» отменено — шаг снова на решении', { step: e.payload?.step });
   if (e.kind === 'VERSION_WITHIN_TOLERANCE') return tt('Версия {number} после согласования — в пределах допусков, кампания осталась согласованной', { number: e.payload?.number });
   if (e.kind === 'PRICE_LIST_CHANGED') return tt('Справочник цен с версии {number}: «{to}»{p0}{p1}', { number: e.payload?.number, to: e.payload?.to, p0: e.payload?.to_main ? '' : tt(' (не основной)'), p1: e.payload?.from ? tt(', был «{from}»', { from: e.payload.from }) : '' });
-  if (e.kind === 'ACTIVITY_DONE') return tt('{p0} с сетью', { p0: e.payload?.kind_label ?? tt('Активность') });
+  if (e.kind === 'ACTIVITY_DONE') return tt('{p0} с сетью', { p0: tt(String(e.payload?.kind_label ?? 'Активность')) });
   if (e.kind === 'STAGE') return `${STAGE_LABEL[e.from_stage ?? ''] ?? ''} → ${STAGE_LABEL[e.to_stage ?? ''] ?? ''}`;
   return e.kind;
 }

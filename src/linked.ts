@@ -6,7 +6,7 @@ import type { Tx } from './db.js';
 import { invalid } from './errors.js';
 import { type Ctx, campaignVisibility } from './access.js';
 import { isUuid } from './commands.js';
-import { periodsFor, type Period } from './periods.js';
+import { periodsFor, relabel, type Period } from './periods.js';
 import { roiOf } from './money.js';
 
 type Q = Pick<Tx, 'query'>;
@@ -72,7 +72,7 @@ async function latestCells(q: Q, clientId: string, campaignId: string) {
   const v = (await q.query<{ id: string; periods: Period[] }>('select id, periods from kam.offer_version where client_id=$1 and campaign_id=$2 order by number desc limit 1', [clientId, campaignId])).rows[0];
   if (!v) return null;
   const { rows } = await q.query<Cell>('select brand_id, sku_id, period_key, investment::float8 investment, turnover::float8 turnover from kam.offer_version_cell where client_id=$1 and version_id=$2', [clientId, v.id]);
-  return { periods: v.periods, cells: rows };
+  return { periods: relabel(v.periods), cells: rows };
 }
 const sum = (cells: Cell[]) => {
   const investment = Math.round(cells.reduce((a, x) => a + x.investment, 0) * 100) / 100;

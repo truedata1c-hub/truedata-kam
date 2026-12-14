@@ -1,4 +1,4 @@
-import { tt } from './i18n.js';
+import { currentLocale, tt } from './i18n.js';
 // Периоды разбивки версии (ТЗ §6.2): деление периода кампании по типу — месяцы, кварталы, четыре месяца, полугодия или весь период.
 // Граничные периоды обрезаются датами кампании. Ключи стабильны: 2027-Q1, 2027-M03, 2027-T2, 2027-H1, ALL.
 
@@ -25,13 +25,33 @@ export function periodsFor(split: Split, from: string, to: string): Period[] {
     const idx = m / size;
     const key = split === 'MONTH' ? `${y}-M${String(m + 1).padStart(2, '0')}` : split === 'QUARTER' ? `${y}-Q${idx + 1}` : split === 'HALF_YEAR' ? `${y}-H${idx + 1}` : `${y}-T${idx + 1}`;
     const MONTHS = MONTHS_();
-    const label = split === 'MONTH' ? `${MONTHS[m]} ${y}` : split === 'QUARTER' ? tt('{p0} кв. {y}', { p0: ROMAN[idx], y: y }) : split === 'HALF_YEAR' ? tt('{p0} полуг. {y}', { p0: ROMAN[idx], y: y }) : `${MONTHS[m]}–${MONTHS[endM]} ${y}`;
+    // Номер квартала и полугодия: по-русски — римский («I кв. 2027»), по-английски — арабский («Q1 2027»).
+    const no = currentLocale() === 'en' ? String(idx + 1) : ROMAN[idx];
+    const label = split === 'MONTH' ? `${MONTHS[m]} ${y}` : split === 'QUARTER' ? tt('{p0} кв. {y}', { p0: no, y: y }) : split === 'HALF_YEAR' ? tt('{p0} полуг. {y}', { p0: no, y: y }) : `${MONTHS[m]}–${MONTHS[endM]} ${y}`;
     out.push({ key, label, from: start < from ? from : start, to: end > to ? to : end });
     m += size;
     if (m >= 12) { m = 0; y += 1; }
   }
   return out;
 }
+
+/**
+ * Подпись периода по ключу на языке запроса (v0.9.0): версии хранят снимок периодов с подписями на языке,
+ * при котором их сохранили, — при показе подпись строится заново по ключу (2027-Q1, 2027-M03, 2027-H2, 2027-T3, ALL).
+ */
+export function periodLabel(key: string): string | null {
+  if (key === 'ALL') return tt('Весь период');
+  const m = /^(\d{4})-([MQHT])(\d{1,2})$/.exec(key);
+  if (!m) return null;
+  const y = Number(m[1]), n = Number(m[3]);
+  const MONTHS = MONTHS_();
+  const no = currentLocale() === 'en' ? String(n) : ROMAN[n - 1];
+  if (m[2] === 'M') return `${MONTHS[n - 1]} ${y}`;
+  if (m[2] === 'Q') return tt('{p0} кв. {y}', { p0: no, y });
+  if (m[2] === 'H') return tt('{p0} полуг. {y}', { p0: no, y });
+  return `${MONTHS[(n - 1) * 4]}–${MONTHS[(n - 1) * 4 + 3]} ${y}`;
+}
+export const relabel = (periods: Period[]): Period[] => periods.map((p) => ({ ...p, label: periodLabel(p.key) ?? p.label }));
 
 /** Кварталы календаря, которые пересекает период (для сопоставления с прошлыми периодами). */
 export function quartersOf(from: string, to: string): { year: number; quarter: number }[] {

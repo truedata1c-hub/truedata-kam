@@ -41,8 +41,8 @@
           </template>
         </div>
         <div class="fieldHint" style="margin: -4px 0 8px">
-          <template v-if="isQty">{{ tt('Оборот = упаковки × цена справочника.') }} </template>
-          <template v-if="isPct">{{ tt('Инвестиции = процент × оборот строки.') }} </template>
+          <template v-if="isQty">{{ tt('Оборот = упаковки × цена справочника.') }}{{ ' ' }}</template>
+          <template v-if="isPct">{{ tt('Инвестиции = процент × оборот строки.') }}{{ ' ' }}</template>
           {{ tt('Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку — значения разложатся вправо и вниз.') }}
         </div>
         <div v-if="issues.length" class="banner error" style="margin-bottom: 10px">
@@ -170,7 +170,7 @@
       </div>
 
       <div class="dlgFoot">
-        <span class="note">{{ tt('Итог: {p0} инвестиций · {p1} оборота', { p0: fmtRub(totals.investment), p1: fmtRub(totals.turnover) }) }}<template v-if="isQty"> {{ tt('· {p0} уп.', { p0: fmtInt(totalQty) }) }}</template></span>
+        <span class="note">{{ tt('Итог: {p0} инвестиций · {p1} оборота', { p0: fmtRub(totals.investment), p1: fmtRub(totals.turnover) }) }}<template v-if="isQty">{{ ' ' }}{{ tt('· {p0} уп.', { p0: fmtInt(totalQty) }) }}</template></span>
         <div class="spacer" />
         <button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
         <button class="tdBtn primary" :disabled="busy || !filledRows || !justification.trim() || noPriceRows.length > 0" :title="saveHint" @click="save()">

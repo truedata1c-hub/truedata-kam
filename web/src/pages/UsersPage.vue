@@ -16,7 +16,7 @@
     <q-table class="tdTable" flat row-key="id" :rows="filtered" :columns="columns" :loading="loading" :pagination="{ rowsPerPage: 0 }" hide-pagination :no-data-label="tt('Сотрудников нет')" @row-click="(_: unknown, r: User) => (editOf = r)">
       <template #body-cell-name="p">
         <q-td :props="p">
-          <div style="font-weight: 500">{{ p.row.display_name }}<span v-if="p.row.me" class="muted"> {{ tt('· это вы') }}</span></div>
+          <div style="font-weight: 500">{{ p.row.display_name }}<span v-if="p.row.me" class="muted">{{ ' ' }}{{ tt('· это вы') }}</span></div>
           <div class="cellSub">{{ p.row.email }}</div>
         </q-td>
       </template>
@@ -30,7 +30,7 @@
       <template #body-cell-networks="p">
         <q-td :props="p">
           <span v-if="!p.row.assignments.length" class="muted">—</span>
-          <template v-else>{{ (p.row as User).assignments.slice(0, 3).map((a) => a.network_name).join(', ') }}<span v-if="p.row.assignments.length > 3" class="muted"> {{ tt('и ещё {p0}', { p0: p.row.assignments.length - 3 }) }}</span></template>
+          <template v-else>{{ (p.row as User).assignments.slice(0, 3).map((a) => a.network_name).join(', ') }}<span v-if="p.row.assignments.length > 3" class="muted">{{ ' ' }}{{ tt('и ещё {p0}', { p0: p.row.assignments.length - 3 }) }}</span></template>
         </q-td>
       </template>
       <template #body-cell-state="p">
