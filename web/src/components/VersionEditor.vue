@@ -3,58 +3,58 @@
     <div class="q-card editorCard">
       <div class="dlgHead">
         <div>
-          <div class="dlgTitle">Новая версия предложения · {{ title }}</div>
-          <div class="dlgSub">Инвестиции и ожидаемый оборот по брендам и периодам, {{ cur.sign }}. {{ draft?.base_number ? `Основа — версия ${draft.base_number}; после сохранения версию нельзя изменить.` : 'После сохранения версию нельзя изменить.' }}</div>
+          <div class="dlgTitle">{{ tt('Новая версия предложения · {title}', { title: title }) }}</div>
+          <div class="dlgSub">{{ tt('Инвестиции и ожидаемый оборот по брендам и периодам, {sign}. {p0}', { sign: cur.sign, p0: draft?.base_number ? tt('Основа — версия {base_number}; после сохранения версию нельзя изменить.', { base_number: draft.base_number }) : tt('После сохранения версию нельзя изменить.') }) }}</div>
         </div>
         <div class="spacer" />
-        <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+        <button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button>
       </div>
 
       <div v-if="!draft" class="dlgBody"><q-spinner size="24px" /></div>
       <div v-else class="dlgBody editorBody">
         <div class="kpiGrid" style="grid-template-columns: repeat(4, minmax(0, 1fr))">
-          <div class="kpi"><div class="kpiLabel">Инвестиции</div><div class="kpiValue">{{ fmtShort(totals.investment) }}</div><div class="kpiSub">{{ priorSub('investment') }}</div></div>
-          <div class="kpi"><div class="kpiLabel">Ожидаемый оборот</div><div class="kpiValue">{{ fmtShort(totals.turnover) }}</div><div class="kpiSub">{{ priorSub('turnover') }}</div></div>
-          <div class="kpi"><div class="kpiLabel">ROI (оборот на 1 {{ cur.sign }} инвестиций)</div><div class="kpiValue">{{ fmtRoi(roi(totals)) }}</div><div class="kpiSub">{{ priorTotal?.fact_roi ? `факт ${draft.prior_label}: ${fmtRoi(priorTotal.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
-          <div class="kpi"><div class="kpiLabel">Брендов в разбивке</div><div class="kpiValue">{{ filledBrands }}</div><div class="kpiSub">бренды без сумм не сохраняются</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('Инвестиции') }}</div><div class="kpiValue">{{ fmtShort(totals.investment) }}</div><div class="kpiSub">{{ priorSub('investment') }}</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div><div class="kpiValue">{{ fmtShort(totals.turnover) }}</div><div class="kpiSub">{{ priorSub('turnover') }}</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('ROI (оборот на 1 {sign} инвестиций)', { sign: cur.sign }) }}</div><div class="kpiValue">{{ fmtRoi(roi(totals)) }}</div><div class="kpiSub">{{ priorTotal?.fact_roi ? tt('факт {prior_label}: {p0}', { prior_label: draft.prior_label, p0: fmtRoi(priorTotal.fact_roi) }) : tt('нет факта прошлого периода') }}</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('Брендов в разбивке') }}</div><div class="kpiValue">{{ filledBrands }}</div><div class="kpiSub">{{ tt('бренды без сумм не сохраняются') }}</div></div>
         </div>
 
         <div class="toolbar" style="margin: 14px 0 10px">
-          <div class="tdTabs" role="tablist" aria-label="Показатель">
-            <button role="tab" :class="{ active: metric === 'investment' }" @click="metric = 'investment'">Инвестиции, {{ cur.sign }}</button>
-            <button role="tab" :class="{ active: metric === 'turnover' }" @click="metric = 'turnover'">Ожидаемый оборот, {{ cur.sign }}</button>
+          <div class="tdTabs" role="tablist" :aria-label="tt('Показатель')">
+            <button role="tab" :class="{ active: metric === 'investment' }" @click="metric = 'investment'">{{ tt('Инвестиции, {sign}', { sign: cur.sign }) }}</button>
+            <button role="tab" :class="{ active: metric === 'turnover' }" @click="metric = 'turnover'">{{ tt('Ожидаемый оборот, {sign}', { sign: cur.sign }) }}</button>
           </div>
-          <TdSelect v-model="addBrand" :options="brandOptions" placeholder="Добавить бренд" aria-label="Добавить бренд" style="width: 220px" @update:model-value="onAddBrand" />
-          <button class="tdBtn" @click="openSpread"><Icon id="layers-three-01" :size="15" /><span>Распределить итог</span>
-            <q-tooltip max-width="300px">Ввести общую сумму за период — система разложит её по брендам и периодам. Потом цифры можно поправить.</q-tooltip></button>
+          <TdSelect v-model="addBrand" :options="brandOptions" :placeholder="tt('Добавить бренд')" :aria-label="tt('Добавить бренд')" style="width: 220px" @update:model-value="onAddBrand" />
+          <button class="tdBtn" @click="openSpread"><Icon id="layers-three-01" :size="15" /><span>{{ tt('Распределить итог') }}</span>
+            <q-tooltip max-width="300px">{{ tt('Ввести общую сумму за период — система разложит её по брендам и периодам. Потом цифры можно поправить.') }}</q-tooltip></button>
           <div class="spacer" />
-          <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel</span></a>
-          <button class="tdBtn" :disabled="parsing" @click="fileInput?.click()"><q-spinner v-if="parsing" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить из Excel</span></button>
+          <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>{{ tt('Шаблон Excel') }}</span></a>
+          <button class="tdBtn" :disabled="parsing" @click="fileInput?.click()"><q-spinner v-if="parsing" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>{{ tt('Загрузить из Excel') }}</span></button>
           <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
         </div>
-        <div class="fieldHint" style="margin: -4px 0 8px">Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку таблицы — значения разложатся вправо и вниз.</div>
+        <div class="fieldHint" style="margin: -4px 0 8px">{{ tt('Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку таблицы — значения разложатся вправо и вниз.') }}</div>
         <div v-if="draft?.archived_brands.length" class="banner info" style="margin-bottom: 10px">
           <Icon id="info-circle" :size="15" />
-          <span><b>Не подставлены бренды в архиве:</b> {{ draft.archived_brands.map((b) => b.name).join(', ') }}.
-            <template v-if="draft.archived_brands.some((b) => b.from_version)">{{ draft.archived_brands.length === 1 ? 'Он был' : 'Они были' }} в версии {{ draft.base_number }} — в новой версии {{ draft.archived_brands.length === 1 ? 'его' : 'их' }} не будет.</template>
-            Если бренд нужен, его возвращает из архива администратор в справочнике «Бренды».</span>
+          <span><b>{{ tt('Не подставлены бренды в архиве:') }}</b> {{ draft.archived_brands.map((b) => b.name).join(', ') }}.
+            <template v-if="draft.archived_brands.some((b) => b.from_version)">{{ tt('{p0} в версии {base_number} — в новой версии {p1} не будет.', { p0: draft.archived_brands.length === 1 ? tt('Он был') : tt('Они были'), base_number: draft.base_number, p1: draft.archived_brands.length === 1 ? tt('его') : tt('их') }) }}</template>
+            {{ tt('Если бренд нужен, его возвращает из архива администратор в справочнике «Бренды».') }}</span>
         </div>
         <div v-if="issues.length" class="banner error" style="margin-bottom: 10px">
           <Icon id="alert-triangle" :size="15" />
-          <div><b>В файле есть ошибки — значения из этих ячеек не загружены:</b>
-            <div v-for="(i, n) in issues.slice(0, 8)" :key="n">{{ i.row ? `строка ${i.row}${i.column ? `, столбец ${i.column}` : ''}: ` : '' }}{{ i.message }}</div>
-            <div v-if="issues.length > 8">…и ещё {{ issues.length - 8 }}</div></div>
+          <div><b>{{ tt('В файле есть ошибки — значения из этих ячеек не загружены:') }}</b>
+            <div v-for="(i, n) in issues.slice(0, 8)" :key="n">{{ i.row ? tt('строка {row}{p0}: ', { row: i.row, p0: i.column ? tt(', столбец {column}', { column: i.column }) : '' }) : '' }}{{ i.message }}</div>
+            <div v-if="issues.length > 8">{{ tt('…и ещё {p0}', { p0: issues.length - 8 }) }}</div></div>
         </div>
 
         <div class="miniWrap gridWrap">
           <table class="miniTable grid">
             <thead>
               <tr>
-                <th class="sticky">Бренд</th>
+                <th class="sticky">{{ tt('Бренд') }}</th>
                 <th v-for="p in draft.periods" :key="p.key" class="num">{{ p.label }}</th>
-                <th class="num">Итого</th>
-                <th class="num">Факт {{ draft.prior_label || 'прошлого' }}</th>
-                <th>Комментарий к бренду</th>
+                <th class="num">{{ tt('Итого') }}</th>
+                <th class="num">{{ tt('Факт {p0}', { p0: draft.prior_label || tt('прошлого') }) }}</th>
+                <th>{{ tt('Комментарий к бренду') }}</th>
                 <th />
               </tr>
             </thead>
@@ -71,14 +71,14 @@
                 </td>
                 <td class="num"><b>{{ fmtNum(rowTotal(b.id)[metric]) }}</b></td>
                 <td class="num muted">{{ fmtNum(priorOf(b.id)) }}</td>
-                <td class="noteIn"><input v-model="notes[b.id]" maxlength="1000" placeholder="—" :aria-label="`Комментарий: ${b.name}`" /></td>
-                <td class="actionCell"><button class="iconBtn" :aria-label="`Убрать ${b.name}`" @click="removeRow(b.id)"><Icon id="trash-01" :size="15" /></button></td>
+                <td class="noteIn"><input v-model="notes[b.id]" maxlength="1000" placeholder="—" :aria-label="tt('Комментарий: {name}', { name: b.name })" /></td>
+                <td class="actionCell"><button class="iconBtn" :aria-label="tt('Убрать {name}', { name: b.name })" @click="removeRow(b.id)"><Icon id="trash-01" :size="15" /></button></td>
               </tr>
-              <tr v-if="!rows.length"><td :colspan="draft.periods.length + 5" class="muted">Добавьте бренды кнопкой «Добавить бренд» или загрузите шаблон Excel.</td></tr>
+              <tr v-if="!rows.length"><td :colspan="draft.periods.length + 5" class="muted">{{ tt('Добавьте бренды кнопкой «Добавить бренд» или загрузите шаблон Excel.') }}</td></tr>
             </tbody>
             <tfoot v-if="rows.length">
               <tr>
-                <td class="sticky"><b>Итого</b></td>
+                <td class="sticky"><b>{{ tt('Итого') }}</b></td>
                 <td v-for="p in draft.periods" :key="p.key" class="num"><b>{{ fmtNum(colTotal(p.key)) }}</b></td>
                 <td class="num"><b>{{ fmtNum(totals[metric]) }}</b></td>
                 <td class="num muted">{{ fmtNum(priorTotal ? (metric === 'investment' ? priorTotal.fact_investment : priorTotal.fact_turnover) : null) }}</td>
@@ -91,97 +91,97 @@
         <div class="formGrid" style="margin-top: 16px">
           <!-- ТЗ v0.3: чьё предложение — признак версии; ответ сети тоже можно отправить на согласование -->
           <div class="full">
-            <label class="fieldLabel">Чьё предложение<span class="req" aria-hidden="true">*</span></label>
+            <label class="fieldLabel">{{ tt('Чьё предложение') }}<span class="req" aria-hidden="true">*</span></label>
             <div class="radioGroup">
-              <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>Наше предложение</span></label>
-              <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>Ответ сети<small>Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»</small></span></label>
+              <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>{{ tt('Наше предложение') }}</span></label>
+              <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>{{ tt('Ответ сети') }}<small>{{ tt('Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»') }}</small></span></label>
             </div>
           </div>
           <div class="full">
-            <label class="fieldLabel" for="ve-just">Обоснование<span class="req" aria-hidden="true">*</span></label>
-            <q-input for="ve-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" aria-label="Обоснование" aria-required="true" hide-bottom-space
-                     :error="err.field === 'justification'" placeholder="Почему такие условия и как они соотносятся с результатами прошлого периода" />
+            <label class="fieldLabel" for="ve-just">{{ tt('Обоснование') }}<span class="req" aria-hidden="true">*</span></label>
+            <q-input for="ve-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" :aria-label="tt('Обоснование')" aria-required="true" hide-bottom-space
+                     :error="err.field === 'justification'" :placeholder="tt('Почему такие условия и как они соотносятся с результатами прошлого периода')" />
             <!-- Обоснование обязательно и пишется заново в каждой версии: скопированное из прошлой не перечитывали (решение Сергея 09.12.2026).
                  Прошлое обоснование — справкой под полем. -->
             <div v-if="draft?.base_number && draft.justification" class="prevJust">
-              <span class="prevJustLabel">Обоснование версии {{ draft.base_number }}:</span> {{ draft.justification }}
+              <span class="prevJustLabel">{{ tt('Обоснование версии {base_number}:', { base_number: draft.base_number }) }}</span> {{ draft.justification }}
             </div>
-            <div class="fieldHint">Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.</div>
+            <div class="fieldHint">{{ tt('Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.') }}</div>
           </div>
           <div>
-            <label class="fieldLabel" for="ve-comment">Комментарий к изменениям <span class="muted">(необязательно)</span></label>
-            <q-input for="ve-comment" v-model="comment" outlined dense maxlength="2000" aria-label="Комментарий к изменениям" hide-bottom-space placeholder="Например, учли встречное предложение сети" />
-            <div class="fieldHint">Почему версия изменилась. Сами изменения сумм, ROI и брендов система посчитает и покажет в таблице версий.</div>
+            <label class="fieldLabel" for="ve-comment">{{ tt('Комментарий к изменениям') }} <span class="muted">{{ tt('(необязательно)') }}</span></label>
+            <q-input for="ve-comment" v-model="comment" outlined dense maxlength="2000" :aria-label="tt('Комментарий к изменениям')" hide-bottom-space :placeholder="tt('Например, учли встречное предложение сети')" />
+            <div class="fieldHint">{{ tt('Почему версия изменилась. Сами изменения сумм, ROI и брендов система посчитает и покажет в таблице версий.') }}</div>
           </div>
           <div>
-            <label class="fieldLabel">Документы версии</label>
+            <label class="fieldLabel">{{ tt('Документы версии') }}</label>
             <div v-if="docs.length" class="checkList" style="max-height: 140px">
               <label v-for="d in docs" :key="d.id"><input v-model="docIds" type="checkbox" :value="d.id" /><span style="flex: 1">{{ d.file_name }}</span><span class="sub">{{ DOC_KIND[d.kind] }}</span></label>
             </div>
-            <div v-else class="fieldHint">В кампании пока нет документов — их можно загрузить в карточке.</div>
+            <div v-else class="fieldHint">{{ tt('В кампании пока нет документов — их можно загрузить в карточке.') }}</div>
           </div>
         </div>
         <div v-if="err.message && err.code !== 'APPROVAL_RESET_CONFIRM'" class="formError" role="alert">{{ err.message }}</div>
       </div>
 
       <div class="dlgFoot">
-        <span class="note">Итог: {{ fmtRub(totals.investment) }} инвестиций · {{ fmtRub(totals.turnover) }} оборота</span>
+        <span class="note">{{ tt('Итог: {p0} инвестиций · {p1} оборота', { p0: fmtRub(totals.investment), p1: fmtRub(totals.turnover) }) }}</span>
         <div class="spacer" />
-        <button v-close-popup class="tdBtn">Отмена</button>
-        <button class="tdBtn primary" :disabled="busy || !filledBrands || !justification.trim()" :title="!justification.trim() ? 'Заполните обоснование' : undefined" @click="save()"><q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
+        <button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
+        <button class="tdBtn primary" :disabled="busy || !filledBrands || !justification.trim()" :title="!justification.trim() ? tt('Заполните обоснование') : undefined" @click="save()"><q-spinner v-if="busy" size="14px" /><span>{{ tt('Сохранить версию {p0}', { p0: (draft?.base_number ?? 0) + 1 }) }}</span></button>
       </div>
     </div>
 
     <!-- «Распределить итог»: общая сумма → бренды и периоды; дальше КАМ правит цифры в таблице -->
     <q-dialog v-if="resetAsk" :model-value="true" @hide="resetAsk = null">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Сбросить согласование?</div>
-          <div class="dlgSub">Изменения требуют повторного согласования версии {{ resetAsk.approved_number }}</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Сбросить согласование?') }}</div>
+          <div class="dlgSub">{{ tt('Изменения требуют повторного согласования версии {approved_number}', { approved_number: resetAsk.approved_number }) }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <p><b>Что изменится:</b> {{ resetAsk.changes }}.</p>
-          <p><b>Почему:</b> {{ resetAsk.issues.join('; ') }}.</p>
-          <p>Если сохранить версию, кампания вернётся на этап «Переговоры с сетью», а согласующие получат уведомление. Новую версию нужно будет отправить на согласование заново.</p>
+          <p><b>{{ tt('Что изменится:') }}</b> {{ resetAsk.changes }}.</p>
+          <p><b>{{ tt('Почему:') }}</b> {{ resetAsk.issues.join('; ') }}.</p>
+          <p>{{ tt('Если сохранить версию, кампания вернётся на этап «Переговоры с сетью», а согласующие получат уведомление. Новую версию нужно будет отправить на согласование заново.') }}</p>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Вернуться к правке</button><button class="tdBtn primary" :disabled="busy" @click="save(true)">Сохранить и сбросить согласование</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Вернуться к правке') }}</button><button class="tdBtn primary" :disabled="busy" @click="save(true)">{{ tt('Сохранить и сбросить согласование') }}</button></div>
       </div>
     </q-dialog>
     <q-dialog v-if="spreadOpen" :model-value="true" @hide="spreadOpen = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Распределить итог</div>
-          <div class="dlgSub">Общая сумма за период раскладывается по брендам и периодам. Цифры этих брендов в таблице заменятся; потом их можно поправить.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Распределить итог') }}</div>
+          <div class="dlgSub">{{ tt('Общая сумма за период раскладывается по брендам и периодам. Цифры этих брендов в таблице заменятся; потом их можно поправить.') }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
           <div class="formGrid">
-            <div class="full"><label class="fieldLabel">Инвестиции за период</label><NumInput v-model="spread.investment" :decimals="0" :suffix="cur.sign" aria-label="Инвестиции за период" /></div>
-            <div class="full"><label class="fieldLabel">Ожидаемый оборот за период</label><NumInput v-model="spread.turnover" :decimals="0" :suffix="cur.sign" aria-label="Ожидаемый оборот за период" /></div>
+            <div class="full"><label class="fieldLabel">{{ tt('Инвестиции за период') }}</label><NumInput v-model="spread.investment" :decimals="0" :suffix="cur.sign" :aria-label="tt('Инвестиции за период')" /></div>
+            <div class="full"><label class="fieldLabel">{{ tt('Ожидаемый оборот за период') }}</label><NumInput v-model="spread.turnover" :decimals="0" :suffix="cur.sign" :aria-label="tt('Ожидаемый оборот за период')" /></div>
             <div class="full">
-              <label class="fieldLabel">Как распределить</label>
+              <label class="fieldLabel">{{ tt('Как распределить') }}</label>
               <label class="radioLine"><input v-model="spread.basis" type="radio" value="prior" :disabled="!spreadHasPrior" />
-                <span>Пропорционально факту {{ draft?.prior_label || 'прошлого года' }}<small>{{ spreadHasPrior ? spreadPriorNote : 'По этим брендам нет факта прошлого года' }}</small></span></label>
-              <label class="radioLine"><input v-model="spread.basis" type="radio" value="even" /><span>Поровну<small>Одинаково по брендам и периодам</small></span></label>
+                <span>{{ tt('Пропорционально факту {p0}', { p0: draft?.prior_label || tt('прошлого года') }) }}<small>{{ spreadHasPrior ? spreadPriorNote : tt('По этим брендам нет факта прошлого года') }}</small></span></label>
+              <label class="radioLine"><input v-model="spread.basis" type="radio" value="even" /><span>{{ tt('Поровну') }}<small>{{ tt('Одинаково по брендам и периодам') }}</small></span></label>
             </div>
             <!-- Новые бренды (без факта прошлого года) при раскладке «по факту» не трогаются: их бюджет — отдельное решение КАМа -->
             <div v-if="spread.basis === 'prior' && spreadNew.length" class="full banner" :class="spreadNewEmpty ? 'warn' : 'info'">
               <Icon :id="spreadNewEmpty ? 'alert-triangle' : 'info-circle'" :size="15" />
-              <span v-if="spreadNewEmpty"><b>Цифры новых брендов не введены:</b> {{ spreadNew.map((b) => b.name).join(', ') }} — без факта {{ draft?.prior_label }} {{ spreadNew.length === 1 ? 'он останется пустым' : 'они останутся пустыми' }}. Введите их в таблице, затем распределите итог.</span>
-              <span v-else><b>Новые бренды без факта {{ draft?.prior_label }}:</b> {{ spreadNew.map((b) => b.name).join(', ') }} — {{ spreadNew.length === 1 ? 'его' : 'их' }} цифры не меняются (сейчас {{ fixedText }}).</span>
+              <span v-if="spreadNewEmpty"><b>{{ tt('Цифры новых брендов не введены:') }}</b> {{ tt('{p0} — без факта {prior_label} {p1}. Введите их в таблице, затем распределите итог.', { p0: spreadNew.map((b) => b.name).join(', '), prior_label: draft?.prior_label, p1: spreadNew.length === 1 ? tt('он останется пустым') : tt('они останутся пустыми') }) }}</span>
+              <span v-else><b>{{ tt('Новые бренды без факта {prior_label}:', { prior_label: draft?.prior_label }) }}</b> {{ tt('{p0} — {p1} цифры не меняются (сейчас {fixedText}).', { p0: spreadNew.map((b) => b.name).join(', '), p1: spreadNew.length === 1 ? tt('его') : tt('их'), fixedText: fixedText }) }}</span>
             </div>
             <div class="full note">
-              <template v-if="spread.basis === 'prior'">По {{ spreadOld.length }} {{ plural(spreadOld.length, 'бренду', 'брендам', 'брендам') }} с фактом {{ draft?.prior_label }} распределится: {{ restText }}.</template>
-              <template v-else>Бренды: {{ spreadBrands.map((b) => b.name).join(', ') || '—' }}.</template>
-              Пустое поле — этот показатель не меняется.</div>
+              <template v-if="spread.basis === 'prior'">{{ tt('По {spreadOld} {p0} с фактом {prior_label} распределится: {restText}.', { spreadOld: spreadOld.length, p0: plural(spreadOld.length, 'бренду', 'брендам', 'брендам'), prior_label: draft?.prior_label, restText: restText }) }}</template>
+              <template v-else>{{ tt('Бренды: {p0}.', { p0: spreadBrands.map((b) => b.name).join(', ') || '—' }) }}</template>
+              {{ tt('Пустое поле — этот показатель не меняется.') }}</div>
           </div>
           <div v-if="spreadErr" class="formError" role="alert">{{ spreadErr }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" @click="applySpread">Распределить</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button><button class="tdBtn primary" @click="applySpread">{{ tt('Распределить') }}</button></div>
       </div>
     </q-dialog>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { cur } from '../store';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useBackToClose } from '../backClose';
@@ -217,7 +217,7 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const key = (b: string, p: string) => `${b}|${p}`;
 const docs = computed(() => props.documents.filter((d) => !d.archived_at));
 const templateUrl = computed(() => api.url(`${base()}/campaigns/${props.campaignId}/versions/template.xlsx`));
-const brandName = (id: string) => state.ref?.brands.find((b) => b.id === id)?.name ?? 'Бренд';
+const brandName = (id: string) => state.ref?.brands.find((b) => b.id === id)?.name ?? tt('Бренд');
 const brandOptions = computed(() => (state.ref?.brands ?? []).filter((b) => !rows.value.some((r) => r.id === b.id)).map((b) => ({ label: b.name, value: b.id })));
 
 /** Число из поля ввода: пробелы и запятая допускаются; пустое — ноль; иначе NaN. */
@@ -247,9 +247,9 @@ const priorTotal = computed<PriorView | null>(() => {
 function priorSub(m: Metric) {
   const p = priorTotal.value;
   const base = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
-  if (!base) return 'нет факта прошлого периода';
+  if (!base) return tt('нет факта прошлого периода');
   const d = ((totals.value[m] - base) / base) * 100;
-  return `${d > 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')} % к факту ${draft.value?.prior_label}`;
+  return tt('{p0}{p1} % к факту {prior_label}', { p0: d > 0 ? '+' : '', p1: d.toFixed(1).replace('.', ','), prior_label: draft.value?.prior_label });
 }
 // Те же правила, что у согласующего, — чтобы КАМ видел их до отправки; цифры — в подсказке.
 const highlightsOf = (b: string) => explainHighlights(rowTotal(b), prior(b), draft.value!.thresholds, draft.value?.prior_label ?? '');
@@ -269,12 +269,12 @@ const spreadOld = computed(() => spreadBrands.value.filter((b) => hasFact(b.id))
 const fixedSum = (m: Metric) => spreadBrands.value.filter((b) => !((m === 'investment' ? prior(b.id)?.fact_investment : prior(b.id)?.fact_turnover) ?? 0))
   .reduce((a, b) => a + rowTotal(b.id)[m], 0);
 const spreadNewEmpty = computed(() => spreadNew.value.every((b) => !rowTotal(b.id).investment && !rowTotal(b.id).turnover));
-const fixedText = computed(() => `инвестиции ${fmtShort(fixedSum('investment'))}, оборот ${fmtShort(fixedSum('turnover'))}`);
+const fixedText = computed(() => tt('инвестиции {p0}, оборот {p1}', { p0: fmtShort(fixedSum('investment')), p1: fmtShort(fixedSum('turnover')) }));
 const restText = computed(() => [
-  spread.investment ? `инвестиции ${fmtShort(spread.investment - fixedSum('investment'))}` : '',
-  spread.turnover ? `оборот ${fmtShort(spread.turnover - fixedSum('turnover'))}` : '',
+  spread.investment ? tt('инвестиции {p0}', { p0: fmtShort(spread.investment - fixedSum('investment')) }) : '',
+  spread.turnover ? tt('оборот {p0}', { p0: fmtShort(spread.turnover - fixedSum('turnover')) }) : '',
 ].filter(Boolean).join(', ') || '—');
-const spreadPriorNote = computed(() => draft.value?.prior_periods ? 'по брендам и кварталам — как в прошлом году' : 'по брендам; по периодам — поровну');
+const spreadPriorNote = computed(() => draft.value?.prior_periods ? tt('по брендам и кварталам — как в прошлом году') : tt('по брендам; по периодам — поровну'));
 function openSpread() {
   spreadErr.value = '';
   spread.investment = totals.value.investment || null;
@@ -296,14 +296,14 @@ function split(total: number, weights: number[]): number[] {
 function applySpread() {
   const periods = draft.value!.periods;
   const brands = spreadBrands.value;
-  if (!brands.length) { spreadErr.value = 'Нет брендов для раскладки. Добавьте бренды кнопкой «Добавить бренд».'; return; }
-  if (!spread.investment && !spread.turnover) { spreadErr.value = 'Укажите инвестиции или оборот за период.'; return; }
+  if (!brands.length) { spreadErr.value = tt('Нет брендов для раскладки. Добавьте бренды кнопкой «Добавить бренд».'); return; }
+  if (!spread.investment && !spread.turnover) { spreadErr.value = tt('Укажите инвестиции или оборот за период.'); return; }
   // «По факту»: бренды без факта по показателю сохраняют свои цифры, остаток делится между брендами с фактом.
   for (const m of ['investment', 'turnover'] as const) {
     const total = spread[m];
     if (!total || spread.basis !== 'prior') continue;
     const rest = total - fixedSum(m);
-    if (rest < 0) { spreadErr.value = `Цифры новых брендов (${m === 'investment' ? 'инвестиции' : 'оборот'} ${fmtShort(fixedSum(m))}) больше общей суммы. Увеличьте сумму или уменьшите цифры новых брендов.`; return; }
+    if (rest < 0) { spreadErr.value = tt('Цифры новых брендов ({p0} {p1}) больше общей суммы. Увеличьте сумму или уменьшите цифры новых брендов.', { p0: m === 'investment' ? tt('инвестиции') : tt('оборот'), p1: fmtShort(fixedSum(m)) }); return; }
   }
   for (const b of brands) ensureRow(b.id);
   for (const m of ['investment', 'turnover'] as const) {
@@ -413,7 +413,7 @@ async function save(confirmReset = false) {
       const v = values[key(b.id, p.key)];
       const inv = parseNum(v?.investment);
       const turn = parseNum(v?.turnover);
-      if (Number.isNaN(inv) || Number.isNaN(turn)) { err.message = `${b.name}, ${p.label}: введите число.`; return; }
+      if (Number.isNaN(inv) || Number.isNaN(turn)) { err.message = tt('{name}, {label}: введите число.', { name: b.name, label: p.label }); return; }
       if (inv || turn) cells.push({ brand_id: b.id, period_key: p.key, investment: inv, turnover: turn });
     }
   }

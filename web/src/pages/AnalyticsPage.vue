@@ -2,80 +2,80 @@
   <div class="analytics">
     <div class="pageHead">
       <div style="flex: 1">
-        <div class="pageTitle">Аналитика переговоров</div>
-        <div class="note">Кампании {{ year }} года в вашей области видимости. Суммы — доля текущих версий предложений, приходящаяся на {{ year }} год, {{ statusScope }}; прошлый период — факт {{ Number(year) - 1 }} года по тем же сетям в тех же кварталах.</div>
+        <div class="pageTitle">{{ tt('Аналитика переговоров') }}</div>
+        <div class="note">{{ tt('Кампании {year} года в вашей области видимости. Суммы — доля текущих версий предложений, приходящаяся на {year2} год, {statusScope}; прошлый период — факт {p0} года по тем же сетям в тех же кварталах.', { year: year, year2: year, statusScope: statusScope, p0: Number(year) - 1 }) }}</div>
       </div>
     </div>
     <div class="toolbar filters">
-      <TdSelect v-model="year" :options="yearOptions" aria-label="Год" style="width: 130px" />
-      <TdSelect v-model="type" :options="typeOptions" clearable placeholder="Все типы" aria-label="Тип кампании" style="width: 200px" />
-      <TdSelect v-model="group" :options="groupOptions" clearable placeholder="Все группы сетей" aria-label="Группа сетей" style="width: 200px" />
-      <TdSelect v-model="network" :options="networkOptions" clearable placeholder="Все сети" aria-label="Сеть" style="width: 200px" />
-      <TdSelect v-model="status" :options="statusOptions" clearable placeholder="Все статусы" aria-label="Статус кампаний" style="width: 200px" />
-      <TdSelect v-if="ownerOptions.length > 1" v-model="owner" :options="ownerOptions" clearable placeholder="Все КАМ" aria-label="КАМ" style="width: 200px" />
+      <TdSelect v-model="year" :options="yearOptions" :aria-label="tt('Год')" style="width: 130px" />
+      <TdSelect v-model="type" :options="typeOptions" clearable :placeholder="tt('Все типы')" :aria-label="tt('Тип кампании')" style="width: 200px" />
+      <TdSelect v-model="group" :options="groupOptions" clearable :placeholder="tt('Все группы сетей')" :aria-label="tt('Группа сетей')" style="width: 200px" />
+      <TdSelect v-model="network" :options="networkOptions" clearable :placeholder="tt('Все сети')" :aria-label="tt('Сеть')" style="width: 200px" />
+      <TdSelect v-model="status" :options="statusOptions" clearable :placeholder="tt('Все статусы')" :aria-label="tt('Статус кампаний')" style="width: 200px" />
+      <TdSelect v-if="ownerOptions.length > 1" v-model="owner" :options="ownerOptions" clearable :placeholder="tt('Все КАМ')" :aria-label="tt('КАМ')" style="width: 200px" />
       <q-spinner v-if="loading" size="18px" color="primary" />
     </div>
-    <div v-if="d?.brand_limited" class="banner info" style="margin-bottom: 12px"><Icon id="info-circle" :size="15" /><span>Вы видите подробно свои бренды; суммы по остальным брендам показаны одной строкой «Прочие бренды».</span></div>
+    <div v-if="d?.brand_limited" class="banner info" style="margin-bottom: 12px"><Icon id="info-circle" :size="15" /><span>{{ tt('Вы видите подробно свои бренды; суммы по остальным брендам показаны одной строкой «Прочие бренды».') }}</span></div>
 
     <template v-if="d">
       <div class="kpiGrid kpiRow">
         <div class="kpiTile">
-          <div class="kLabel">План инвестиций</div>
+          <div class="kLabel">{{ tt('План инвестиций') }}</div>
           <div class="kValue">{{ fmtShort(d.kpi.investment) }}</div>
-          <div class="kSub" :class="tone(d.kpi.growth_pct, 15)">{{ d.kpi.growth_pct === null ? 'нет факта прошлого года' : `${sign(d.kpi.growth_pct)} % к факту ${prev} (${fmtShort(d.kpi.prior_fact_investment)})` }}</div>
+          <div class="kSub" :class="tone(d.kpi.growth_pct, 15)">{{ d.kpi.growth_pct === null ? tt('нет факта прошлого года') : tt('{p0} % к факту {prev} ({p1})', { p0: sign(d.kpi.growth_pct), prev: prev, p1: fmtShort(d.kpi.prior_fact_investment) }) }}</div>
         </div>
         <div class="kpiTile">
-          <div class="kLabel">Ожидаемый оборот · ROI</div>
+          <div class="kLabel">{{ tt('Ожидаемый оборот · ROI') }}</div>
           <div class="kValue">{{ fmtShort(d.kpi.turnover) }} <span class="kSmall">· {{ fmtRoi(d.kpi.roi) }}</span></div>
-          <div class="kSub" :class="{ warnText: d.kpi.roi !== null && d.kpi.prior_roi !== null && d.kpi.roi < d.kpi.prior_roi }">ROI факт {{ prev }}: {{ fmtRoi(d.kpi.prior_roi) }}</div>
+          <div class="kSub" :class="{ warnText: d.kpi.roi !== null && d.kpi.prior_roi !== null && d.kpi.roi < d.kpi.prior_roi }">{{ tt('ROI факт {prev}: {p0}', { prev: prev, p0: fmtRoi(d.kpi.prior_roi) }) }}</div>
         </div>
         <div class="kpiTile">
-          <div class="kLabel">Согласовано</div>
-          <div class="kValue">{{ d.kpi.approved }} <span class="kSmall">из {{ d.kpi.campaigns - d.kpi.cancelled }} {{ plural(d.kpi.campaigns - d.kpi.cancelled, 'кампании', 'кампаний', 'кампаний') }}</span></div>
-          <div class="kSub">{{ d.kpi.approved_share_pct ?? 0 }} % плана инвестиций · {{ fmtShort(d.kpi.approved_investment) }}</div>
+          <div class="kLabel">{{ tt('Согласовано') }}</div>
+          <div class="kValue">{{ d.kpi.approved }} <span class="kSmall">{{ tt('из {p0} {p1}', { p0: d.kpi.campaigns - d.kpi.cancelled, p1: plural(d.kpi.campaigns - d.kpi.cancelled, 'кампании', 'кампаний', 'кампаний') }) }}</span></div>
+          <div class="kSub">{{ tt('{p0} % плана инвестиций · {p1}', { p0: d.kpi.approved_share_pct ?? 0, p1: fmtShort(d.kpi.approved_investment) }) }}</div>
         </div>
         <div class="kpiTile">
-          <div class="kLabel">С первого раунда</div>
+          <div class="kLabel">{{ tt('С первого раунда') }}</div>
           <div class="kValue">{{ d.kpi.first_pass_pct === null ? '—' : `${d.kpi.first_pass_pct} %` }}</div>
-          <div class="kSub">отклонено раундов: {{ d.kpi.rejected_rounds }} из {{ d.kpi.rounds }}</div>
+          <div class="kSub">{{ tt('отклонено раундов: {rejected_rounds} из {rounds}', { rejected_rounds: d.kpi.rejected_rounds, rounds: d.kpi.rounds }) }}</div>
         </div>
         <div class="kpiTile" :class="{ alert: d.kpi.overdue_control + d.kpi.overdue_steps > 0 }">
-          <div class="kLabel">Просрочено</div>
+          <div class="kLabel">{{ tt('Просрочено') }}</div>
           <div class="kValue">{{ d.kpi.overdue_control + d.kpi.overdue_steps }}</div>
-          <div class="kSub">контрольных дат: {{ d.kpi.overdue_control }} · шагов согласования: {{ d.kpi.overdue_steps }}</div>
+          <div class="kSub">{{ tt('контрольных дат: {overdue_control} · шагов согласования: {overdue_steps}', { overdue_control: d.kpi.overdue_control, overdue_steps: d.kpi.overdue_steps }) }}</div>
         </div>
       </div>
 
       <div class="grid2">
         <div class="panel">
-          <div class="panelHead"><div class="panelTitle">Воронка этапов</div><div class="spacer" /><span class="note">кампаний · инвестиции</span></div>
+          <div class="panelHead"><div class="panelTitle">{{ tt('Воронка этапов') }}</div><div class="spacer" /><span class="note">{{ tt('кампаний · инвестиции') }}</span></div>
           <div class="panelBody">
             <div v-for="f in funnelRows" :key="f.stage" class="barRow">
               <div class="barLabel">{{ STAGE_LABEL[f.stage] }}</div>
-              <div class="barTrack"><div class="bar" :class="{ muted: f.stage === 'CANCELLED' }" :style="{ width: pct(f.count, maxFunnel) }"><q-tooltip>{{ STAGE_LABEL[f.stage] }}: {{ f.count }} {{ plural(f.count, 'кампания', 'кампании', 'кампаний') }}, {{ fmtShort(f.investment) }} инвестиций</q-tooltip></div></div>
+              <div class="barTrack"><div class="bar" :class="{ muted: f.stage === 'CANCELLED' }" :style="{ width: pct(f.count, maxFunnel) }"><q-tooltip>{{ tt('{p0}: {count} {p1}, {p2} инвестиций', { p0: STAGE_LABEL[f.stage], count: f.count, p1: plural(f.count, 'кампания', 'кампании', 'кампаний'), p2: fmtShort(f.investment) }) }}</q-tooltip></div></div>
               <div class="barVal"><b>{{ f.count }}</b><span class="cellSub">{{ f.investment ? fmtShort(f.investment) : '—' }}</span></div>
             </div>
           </div>
         </div>
         <div class="panel">
-          <div class="panelHead"><div class="panelTitle">Сколько длятся этапы</div><div class="spacer" /><span class="note">дней, среднее · медиана</span></div>
+          <div class="panelHead"><div class="panelTitle">{{ tt('Сколько длятся этапы') }}</div><div class="spacer" /><span class="note">{{ tt('дней, среднее · медиана') }}</span></div>
           <div class="panelBody">
             <div v-for="t in d.timing" :key="t.stage" class="barRow">
               <div class="barLabel">{{ STAGE_LABEL[t.stage] }}</div>
-              <div class="barTrack"><div class="bar" :style="{ width: pct(t.avg_days ?? 0, maxTiming) }"><q-tooltip>{{ STAGE_LABEL[t.stage] }}: в среднем {{ ru(t.avg_days) }} дн., медиана {{ ru(t.median_days) }} дн.; прошли этап {{ t.finished }} из {{ t.n }}</q-tooltip></div></div>
-              <div class="barVal"><b>{{ ru(t.avg_days) }}</b><span class="cellSub">медиана {{ ru(t.median_days) }}</span></div>
+              <div class="barTrack"><div class="bar" :style="{ width: pct(t.avg_days ?? 0, maxTiming) }"><q-tooltip>{{ tt('{p0}: в среднем {p1} дн., медиана {p2} дн.; прошли этап {finished} из {n}', { p0: STAGE_LABEL[t.stage], p1: ru(t.avg_days), p2: ru(t.median_days), finished: t.finished, n: t.n }) }}</q-tooltip></div></div>
+              <div class="barVal"><b>{{ ru(t.avg_days) }}</b><span class="cellSub">{{ tt('медиана {p0}', { p0: ru(t.median_days) }) }}</span></div>
             </div>
-            <div class="note" style="margin-top: 6px">Для кампаний, которые ещё на этапе, считается время до сегодня.</div>
+            <div class="note" style="margin-top: 6px">{{ tt('Для кампаний, которые ещё на этапе, считается время до сегодня.') }}</div>
           </div>
         </div>
       </div>
 
       <div class="panel" style="margin-top: 12px">
-        <div class="panelHead"><div class="panelTitle">Узкие места согласования</div><div class="spacer" /><span class="note">по шагам маршрутов</span></div>
+        <div class="panelHead"><div class="panelTitle">{{ tt('Узкие места согласования') }}</div><div class="spacer" /><span class="note">{{ tt('по шагам маршрутов') }}</span></div>
         <div class="panelBody">
           <div class="miniWrap">
             <table class="miniTable">
-              <thead><tr><th>Шаг</th><th class="num">Решений</th><th class="num">Среднее время, дн.</th><th class="num">С опозданием</th><th class="num">Отклонено</th><th class="num">Ждут сейчас</th><th class="num">Просрочено</th></tr></thead>
+              <thead><tr><th>{{ tt('Шаг') }}</th><th class="num">{{ tt('Решений') }}</th><th class="num">{{ tt('Среднее время, дн.') }}</th><th class="num">{{ tt('С опозданием') }}</th><th class="num">{{ tt('Отклонено') }}</th><th class="num">{{ tt('Ждут сейчас') }}</th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
               <tbody>
                 <tr v-for="s in d.steps" :key="s.title">
                   <td style="font-weight: 500">{{ s.title }}</td>
@@ -86,7 +86,7 @@
                   <td class="num">{{ s.active || '—' }}</td>
                   <td class="num" :class="{ redText: s.overdue }">{{ s.overdue || '—' }}</td>
                 </tr>
-                <tr v-if="!d.steps.length"><td colspan="7" class="muted">Согласований пока не было.</td></tr>
+                <tr v-if="!d.steps.length"><td colspan="7" class="muted">{{ tt('Согласований пока не было.') }}</td></tr>
               </tbody>
             </table>
           </div>
@@ -95,17 +95,17 @@
 
       <div class="panel" style="margin-top: 12px">
         <div class="panelHead">
-          <div class="panelTitle">Инвестиции по брендам</div><div class="spacer" />
-          <span class="legend"><span class="swatch" /> план {{ year }}</span><span class="legend"><span class="tick" /> факт {{ prev }}</span>
+          <div class="panelTitle">{{ tt('Инвестиции по брендам') }}</div><div class="spacer" />
+          <span class="legend"><span class="swatch" /> {{ tt('план {year}', { year: year }) }}</span><span class="legend"><span class="tick" /> {{ tt('факт {prev}', { prev: prev }) }}</span>
         </div>
         <div class="panelBody">
           <div class="miniWrap">
             <table class="miniTable">
-              <thead><tr><th style="width: 160px">Бренд</th><th style="min-width: 220px"></th><th class="num">План {{ year }}</th><th class="num">Факт {{ prev }}</th><th class="num">Изменение</th><th class="num">ROI план</th><th class="num">ROI факт {{ prev }}</th><th class="num">Выполнение плана {{ prev }}</th></tr></thead>
+              <thead><tr><th style="width: 160px">{{ tt('Бренд') }}</th><th style="min-width: 220px"></th><th class="num">{{ tt('План {year}', { year: year }) }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">{{ tt('ROI план') }}</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Выполнение плана {prev}', { prev: prev }) }}</th></tr></thead>
               <tbody>
                 <tr v-for="b in d.by_brand" :key="b.brand_id ?? 'other'" :class="{ otherRow: !b.brand_id }">
                   <td style="font-weight: 500">{{ b.name }}</td>
-                  <td><BarCell :value="b.investment" :prior="b.prior_fact_investment" :max="maxBrand" :label="`${b.name}: план ${fmtShort(b.investment)}, факт ${prev} ${fmtShort(b.prior_fact_investment)}`" /></td>
+                  <td><BarCell :value="b.investment" :prior="b.prior_fact_investment" :max="maxBrand" :label="tt('{name}: план {p0}, факт {prev} {p1}', { name: b.name, p0: fmtShort(b.investment), prev: prev, p1: fmtShort(b.prior_fact_investment) })" /></td>
                   <td class="num">{{ fmtShort(b.investment) }}</td>
                   <td class="num">{{ fmtShort(b.prior_fact_investment) }}</td>
                   <td class="num" :class="tone(b.growth_pct, 15)">{{ b.growth_pct === null ? '—' : `${sign(b.growth_pct)} %` }}</td>
@@ -116,33 +116,33 @@
               </tbody>
             </table>
           </div>
-          <div class="note" style="margin-top: 6px">Оранжевым — рост инвестиций выше 15 %, ROI ниже прошлого года, план прошлого года выполнен меньше чем на 90 %.</div>
+          <div class="note" style="margin-top: 6px">{{ tt('Оранжевым — рост инвестиций выше 15 %, ROI ниже прошлого года, план прошлого года выполнен меньше чем на 90 %.') }}</div>
         </div>
       </div>
 
       <!-- Кварталы — полосой из четырёх карточек на всю ширину: сравниваются слева направо, без пустого места (решение Сергея 11.12.2026). -->
       <div class="panel" style="margin-top: 12px">
-        <div class="panelHead"><div class="panelTitle">По кварталам</div><div class="spacer" /><span class="legend"><span class="swatch" /> план</span><span class="legend"><span class="tick" /> факт {{ prev }}</span></div>
+        <div class="panelHead"><div class="panelTitle">{{ tt('По кварталам') }}</div><div class="spacer" /><span class="legend"><span class="swatch" /> {{ tt('план') }}</span><span class="legend"><span class="tick" /> {{ tt('факт {prev}', { prev: prev }) }}</span></div>
         <div class="panelBody">
           <div class="qStrip">
             <div v-for="qq in d.by_quarter" :key="qq.quarter" class="qCard">
               <div class="qLabel">{{ qq.label }}</div>
               <div class="qValue">{{ fmtShort(qq.investment) }}</div>
-              <BarCell :value="qq.investment" :prior="qq.prior_fact_investment" :max="maxQuarter" :label="`${qq.label}: план ${fmtShort(qq.investment)}, факт ${prev} ${fmtShort(qq.prior_fact_investment)}, ROI ${fmtRoi(qq.roi)}`" />
-              <div class="cellSub">ROI {{ fmtRoi(qq.roi) }} · факт {{ fmtRoi(qq.prior_roi) }}</div>
+              <BarCell :value="qq.investment" :prior="qq.prior_fact_investment" :max="maxQuarter" :label="tt('{label}: план {p0}, факт {prev} {p1}, ROI {p2}', { label: qq.label, p0: fmtShort(qq.investment), prev: prev, p1: fmtShort(qq.prior_fact_investment), p2: fmtRoi(qq.roi) })" />
+              <div class="cellSub">{{ tt('ROI {p0} · факт {p1}', { p0: fmtRoi(qq.roi), p1: fmtRoi(qq.prior_roi) }) }}</div>
             </div>
           </div>
-          <div class="note" style="margin-top: 8px">Суммы акций, разбитых по месяцам или на весь срок, распределены по кварталам равномерно по месяцам.</div>
+          <div class="note" style="margin-top: 8px">{{ tt('Суммы акций, разбитых по месяцам или на весь срок, распределены по кварталам равномерно по месяцам.') }}</div>
         </div>
       </div>
 
       <!-- По КАМ — на всю ширину, те же колонки, что «По сетям»; факт прошлого года — по сетям, закреплённым за КАМом сейчас. -->
       <div class="panel" style="margin-top: 12px">
-        <div class="panelHead"><div class="panelTitle">По КАМ</div><div class="spacer" /><span class="note">факт {{ prev }} — по сетям, закреплённым за КАМом</span></div>
+        <div class="panelHead"><div class="panelTitle">{{ tt('По КАМ') }}</div><div class="spacer" /><span class="note">{{ tt('факт {prev} — по сетям, закреплённым за КАМом', { prev: prev }) }}</span></div>
         <div class="panelBody">
           <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
             <table class="miniTable">
-              <thead><tr><th>КАМ</th><th class="num">Кампаний</th><th class="num">Согласовано</th><th class="num">План инвестиций</th><th class="num">Факт {{ prev }}</th><th class="num">Изменение</th><th class="num">ROI</th><th class="num">ROI факт {{ prev }}</th><th class="num">Просрочено</th></tr></thead>
+              <thead><tr><th>{{ tt('КАМ') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('Согласовано') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
               <tbody>
                 <tr v-for="o in d.by_owner" :key="o.owner_id ?? 'none'" :class="{ clickRow: o.owner_id }" @click="o.owner_id && openOwner(o.owner_id)">
                   <td style="font-weight: 500">{{ o.name }}</td><td class="num">{{ o.campaigns }}</td><td class="num">{{ o.approved }}</td>
@@ -158,11 +158,11 @@
       </div>
 
       <div class="panel" style="margin-top: 12px">
-        <div class="panelHead"><div class="panelTitle">По сетям</div><div class="spacer" /><span class="note">{{ d.by_network.length }} {{ plural(d.by_network.length, 'сеть', 'сети', 'сетей') }}</span></div>
+        <div class="panelHead"><div class="panelTitle">{{ tt('По сетям') }}</div><div class="spacer" /><span class="note">{{ d.by_network.length }} {{ plural(d.by_network.length, 'сеть', 'сети', 'сетей') }}</span></div>
         <div class="panelBody">
           <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
             <table class="miniTable">
-              <thead><tr><th>Сеть</th><th class="num">Кампаний</th><th class="num">План инвестиций</th><th class="num">Факт {{ prev }}</th><th class="num">Изменение</th><th class="num">ROI</th><th class="num">ROI факт {{ prev }}</th><th class="num">Просрочено</th></tr></thead>
+              <thead><tr><th>{{ tt('Сеть') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
               <tbody>
                 <tr v-for="n in d.by_network" :key="n.network_id" class="clickRow" @click="openNetwork(n.network_id)">
                   <td style="font-weight: 500">{{ n.name }}</td><td class="num">{{ n.campaigns }}</td>
@@ -179,17 +179,17 @@
 
       <!-- ТЗ v0.3, этап 3: сколько уступили сети — первое наше предложение против согласованной версии -->
       <div v-if="d.concessions?.by_network.length" class="panel" style="margin-top: 12px">
-        <div class="panelHead"><div class="panelTitle">Уступки сети</div>
-          <div class="spacer" /><span class="note">первое наше предложение → согласованная версия, по кампании целиком</span>
-          <div class="tdTabs small" role="tablist" aria-label="Разрез" style="margin-left: 12px">
-            <button role="tab" :class="{ active: consBy === 'network' }" @click="consBy = 'network'">По сетям</button>
-            <button role="tab" :class="{ active: consBy === 'owner' }" @click="consBy = 'owner'">По КАМ</button>
+        <div class="panelHead"><div class="panelTitle">{{ tt('Уступки сети') }}</div>
+          <div class="spacer" /><span class="note">{{ tt('первое наше предложение → согласованная версия, по кампании целиком') }}</span>
+          <div class="tdTabs small" role="tablist" :aria-label="tt('Разрез')" style="margin-left: 12px">
+            <button role="tab" :class="{ active: consBy === 'network' }" @click="consBy = 'network'">{{ tt('По сетям') }}</button>
+            <button role="tab" :class="{ active: consBy === 'owner' }" @click="consBy = 'owner'">{{ tt('По КАМ') }}</button>
           </div></div>
         <div class="panelBody">
           <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
             <table class="miniTable">
-              <thead><tr><th>{{ consBy === 'network' ? 'Сеть' : 'КАМ' }}</th><th class="num">Кампаний</th><th class="num">Инвестиции: первое → согласовано</th><th class="num">Изменение</th>
-                <th class="num">Оборот: первое → согласовано</th><th class="num">Изменение</th><th class="num">Инвестиции, % оборота</th><th v-if="consQty" class="num">Упаковки</th></tr></thead>
+              <thead><tr><th>{{ consBy === 'network' ? tt('Сеть') : tt('КАМ') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('Инвестиции: первое → согласовано') }}</th><th class="num">{{ tt('Изменение') }}</th>
+                <th class="num">{{ tt('Оборот: первое → согласовано') }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">{{ tt('Инвестиции, % оборота') }}</th><th v-if="consQty" class="num">{{ tt('Упаковки') }}</th></tr></thead>
               <tbody>
                 <tr v-for="r in consRows" :key="r.key ?? 'none'">
                   <td style="font-weight: 500">{{ r.name }}</td><td class="num">{{ r.campaigns }}</td>
@@ -208,25 +208,25 @@
 
       <div class="grid2" style="margin-top: 12px">
         <div class="panel">
-          <div class="panelHead"><div class="panelTitle">Пульс переговоров</div><div class="spacer" /><span class="note">последние встречи, звонки и письма</span></div>
+          <div class="panelHead"><div class="panelTitle">{{ tt('Пульс переговоров') }}</div><div class="spacer" /><span class="note">{{ tt('последние встречи, звонки и письма') }}</span></div>
           <div class="panelBody">
             <div v-for="a in d.pulse" :key="a.id" class="pulseItem" @click="go('campaign', a.campaign_id)">
-              <div class="pulseHead"><b>{{ a.network }}</b> · {{ KIND[a.kind] }}{{ a.contact ? ` с ${a.contact}` : '' }}<time>{{ fmtTime(a.at) }}</time></div>
+              <div class="pulseHead"><b>{{ a.network }}</b> · {{ KIND[a.kind] }}{{ a.contact ? tt(' с {contact}', { contact: a.contact }) : '' }}<time>{{ fmtTime(a.at) }}</time></div>
               <div class="cellSub">{{ a.title }} · {{ a.owner }}</div>
               <div class="pulseText">{{ a.outcome }}</div>
             </div>
-            <div v-if="!d.pulse.length" class="muted">Завершённых активностей пока нет.</div>
+            <div v-if="!d.pulse.length" class="muted">{{ tt('Завершённых активностей пока нет.') }}</div>
           </div>
         </div>
         <div class="panel">
-          <div class="panelHead"><div class="panelTitle">Запланировано</div></div>
+          <div class="panelHead"><div class="panelTitle">{{ tt('Запланировано') }}</div></div>
           <div class="panelBody">
             <div v-for="a in d.upcoming" :key="a.id" class="pulseItem" @click="go('campaign', a.campaign_id)">
-              <div class="pulseHead"><b>{{ a.network }}</b> · {{ KIND[a.kind] }}{{ a.contact ? ` с ${a.contact}` : '' }}<time>{{ fmtTime(a.at) }}</time></div>
+              <div class="pulseHead"><b>{{ a.network }}</b> · {{ KIND[a.kind] }}{{ a.contact ? tt(' с {contact}', { contact: a.contact }) : '' }}<time>{{ fmtTime(a.at) }}</time></div>
               <div class="cellSub">{{ a.title }} · {{ a.owner }}</div>
               <div class="pulseText">{{ a.purpose }}</div>
             </div>
-            <div v-if="!d.upcoming.length" class="muted">Запланированных активностей нет.</div>
+            <div v-if="!d.upcoming.length" class="muted">{{ tt('Запланированных активностей нет.') }}</div>
           </div>
         </div>
       </div>
@@ -235,7 +235,7 @@
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { computed, defineComponent, h, onMounted, ref, watch } from 'vue';
 import { QTooltip } from 'quasar';
 import { api } from '../api';
@@ -257,21 +257,21 @@ const thisYear = new Date().getFullYear();
 const year = ref(String(thisYear + 1));
 const type = ref<string | null>(null);
 const status = ref<string | null>(null);
-const statusOptions = [{ label: 'Согласованные', value: 'APPROVED' }, { label: 'В работе', value: 'IN_WORK' }];
+const statusOptions = [{ label: tt('Согласованные'), value: 'APPROVED' }, { label: tt('В работе'), value: 'IN_WORK' }];
 // Что сложено в суммах — в подписи под заголовком (вопрос клиента 11.12.2026).
-const statusScope = computed(() => status.value === 'APPROVED' ? 'только согласованные кампании (от «Согласовано внутри» и дальше)'
-  : status.value === 'IN_WORK' ? 'только кампании в работе (переговоры с сетью и внутреннее согласование)'
-  : 'согласованные и в работе вместе, без отменённых');
+const statusScope = computed(() => status.value === 'APPROVED' ? tt('только согласованные кампании (от «Согласовано внутри» и дальше)')
+  : status.value === 'IN_WORK' ? tt('только кампании в работе (переговоры с сетью и внутреннее согласование)')
+  : tt('согласованные и в работе вместе, без отменённых'));
 const group = ref<string | null>(null);
 const network = ref<string | null>(null);
 const owner = ref<string | null>(null);
 const prev = computed(() => String(Number(year.value) - 1));
-const yearOptions = [thisYear - 1, thisYear, thisYear + 1].map((y) => ({ label: `${y} год`, value: String(y) }));
+const yearOptions = [thisYear - 1, thisYear, thisYear + 1].map((y) => ({ label: tt('{y} год', { y: y }), value: String(y) }));
 const typeOptions = computed(() => (state.ref?.types ?? []).map((t) => ({ label: t.name, value: t.id })));
 const groupOptions = computed(() => (state.ref?.groups ?? []).map((g) => ({ label: g.name, value: g.id })));
 const networkOptions = computed(() => (state.ref?.networks ?? []).map((n) => ({ label: n.name, value: n.id })));
 const ownerOptions = computed(() => (state.ref?.owners ?? []).map((o) => ({ label: o.name, value: o.id })));
-const KIND: Record<string, string> = { MEETING: 'встреча', CALL: 'звонок', EMAIL: 'письмо' };
+const KIND: Record<string, string> = { MEETING: tt('встреча'), CALL: tt('звонок'), EMAIL: tt('письмо') };
 
 const funnelRows = computed(() => (d.value?.funnel ?? []).filter((f: any) => f.stage !== 'CLOSED' || f.count));
 const maxFunnel = computed(() => Math.max(1, ...funnelRows.value.map((f: any) => f.count)));
@@ -305,7 +305,7 @@ async function load() {
   } finally { loading.value = false; }
 }
 watch([year, type, group, network, owner, status], load);
-onMounted(() => { announceTitle('Аналитика'); void load(); });
+onMounted(() => { announceTitle(tt('Аналитика')); void load(); });
 </script>
 
 <style scoped>

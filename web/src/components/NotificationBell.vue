@@ -1,48 +1,49 @@
 <template>
-  <button class="iconBtn bell" :aria-label="unread ? `Уведомления: ${unread} новых` : 'Уведомления'">
+  <button class="iconBtn bell" :aria-label="unread ? tt('Уведомления: {unread} новых', { unread: unread }) : tt('Уведомления')">
     <Icon id="inbox-01" :size="18" />
     <span v-if="unread" class="bellBadge">{{ unread > 99 ? '99+' : unread }}</span>
     <q-menu anchor="bottom right" self="top right" :offset="[0, 6]" max-height="560px" @show="load">
       <div class="bellMenu">
         <div class="bellHead">
-          <b>Уведомления</b><div class="spacer" />
-          <button v-if="unread" class="tdBtn compact" @click="readAll">Прочитать все</button>
+          <b>{{ tt('Уведомления') }}</b><div class="spacer" />
+          <button v-if="unread" class="tdBtn compact" @click="readAll">{{ tt('Прочитать все') }}</button>
         </div>
         <div class="bellList">
           <!-- Клик по уведомлению открывает кампанию и показывает место события; галочка — отметить прочитанным, не уходя. -->
           <div v-for="n in items" :key="n.id" class="bellItem" :class="{ unread: !n.read_at }">
-            <button v-close-popup class="bellMain" :title="n.campaign_id ? 'Открыть кампанию' : n.kind === 'SUBSTITUTION' ? 'Открыть кампании' : undefined" @click="open(n)">
+            <button v-close-popup class="bellMain" :title="n.campaign_id ? tt('Открыть кампанию') : n.kind === 'SUBSTITUTION' ? tt('Открыть кампании') : undefined" @click="open(n)">
               <span class="dot" />
               <span class="txt"><span class="t">{{ n.title }}</span><span v-if="n.body" class="b" :title="n.body">{{ n.body }}</span><time>{{ KIND_LABEL[n.kind] ?? '' }} · {{ fmtTime(n.created_at) }}</time></span>
               <Icon v-if="n.campaign_id || n.kind === 'SUBSTITUTION'" id="chevron-right" :size="16" class="go" />
             </button>
-            <button v-if="!n.read_at" class="bellRead" aria-label="Отметить прочитанным" title="Отметить прочитанным" @click="markRead(n)"><Icon id="check" :size="14" /></button>
+            <button v-if="!n.read_at" class="bellRead" :aria-label="tt('Отметить прочитанным')" :title="tt('Отметить прочитанным')" @click="markRead(n)"><Icon id="check" :size="14" /></button>
           </div>
-          <div v-if="!items.length" class="muted" style="padding: 16px">Уведомлений нет.</div>
+          <div v-if="!items.length" class="muted" style="padding: 16px">{{ tt('Уведомлений нет.') }}</div>
         </div>
-        <div class="bellFoot"><button v-close-popup class="tdBtn compact" @click="prefsOpen = true">Настроить письма</button></div>
+        <div class="bellFoot"><button v-close-popup class="tdBtn compact" @click="prefsOpen = true">{{ tt('Настроить письма') }}</button></div>
       </div>
     </q-menu>
   </button>
 
   <q-dialog v-if="prefsOpen" :model-value="true" @hide="prefsOpen = false">
     <div class="q-card tdDialog narrow">
-      <div class="dlgHead"><div><div class="dlgTitle">Письма о событиях</div>
-        <div class="dlgSub">В системе уведомления приходят всегда. Письмом — только отмеченные события{{ prefs?.email ? `, на ${prefs.email}` : '' }}.</div></div>
-        <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+      <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Письма о событиях') }}</div>
+        <div class="dlgSub">{{ tt('В системе уведомления приходят всегда. Письмом — только отмеченные события{p0}.', { p0: prefs?.email ? tt(', на {email}', { email: prefs.email }) : '' }) }}</div></div>
+        <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
       <div class="dlgBody">
-        <div v-if="prefs && !prefs.channel_configured" class="banner info" style="margin-bottom: 10px"><Icon id="info-circle" :size="15" /><span>Почтовый сервер ещё не подключён: письма копятся и уйдут после подключения.</span></div>
+        <div v-if="prefs && !prefs.channel_configured" class="banner info" style="margin-bottom: 10px"><Icon id="info-circle" :size="15" /><span>{{ tt('Почтовый сервер ещё не подключён: письма копятся и уйдут после подключения.') }}</span></div>
         <div class="prefList">
           <label v-for="p in prefs?.items ?? []" :key="p.kind" class="choice" :class="{ on: p.email }"><input v-model="p.email" type="checkbox" /><span>{{ p.label }}</span></label>
         </div>
         <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
       </div>
-      <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="savePrefs">Сохранить</button></div>
+      <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button><button class="tdBtn primary" :disabled="busy" @click="savePrefs">{{ tt('Сохранить') }}</button></div>
     </div>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -53,8 +54,8 @@ import Icon from './Icon.vue';
 
 interface N { id: string; kind: string; title: string; body: string; campaign_id: string | null; created_at: string; read_at: string | null }
 const KIND_LABEL: Record<string, string> = {
-  STEP_ASSIGNED: 'Согласование', STEP_REMINDER: 'Напоминание', STEP_OVERDUE: 'Просрочка', DECISION: 'Решение', APPROVED: 'Согласовано', RETURNED: 'Возврат',
-  VERSION_CHANGED: 'Новая версия', CONTROL_OVERDUE: 'Контрольная дата', MENTION: 'Переписка', CONFIRMED: 'Подтверждение сети', CANCELLED: 'Отмена кампании', SUBSTITUTION: 'Замещение', WITHDRAWN: 'Отзыв отправки', DECISION_REVOKED: 'Отмена согласования',
+  STEP_ASSIGNED: tt('Согласование'), STEP_REMINDER: tt('Напоминание'), STEP_OVERDUE: tt('Просрочка'), DECISION: tt('Решение'), APPROVED: tt('Согласовано'), RETURNED: tt('Возврат'),
+  VERSION_CHANGED: tt('Новая версия'), CONTROL_OVERDUE: tt('Контрольная дата'), MENTION: tt('Переписка'), CONFIRMED: tt('Подтверждение сети'), CANCELLED: tt('Отмена кампании'), SUBSTITUTION: tt('Замещение'), WITHDRAWN: tt('Отзыв отправки'), DECISION_REVOKED: tt('Отмена согласования'),
 };
 const $q = useQuasar();
 const items = ref<N[]>([]);
@@ -94,7 +95,7 @@ async function readAll() {
 }
 async function savePrefs() {
   const email = Object.fromEntries((prefs.value?.items ?? []).map((p) => [p.kind, p.email]));
-  if (await run(() => api.put(`${base()}/notification-prefs`, { email }))) { prefsOpen.value = false; $q.notify({ type: 'positive', message: 'Настройки писем сохранены' }); }
+  if (await run(() => api.put(`${base()}/notification-prefs`, { email }))) { prefsOpen.value = false; $q.notify({ type: 'positive', message: tt('Настройки писем сохранены') }); }
 }
 watch(prefsOpen, async (v) => { if (v) prefs.value = await api.get(`${base()}/notification-prefs`); });
 let timer: ReturnType<typeof setInterval> | undefined;

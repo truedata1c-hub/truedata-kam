@@ -3,14 +3,14 @@
     <div class="q-card tdDialog wide tabbed">
       <div class="dlgHead">
         <div><div class="dlgTitle">{{ user.display_name }}</div>
-          <div class="dlgSub">{{ user.email }}{{ user.sso ? ' · входит из платформы' : '' }}</div>
+          <div class="dlgSub">{{ user.email }}{{ user.sso ? tt(' · входит из платформы') : '' }}</div>
         </div>
         <div class="spacer" />
         <button v-if="canImpersonate" class="tdBtn compact" :disabled="busy" @click="impersonate">
-          <Icon id="user-01" :size="14" /> Войти как сотрудник
-          <q-tooltip max-width="280px">Только в демо-компании. Откроется модуль глазами сотрудника; вернуться к своей учётной записи — кнопкой в полосе сверху.</q-tooltip>
+          <Icon id="user-01" :size="14" /> {{ tt('Войти как сотрудник') }}
+          <q-tooltip max-width="280px">{{ tt('Только в демо-компании. Откроется модуль глазами сотрудника; вернуться к своей учётной записи — кнопкой в полосе сверху.') }}</q-tooltip>
         </button>
-        <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+        <button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button>
       </div>
       <div class="subTabs" role="tablist">
         <button v-for="t in tabs" :key="t.key" role="tab" :aria-selected="tab === t.key" :class="{ active: tab === t.key }" @click="tab = t.key">{{ t.label }}</button>
@@ -18,15 +18,15 @@
       <div class="dlgBody" style="padding-top: 14px">
         <form v-if="tab === 'profile'" id="employee-profile" class="formGrid" @submit.prevent="saveProfile">
           <div class="full">
-            <label class="fieldLabel" for="employee-name">Фамилия, имя, отчество<span class="req">*</span></label>
+            <label class="fieldLabel" for="employee-name">{{ tt('Фамилия, имя, отчество') }}<span class="req">*</span></label>
             <q-input for="employee-name" v-model="displayName" outlined dense maxlength="120" hide-bottom-space
               :disable="busy" :error="err.field === 'display_name'" aria-describedby="employee-name-hint" />
-            <div class="fieldHint" id="employee-name-hint">Отчество можно пропустить.</div>
+            <div class="fieldHint" id="employee-name-hint">{{ tt('Отчество можно пропустить.') }}</div>
           </div>
           <div class="full">
-            <label class="fieldLabel" for="employee-email">Почта для входа</label>
+            <label class="fieldLabel" for="employee-email">{{ tt('Почта для входа') }}</label>
             <q-input for="employee-email" :model-value="user.email" type="email" outlined dense readonly hide-bottom-space />
-            <div v-if="user.sso" class="fieldHint">Сотрудник входит через платформу TrueData.</div>
+            <div v-if="user.sso" class="fieldHint">{{ tt('Сотрудник входит через платформу TrueData.') }}</div>
           </div>
         </form>
 
@@ -35,12 +35,12 @@
           <div class="choiceGrid">
             <label v-for="r in activeRoles" :key="r.id" class="choice" :class="{ on: roleIds.includes(r.id) }">
               <input v-model="roleIds" type="checkbox" :value="r.id" />
-              <span><b>{{ r.name }}</b><small>{{ r.permissions.map((p) => PERMISSION_LABEL[p]).join(', ') || 'без полномочий' }} · {{ SCOPE_LABEL[r.scope] }}</small></span>
+              <span><b>{{ r.name }}</b><small>{{ r.permissions.map((p) => PERMISSION_LABEL[p]).join(', ') || tt('без полномочий') }} · {{ SCOPE_LABEL[r.scope] }}</small></span>
             </label>
           </div>
           <div v-if="needsBrands" style="margin-top: 14px">
-            <label class="fieldLabel">Бренды сотрудника</label>
-            <div class="fieldHint" style="margin: -2px 0 8px">Для области «Свои бренды»: суммы этих брендов видны полностью, остальных — только итогом.</div>
+            <label class="fieldLabel">{{ tt('Бренды сотрудника') }}</label>
+            <div class="fieldHint" style="margin: -2px 0 8px">{{ tt('Для области «Свои бренды»: суммы этих брендов видны полностью, остальных — только итогом.') }}</div>
             <div class="checkList">
               <label v-for="b in state.ref?.brands ?? []" :key="b.id"><input v-model="brandIds" type="checkbox" :value="b.id" /><span>{{ b.name }}</span></label>
             </div>
@@ -49,13 +49,12 @@
 
         <!-- Руководитель -->
         <template v-else-if="tab === 'manager'">
-          <div class="note" style="margin-bottom: 12px">Текущий руководитель: <b>{{ user.manager?.name ?? 'не назначен' }}</b><span v-if="user.manager"> · с {{ fmtDate(user.manager.from) }}</span>.
-            Руководитель видит все кампании сотрудника и согласует их на шаге «Руководитель ответственного», если такой шаг есть в маршруте.</div>
+          <div class="note" style="margin-bottom: 12px">{{ tt('Текущий руководитель:') }} <b>{{ user.manager?.name ?? tt('не назначен') }}</b><span v-if="user.manager"> {{ tt('· с {p0}', { p0: fmtDate(user.manager.from) }) }}</span>{{ tt('. Руководитель видит все кампании сотрудника и согласует их на шаге «Руководитель ответственного», если такой шаг есть в маршруте.') }}</div>
           <div class="formGrid">
-            <div><label class="fieldLabel">Новый руководитель</label>
-              <TdSelect v-model="managerId" clearable :options="managerOptions" placeholder="Без руководителя" style="width: 100%" aria-label="Руководитель" /></div>
-            <div><label class="fieldLabel" for="mg-from">Действует с</label>
-              <TdDate for="mg-from" v-model="managerFrom" aria-label="Действует с" /></div>
+            <div><label class="fieldLabel">{{ tt('Новый руководитель') }}</label>
+              <TdSelect v-model="managerId" clearable :options="managerOptions" :placeholder="tt('Без руководителя')" style="width: 100%" :aria-label="tt('Руководитель')" /></div>
+            <div><label class="fieldLabel" for="mg-from">{{ tt('Действует с') }}</label>
+              <TdDate for="mg-from" v-model="managerFrom" :aria-label="tt('Действует с')" /></div>
           </div>
         </template>
 
@@ -63,30 +62,30 @@
         <template v-else-if="tab === 'networks'">
           <div class="miniWrap">
             <table class="miniTable">
-              <thead><tr><th>Сеть</th><th style="width: 150px">Период</th><th style="width: 110px"></th></tr></thead>
+              <thead><tr><th>{{ tt('Сеть') }}</th><th style="width: 150px">{{ tt('Период') }}</th><th style="width: 110px"></th></tr></thead>
               <tbody>
                 <tr v-for="a in user.assignments" :key="a.id">
                   <td>{{ a.network_name }}</td>
-                  <td>с {{ fmtDate(a.from) }}{{ a.to ? ` по ${fmtDate(a.to)}` : '' }}</td>
-                  <td class="actionCell"><button class="tdBtn compact" :disabled="busy" @click="chooseEnd(a)">Открепить</button></td>
+                  <td>{{ tt('с {p0}{p1}', { p0: fmtDate(a.from), p1: a.to ? tt(' по {p0}', { p0: fmtDate(a.to) }) : '' }) }}</td>
+                  <td class="actionCell"><button class="tdBtn compact" :disabled="busy" @click="chooseEnd(a)">{{ tt('Открепить') }}</button></td>
                 </tr>
-                <tr v-if="!user.assignments.length"><td colspan="3" class="muted">Сотрудник не закреплён ни за одной сетью.</td></tr>
+                <tr v-if="!user.assignments.length"><td colspan="3" class="muted">{{ tt('Сотрудник не закреплён ни за одной сетью.') }}</td></tr>
               </tbody>
             </table>
           </div>
           <div v-if="ending" class="panel" style="margin-top: 12px">
-            <label class="fieldLabel" for="release-from">Открепить сеть «{{ ending.network_name }}» с даты</label>
+            <label class="fieldLabel" for="release-from">{{ tt('Открепить сеть «{network_name}» с даты', { network_name: ending.network_name }) }}</label>
             <div class="toolbar">
               <TdDate for="release-from" v-model="releaseFrom" :min="today" class="dateIn" />
-              <button class="tdBtn" :disabled="busy" @click="ending = null">Отмена</button>
-              <button class="tdBtn primary" :disabled="busy || !releaseFrom" @click="endAssignment">Подтвердить</button>
+              <button class="tdBtn" :disabled="busy" @click="ending = null">{{ tt('Отмена') }}</button>
+              <button class="tdBtn primary" :disabled="busy || !releaseFrom" @click="endAssignment">{{ tt('Подтвердить') }}</button>
             </div>
-            <div class="fieldHint">С этого дня сеть можно закрепить за другим КАМом. Ему станут доступны все её кампании.</div>
+            <div class="fieldHint">{{ tt('С этого дня сеть можно закрепить за другим КАМом. Ему станут доступны все её кампании.') }}</div>
           </div>
           <div class="addRow">
-            <TdSelect v-model="newNetwork" :disable="busy" :options="networkOptions" placeholder="Сеть" aria-label="Сеть" class="grow" />
-            <TdDate v-model="newFrom" :disable="busy" class="dateIn" aria-label="С даты" />
-            <button class="tdBtn" :disabled="busy || !newNetwork" @click="addAssignment"><Icon id="plus" :size="15" /><span>Закрепить</span></button>
+            <TdSelect v-model="newNetwork" :disable="busy" :options="networkOptions" :placeholder="tt('Сеть')" :aria-label="tt('Сеть')" class="grow" />
+            <TdDate v-model="newFrom" :disable="busy" class="dateIn" :aria-label="tt('С даты')" />
+            <button class="tdBtn" :disabled="busy || !newNetwork" @click="addAssignment"><Icon id="plus" :size="15" /><span>{{ tt('Закрепить') }}</span></button>
           </div>
         </template>
 
@@ -94,21 +93,21 @@
         <template v-else>
           <div class="stack">
             <label class="choice" :class="{ on: active }"><input v-model="active" type="checkbox" :disabled="user.me" />
-              <span><b>Доступ к модулю включён</b><small>Отключённый сотрудник не может войти ни из платформы, ни по паролю. Перед отключением откроется окно передачи подчинённых, сетей и шагов согласования.</small></span></label>
+              <span><b>{{ tt('Доступ к модулю включён') }}</b><small>{{ tt('Отключённый сотрудник не может войти ни из платформы, ни по паролю. Перед отключением откроется окно передачи подчинённых, сетей и шагов согласования.') }}</small></span></label>
             <div v-if="!user.me && !user.sso" class="toolbar">
-              <button class="tdBtn" :disabled="busy" @click="resetPassword"><Icon id="lock-01" :size="15" /><span>Выдать временный пароль</span></button>
+              <button class="tdBtn" :disabled="busy" @click="resetPassword"><Icon id="lock-01" :size="15" /><span>{{ tt('Выдать временный пароль') }}</span></button>
               <span v-if="tempPassword" class="mono panel" style="padding: 6px 10px">{{ tempPassword }}</span>
             </div>
-            <div class="fieldHint">Временный пароль нужен только для входа напрямую в модуль; при входе из платформы пароль не используется.</div>
+            <div class="fieldHint">{{ tt('Временный пароль нужен только для входа напрямую в модуль; при входе из платформы пароль не используется.') }}</div>
           </div>
         </template>
         <div v-if="err.message" :class="err.code === 'NETWORK_ALREADY_ASSIGNED' ? 'banner warn' : 'formError'" role="alert">{{ err.message }}</div>
       </div>
       <div class="dlgFoot">
-        <button v-close-popup class="tdBtn">Закрыть</button>
-        <button v-if="tab === 'profile'" form="employee-profile" type="submit" class="tdBtn primary" :disabled="busy || !nameChanged">Сохранить</button>
-        <button v-if="tab === 'roles' || tab === 'access'" class="tdBtn primary" :class="{ danger: user.active && !active }" :disabled="busy" @click="saveMain">{{ user.active && !active ? 'Отключить…' : 'Сохранить' }}</button>
-        <button v-if="tab === 'manager'" class="tdBtn primary" :disabled="busy" @click="saveManager">Назначить</button>
+        <button v-close-popup class="tdBtn">{{ tt('Закрыть') }}</button>
+        <button v-if="tab === 'profile'" form="employee-profile" type="submit" class="tdBtn primary" :disabled="busy || !nameChanged">{{ tt('Сохранить') }}</button>
+        <button v-if="tab === 'roles' || tab === 'access'" class="tdBtn primary" :class="{ danger: user.active && !active }" :disabled="busy" @click="saveMain">{{ user.active && !active ? tt('Отключить…') : tt('Сохранить') }}</button>
+        <button v-if="tab === 'manager'" class="tdBtn primary" :disabled="busy" @click="saveManager">{{ tt('Назначить') }}</button>
       </div>
     </div>
     <OffboardDialog v-if="offboarding" :user="user" :users="users" @close="offboarding = false" @done="offboarded" />
@@ -116,6 +115,7 @@
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -140,7 +140,7 @@ async function impersonate() {
   const r = await run(() => api.post<{ client_id: string }>(`${base()}/users/${props.user.id}/impersonate`, {}));
   if (r) { resetWorkFilters(); reloadTo(`/?client=${r.data.client_id}#/portfolio`); }
 }
-const tabs = [{ key: 'profile', label: 'Профиль' }, { key: 'roles', label: 'Роли' }, { key: 'manager', label: 'Руководитель' }, { key: 'networks', label: 'Сети' }, { key: 'access', label: 'Доступ' }];
+const tabs = [{ key: 'profile', label: tt('Профиль') }, { key: 'roles', label: tt('Роли') }, { key: 'manager', label: tt('Руководитель') }, { key: 'networks', label: tt('Сети') }, { key: 'access', label: tt('Доступ') }];
 const tab = ref('profile');
 const displayName = ref(props.user.display_name);
 const normalizedName = computed(() => displayName.value.trim().replace(/\s+/g, ' '));
@@ -178,7 +178,7 @@ async function saveProfile() {
   const r = await run(() => api.patch(`${base()}/users/${props.user.id}`, { display_name: name }));
   if (!r) return;
   displayName.value = name;
-  done('ФИО сохранено');
+  done(tt('ФИО сохранено'));
   if (props.user.me) await loadMe(state.companyId);
 }
 // Отключение — через окно передачи: подчинённые, сети, открытые шаги и шаблоны не должны повиснуть (решение Сергея 11.12.2026).
@@ -188,16 +188,16 @@ async function saveMain() {
   const r = await run(() => api.patch(`${base()}/users/${props.user.id}`, { role_ids: roleIds.value, brand_ids: brandIds.value, active: disabling ? true : active.value }));
   if (!r) return;
   if (disabling) offboarding.value = true;
-  else done('Сохранено');
+  else done(tt('Сохранено'));
 }
-function offboarded() { offboarding.value = false; done('Сотрудник отключён'); }
+function offboarded() { offboarding.value = false; done(tt('Сотрудник отключён')); }
 async function saveManager() {
   const r = await run(() => api.put(`${base()}/users/${props.user.id}/manager`, { manager_id: managerId.value, from: managerFrom.value }));
-  if (r) done('Руководитель назначен');
+  if (r) done(tt('Руководитель назначен'));
 }
 async function addAssignment() {
   const r = await run(() => api.post(`${base()}/users/${props.user.id}/assignments`, { network_id: newNetwork.value, from: newFrom.value }));
-  if (r) { newNetwork.value = null; done('Сотрудник закреплён за сетью'); }
+  if (r) { newNetwork.value = null; done(tt('Сотрудник закреплён за сетью')); }
 }
 function chooseEnd(assignment: User['assignments'][number]) {
   ending.value = assignment;
@@ -207,7 +207,7 @@ async function endAssignment() {
   const assignment = ending.value;
   if (!assignment) return;
   const r = await run(() => api.post(`${base()}/assignments/${assignment.id}/end`, { from: releaseFrom.value }));
-  if (r) { ending.value = null; done('Закрепление обновлено'); }
+  if (r) { ending.value = null; done(tt('Закрепление обновлено')); }
 }
 async function resetPassword() {
   const r = await run(() => api.post<{ temporary_password: string }>(`${base()}/users/${props.user.id}/password-reset`, {}));

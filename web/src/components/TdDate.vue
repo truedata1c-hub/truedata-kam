@@ -5,7 +5,7 @@
     :model-value="text"
     outlined dense hide-bottom-space
     mask="##.##.####" fill-mask="_"
-    placeholder="ДД.ММ.ГГГГ"
+    :placeholder="tt('ДД.ММ.ГГГГ')"
     inputmode="numeric"
     class="tdDate"
     @update:model-value="onType"
@@ -13,7 +13,7 @@
     @keydown.alt.down.prevent="open = true"
   >
     <template #append>
-      <button type="button" class="calBtn" aria-label="Выбрать дату в календаре" :aria-expanded="open" @click="open = !open">
+      <button type="button" class="calBtn" :aria-label="tt('Выбрать дату в календаре')" :aria-expanded="open" @click="open = !open">
         <Icon id="calendar" :size="16" />
       </button>
     </template>
@@ -24,7 +24,7 @@
         :options="min || max ? allowed : undefined" @update:model-value="choose"
       />
       <div class="tdCalendarFoot">
-        <button type="button" class="tdBtn compact" :disabled="(min && today() < min) || (max && today() > max) || false" @click="choose(today())">Сегодня</button>
+        <button type="button" class="tdBtn compact" :disabled="(min && today() < min) || (max && today() > max) || false" @click="choose(today())">{{ tt('Сегодня') }}</button>
       </div>
     </q-menu>
     <slot />
@@ -35,6 +35,7 @@
 // Своё поле даты вместо браузерного: одинаково в Safari и Chrome, ввод ДД.ММ.ГГГГ с клавиатуры,
 // календарь по-русски с понедельника, в теме модуля, с кнопкой «Сегодня». Значение наружу — ISO «ГГГГ-ММ-ДД» или пустая строка.
 // Навык truedata-module-ui, assets/components/TdDate.vue; оформление календаря — .tdCalendar в theme.css.
+import { tt } from '../i18n';
 import { ref, watch } from 'vue';
 import Icon from './Icon.vue';
 
@@ -51,10 +52,10 @@ const allowed = (d: string) => { const iso = d.replace(/\//g, '-'); return (!pro
 const emit = defineEmits<{ 'update:modelValue': [v: string] }>();
 
 const RU = {
-  days: 'Воскресенье_Понедельник_Вторник_Среда_Четверг_Пятница_Суббота'.split('_'),
-  daysShort: 'Вс_Пн_Вт_Ср_Чт_Пт_Сб'.split('_'),
-  months: 'Январь_Февраль_Март_Апрель_Май_Июнь_Июль_Август_Сентябрь_Октябрь_Ноябрь_Декабрь'.split('_'),
-  monthsShort: 'Янв_Фев_Мар_Апр_Май_Июн_Июл_Авг_Сен_Окт_Ноя_Дек'.split('_'),
+  days: tt('Воскресенье_Понедельник_Вторник_Среда_Четверг_Пятница_Суббота').split('_'),
+  daysShort: tt('Вс_Пн_Вт_Ср_Чт_Пт_Сб').split('_'),
+  months: tt('Январь_Февраль_Март_Апрель_Май_Июнь_Июль_Август_Сентябрь_Октябрь_Ноябрь_Декабрь').split('_'),
+  monthsShort: tt('Янв_Фев_Мар_Апр_Май_Июн_Июл_Авг_Сен_Окт_Ноя_Дек').split('_'),
   firstDayOfWeek: 1,
 };
 

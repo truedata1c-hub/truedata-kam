@@ -1,47 +1,51 @@
 import { cur } from './store';
-import { intlLocale, locale } from './i18n';
+import { intlLocale, locale, tt } from './i18n';
+import { EN } from './i18n/en';
 import { groupNumberText } from './numText';
 export const STAGES = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'] as const;
 export const STAGE_LABEL: Record<string, string> = {
-  PREPARATION: 'Подготовка', NEGOTIATION: 'Переговоры с сетью', APPROVAL: 'Внутреннее согласование', APPROVED: 'Согласовано внутри',
-  CONFIRMED: 'Подтверждено сетью', FINAL: 'Финальные условия', CANCELLED: 'Отменена', CLOSED: 'Завершена',
+  PREPARATION: tt('Подготовка'), NEGOTIATION: tt('Переговоры с сетью'), APPROVAL: tt('Внутреннее согласование'), APPROVED: tt('Согласовано внутри'),
+  CONFIRMED: tt('Подтверждено сетью'), FINAL: tt('Финальные условия'), CANCELLED: tt('Отменена'), CLOSED: tt('Завершена'),
 };
 export const STAGE_SHORT: Record<string, string> = {
-  PREPARATION: 'Подготовка', NEGOTIATION: 'Переговоры', APPROVAL: 'Согласование', APPROVED: 'Согласовано', CONFIRMED: 'Подтверждено', FINAL: 'Финал', CANCELLED: 'Отменена', CLOSED: 'Завершена',
+  PREPARATION: tt('Подготовка'), NEGOTIATION: tt('Переговоры'), APPROVAL: tt('Согласование'), APPROVED: tt('Согласовано'), CONFIRMED: tt('Подтверждено'), FINAL: tt('Финал'), CANCELLED: tt('Отменена'), CLOSED: tt('Завершена'),
 };
 export const STAGE_TONE: Record<string, string> = {
   PREPARATION: 'gray', NEGOTIATION: 'purple', APPROVAL: 'amber', APPROVED: 'green', CONFIRMED: 'green', FINAL: 'green', CANCELLED: 'red', CLOSED: '',
 };
-export const SPLIT_LABEL: Record<string, string> = { MONTH: 'По месяцам', QUARTER: 'По кварталам', FOUR_MONTHS: 'По четыре месяца', HALF_YEAR: 'По полугодиям', WHOLE: 'Весь период' };
+export const SPLIT_LABEL: Record<string, string> = { MONTH: tt('По месяцам'), QUARTER: tt('По кварталам'), FOUR_MONTHS: tt('По четыре месяца'), HALF_YEAR: tt('По полугодиям'), WHOLE: tt('Весь период') };
 export const PERMISSION_LABEL: Record<string, string> = {
-  CAMPAIGN_EDIT: 'Вести кампании', CAMPAIGN_EDIT_SUBORDINATES: 'Вести кампании подчинённых', APPROVE: 'Согласовывать', ANALYTICS: 'Смотреть аналитику', ADMIN: 'Администрировать',
+  CAMPAIGN_EDIT: tt('Вести кампании'), CAMPAIGN_EDIT_SUBORDINATES: tt('Вести кампании подчинённых'), APPROVE: tt('Согласовывать'), ANALYTICS: tt('Смотреть аналитику'), ADMIN: tt('Администрировать'),
 };
 export const PERMISSION_HINT: Record<string, string> = {
-  CAMPAIGN_EDIT: 'Создавать кампании, загружать документы и версии, отправлять на согласование.',
-  CAMPAIGN_EDIT_SUBORDINATES: 'То же за сотрудников ниже по оргструктуре.',
-  APPROVE: 'Быть согласующим на шаге маршрута согласования.',
-  ANALYTICS: 'Экран «Аналитика» в своей области видимости.',
-  ADMIN: 'Пользователи, роли, оргструктура, сети, бренды, маршруты и настройки.',
+  CAMPAIGN_EDIT: tt('Создавать кампании, загружать документы и версии, отправлять на согласование.'),
+  CAMPAIGN_EDIT_SUBORDINATES: tt('То же за сотрудников ниже по оргструктуре.'),
+  APPROVE: tt('Быть согласующим на шаге маршрута согласования.'),
+  ANALYTICS: tt('Экран «Аналитика» в своей области видимости.'),
+  ADMIN: tt('Пользователи, роли, оргструктура, сети, бренды, маршруты и настройки.'),
 };
-export const SCOPE_LABEL: Record<string, string> = { OWN: 'Свои сети', SUBORDINATES: 'Сети подчинённых', ALL: 'Все сети', BRANDS: 'Свои бренды' };
+export const SCOPE_LABEL: Record<string, string> = { OWN: tt('Свои сети'), SUBORDINATES: tt('Сети подчинённых'), ALL: tt('Все сети'), BRANDS: tt('Свои бренды') };
 export const SCOPE_HINT: Record<string, string> = {
-  OWN: 'Кампании сетей, за которыми закреплён сотрудник.',
-  SUBORDINATES: 'Свои сети и сети всех сотрудников ниже по оргструктуре.',
-  ALL: 'Все кампании компании.',
-  BRANDS: 'Все кампании; суммы видны по назначенным сотруднику брендам, остальные бренды — одной строкой «Прочие бренды».',
+  OWN: tt('Кампании сетей, за которыми закреплён сотрудник.'),
+  SUBORDINATES: tt('Свои сети и сети всех сотрудников ниже по оргструктуре.'),
+  ALL: tt('Все кампании компании.'),
+  BRANDS: tt('Все кампании; суммы видны по назначенным сотруднику брендам, остальные бренды — одной строкой «Прочие бренды».'),
 };
 
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso).toLocaleDateString(intlLocale()) : '—');
 export const fmtTime = (iso: string) => new Date(iso).toLocaleString(intlLocale(), { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const fmtPeriod = (a: string, b: string) => `${fmtDate(a)} – ${fmtDate(b)}`;
-export const campaignNo = (n: number) => `К-${String(n).padStart(4, '0')}`;
+export const campaignNo = (n: number) => tt('К-{p0}', { p0: String(n).padStart(4, '0') });
 export const initials = (name: string) => {
   const n = name.trim().split(/\s+/).filter(Boolean);
   return ((n[0]?.[0] ?? '') + (n[1]?.[0] ?? '')).toUpperCase() || '?';
 };
 export const plural = (n: number, one: string, few: string, many: string) => {
-  // Английский: одна форма для 1, вторая (перевод «few») — для остальных.
-  if (locale.value === 'en') return Math.abs(n) === 1 ? one : few;
+  // Английский: перевод тройки форм «одна|несколько|много» → «единственное|множественное» (i18n/en.ts).
+  if (locale.value === 'en') {
+    const en = EN[`${one}|${few}|${many}`]?.split('|');
+    return en ? (Math.abs(n) === 1 ? en[0]! : en[1]!) : one;
+  }
   const m10 = n % 10, m100 = n % 100;
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 };
@@ -56,9 +60,9 @@ export const fmtRub = (v: number | null | undefined) => (v === null || v === und
 export const fmtShort = (v: number | null | undefined) => {
   if (v === null || v === undefined) return '—';
   const a = Math.abs(v);
-  if (a >= 1e9) return `${nf1.format(v / 1e9)} млрд ${cur.value.sign}`;
-  if (a >= 1e6) return `${nf1.format(v / 1e6)} млн ${cur.value.sign}`;
-  if (a >= 1e3) return `${nf0.format(v / 1e3)} тыс. ${cur.value.sign}`;
+  if (a >= 1e9) return tt('{p0} млрд {sign}', { p0: nf1.format(v / 1e9), sign: cur.value.sign });
+  if (a >= 1e6) return tt('{p0} млн {sign}', { p0: nf1.format(v / 1e6), sign: cur.value.sign });
+  if (a >= 1e3) return tt('{p0} тыс. {sign}', { p0: nf0.format(v / 1e3), sign: cur.value.sign });
   return `${nf0.format(v)} ${cur.value.sign}`;
 };
 export const fmtThousands = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nf0.format(v / 1000));
@@ -70,19 +74,19 @@ const minus = (t: string) => t.replace('-', '−');
 export const fmtPct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${minus(nf1.format(v))} %`);
 export const deltaPct = (cur: number, base: number | null | undefined) => (base ? ((cur - base) / base) * 100 : null);
 export const fmtDelta = (v: number | null) => (v === null ? '' : `${v > 0 ? '+' : ''}${minus(nf1.format(v))} %`);
-export const fmtSize = (b: number) => (b >= 1048576 ? `${nf1.format(b / 1048576)} МБ` : `${nf0.format(Math.max(1, b / 1024))} КБ`);
+export const fmtSize = (b: number) => (b >= 1048576 ? tt('{p0} МБ', { p0: nf1.format(b / 1048576) }) : tt('{p0} КБ', { p0: nf0.format(Math.max(1, b / 1024)) }));
 
 export const HIGHLIGHT: Record<string, { label: string; short: string; tone: string; hint: string }> = {
-  INVESTMENT_GROWTH: { label: 'Рост инвестиций', short: 'Рост инв.', tone: 'amber', hint: 'Инвестиции выше факта прошлого периода больше порога из настроек.' },
-  INVESTMENT_NEW: { label: 'Новые инвестиции', short: 'Новые инв.', tone: 'amber', hint: 'В прошлом периоде фактических инвестиций по бренду не было.' },
-  ROI_BELOW_PRIOR: { label: 'ROI ниже прошлого', short: 'ROI ↓', tone: 'amber', hint: 'Оборот на единицу инвестиций снизился к факту прошлого периода больше порога из настроек.' },
-  PRIOR_UNDERPERFORMED: { label: 'План прошлого не выполнен', short: 'План не вып.', tone: 'red', hint: 'Выполнение плана оборота прошлого периода ниже порога.' },
-  NO_PRIOR: { label: 'Нет прошлого периода', short: 'Нет факта', tone: 'gray', hint: 'По бренду в сети нет плана и факта прошлого периода.' },
+  INVESTMENT_GROWTH: { label: tt('Рост инвестиций'), short: tt('Рост инв.'), tone: 'amber', hint: tt('Инвестиции выше факта прошлого периода больше порога из настроек.') },
+  INVESTMENT_NEW: { label: tt('Новые инвестиции'), short: tt('Новые инв.'), tone: 'amber', hint: tt('В прошлом периоде фактических инвестиций по бренду не было.') },
+  ROI_BELOW_PRIOR: { label: tt('ROI ниже прошлого'), short: 'ROI ↓', tone: 'amber', hint: tt('Оборот на единицу инвестиций снизился к факту прошлого периода больше порога из настроек.') },
+  PRIOR_UNDERPERFORMED: { label: tt('План прошлого не выполнен'), short: tt('План не вып.'), tone: 'red', hint: tt('Выполнение плана оборота прошлого периода ниже порога.') },
+  NO_PRIOR: { label: tt('Нет прошлого периода'), short: tt('Нет факта'), tone: 'gray', hint: tt('По бренду в сети нет плана и факта прошлого периода.') },
 };
 
 export const DOC_KIND: Record<string, string> = {
-  OUR_OFFER: 'Наше предложение', NETWORK_OFFER: 'Встречное предложение сети', MEETING_MINUTES: 'Протокол встречи', CALCULATION: 'Расчёт',
-  NETWORK_CONFIRMATION: 'Подтверждение сети', SIGNED_CONTRACT: 'Подписанный договор', FINAL_TERMS: 'Финальные условия', CONTRACT_FILE: 'Файл для договора', OTHER: 'Прочее',
+  OUR_OFFER: tt('Наше предложение'), NETWORK_OFFER: tt('Встречное предложение сети'), MEETING_MINUTES: tt('Протокол встречи'), CALCULATION: tt('Расчёт'),
+  NETWORK_CONFIRMATION: tt('Подтверждение сети'), SIGNED_CONTRACT: tt('Подписанный договор'), FINAL_TERMS: tt('Финальные условия'), CONTRACT_FILE: tt('Файл для договора'), OTHER: tt('Прочее'),
 };
 
 export { groupNumberText, parseNumberText, moneyText, tidyMoneyText, numberToText } from './numText';
@@ -116,23 +120,23 @@ export function explainHighlights(
   th: import('./types').Thresholds, year: string,
 ): { code: string; label: string; detail: string }[] {
   if (!t.investment && !t.turnover) return [];
-  const y = year || 'прошлого периода';
-  if (!p) return [{ code: 'NO_PRIOR', label: HIGHLIGHT.NO_PRIOR!.label, detail: `По бренду в сети нет данных ${y} в разделе «Данные прошлого года» — сравнить не с чем.` }];
+  const y = year || tt('прошлого периода');
+  if (!p) return [{ code: 'NO_PRIOR', label: HIGHLIGHT.NO_PRIOR!.label, detail: tt('По бренду в сети нет данных {y} в разделе «Данные прошлого года» — сравнить не с чем.', { y: y }) }];
   const out: { code: string; label: string; detail: string }[] = [];
   if (th.investment_growth_on && p.fact_investment && t.investment > p.fact_investment * (1 + th.investment_growth_pct / 100)) {
     const d = ((t.investment - p.fact_investment) / p.fact_investment) * 100;
     out.push({ code: 'INVESTMENT_GROWTH', label: HIGHLIGHT.INVESTMENT_GROWTH!.label,
-      detail: `Инвестиции ${fmtShort(t.investment)} — ${fmtDelta(d)} к факту ${y} (${fmtShort(p.fact_investment)}). Предупреждение — при росте больше ${nf0.format(th.investment_growth_pct)} %.` });
+      detail: tt('Инвестиции {p0} — {p1} к факту {y} ({p2}). Предупреждение — при росте больше {p3} %.', { p0: fmtShort(t.investment), p1: fmtDelta(d), y: y, p2: fmtShort(p.fact_investment), p3: nf0.format(th.investment_growth_pct) }) });
   }
   // Без оборота ROI не считается: ноль оборота значит «не введён», а не «ROI упал».
   const r = t.investment > 0 && t.turnover > 0 ? t.turnover / t.investment : null;
   if (th.roi_below_prior && r !== null && p.fact_roi !== null && r < p.fact_roi * (1 - th.roi_drop_pct / 100)) {
     out.push({ code: 'ROI_BELOW_PRIOR', label: HIGHLIGHT.ROI_BELOW_PRIOR!.label,
-      detail: `ROI ${fmtRoi(r)} против ${fmtRoi(p.fact_roi)} в ${y}. Предупреждение — ${th.roi_drop_pct ? `при снижении больше ${nf0.format(th.roi_drop_pct)} %` : 'при любом снижении'}.` });
+      detail: tt('ROI {p0} против {p1} в {y}. Предупреждение — {p2}.', { p0: fmtRoi(r), p1: fmtRoi(p.fact_roi), y: y, p2: th.roi_drop_pct ? tt('при снижении больше {p0} %', { p0: nf0.format(th.roi_drop_pct) }) : tt('при любом снижении') }) });
   }
   if (th.execution_below_on && p.execution_pct !== null && p.execution_pct < th.execution_below_pct) {
     out.push({ code: 'PRIOR_UNDERPERFORMED', label: HIGHLIGHT.PRIOR_UNDERPERFORMED!.label,
-      detail: `План оборота ${y} выполнен на ${fmtPct(p.execution_pct)}. Предупреждение — ниже ${nf0.format(th.execution_below_pct)} %.` });
+      detail: tt('План оборота {y} выполнен на {p0}. Предупреждение — ниже {p1} %.', { y: y, p0: fmtPct(p.execution_pct), p1: nf0.format(th.execution_below_pct) }) });
   }
   return out;
 }

@@ -1,32 +1,32 @@
 <template>
   <div class="panel">
     <div class="panelHead">
-      <div class="panelTitle">Документы</div>
-      <span class="note">{{ active.length }} · любые форматы до 50 МБ</span>
+      <div class="panelTitle">{{ tt('Документы') }}</div>
+      <span class="note">{{ tt('{active} · любые форматы до 50 МБ', { active: active.length }) }}</span>
       <div class="spacer" />
-      <button v-if="archived.length" class="tdBtn compact" @click="showArchived = !showArchived">{{ showArchived ? 'Скрыть архив' : `Архив (${archived.length})` }}</button>
-      <button v-if="canUpload" class="tdBtn" @click="openUpload"><Icon id="upload-01" :size="15" /><span>Загрузить</span></button>
+      <button v-if="archived.length" class="tdBtn compact" @click="showArchived = !showArchived">{{ showArchived ? tt('Скрыть архив') : tt('Архив ({archived})', { archived: archived.length }) }}</button>
+      <button v-if="canUpload" class="tdBtn" @click="openUpload"><Icon id="upload-01" :size="15" /><span>{{ tt('Загрузить') }}</span></button>
     </div>
     <div class="panelBody">
-      <div v-if="!shown.length" class="muted">Документов пока нет. Загрузите предложение, ответ сети или протокол встречи — файлы хранятся как есть.</div>
+      <div v-if="!shown.length" class="muted">{{ tt('Документов пока нет. Загрузите предложение, ответ сети или протокол встречи — файлы хранятся как есть.') }}</div>
       <div v-else class="miniWrap">
         <table class="miniTable">
-          <thead><tr><th>Документ</th><th style="width: 150px">Загрузил</th><th style="width: 72px"></th></tr></thead>
+          <thead><tr><th>{{ tt('Документ') }}</th><th style="width: 150px">{{ tt('Загрузил') }}</th><th style="width: 72px"></th></tr></thead>
           <tbody>
             <!-- Документ открывается кликом по строке: PDF, картинки и книги Excel — просмотр, остальное — скачивание. Действия — значки справа. -->
             <tr v-for="d in shown" :key="d.id" class="docRow" :class="{ inactive: d.archived_at }" tabindex="0"
                 @click="openDoc(d)" @keydown.enter.prevent="openDoc(d)">
               <td>
                 <div class="docName" :title="d.file_name">{{ d.file_name }}</div>
-                <div class="cellSub">{{ DOC_KIND[d.kind] }} · {{ fmtSize(d.size) }}<template v-if="d.versions.length"> · версия {{ d.versions.join(', ') }}</template><template v-if="d.comment"> · {{ d.comment }}</template></div>
-                <div v-if="d.archived_at" class="cellSub" style="color: var(--red)">В архиве: {{ d.archive_reason }}</div>
+                <div class="cellSub">{{ DOC_KIND[d.kind] }} · {{ fmtSize(d.size) }}<template v-if="d.versions.length"> {{ tt('· версия {p0}', { p0: d.versions.join(', ') }) }}</template><template v-if="d.comment"> · {{ d.comment }}</template></div>
+                <div v-if="d.archived_at" class="cellSub" style="color: var(--red)">{{ tt('В архиве: {archive_reason}', { archive_reason: d.archive_reason }) }}</div>
               </td>
               <td>{{ d.uploaded_by_name }}<div class="cellSub">{{ fmtTime(d.uploaded_at) }}</div></td>
               <td class="actionCell" @click.stop>
-                <a class="iconBtn" :href="fileUrl(d, false)" download :aria-label="`Скачать ${d.file_name}`"><Icon id="download-01" :size="16" /><q-tooltip>Скачать</q-tooltip></a>
-                <button v-if="canUpload && !d.archived_at" class="iconBtn" :aria-label="`Ещё: ${d.file_name}`"><Icon id="dots-vertical" :size="16" />
+                <a class="iconBtn" :href="fileUrl(d, false)" download :aria-label="tt('Скачать {file_name}', { file_name: d.file_name })"><Icon id="download-01" :size="16" /><q-tooltip>{{ tt('Скачать') }}</q-tooltip></a>
+                <button v-if="canUpload && !d.archived_at" class="iconBtn" :aria-label="tt('Ещё: {file_name}', { file_name: d.file_name })"><Icon id="dots-vertical" :size="16" />
                   <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
-                    <q-item v-close-popup clickable @click="archiveOf = d; reason = ''"><q-item-section>Убрать в архив</q-item-section></q-item>
+                    <q-item v-close-popup clickable @click="archiveOf = d; reason = ''"><q-item-section>{{ tt('Убрать в архив') }}</q-item-section></q-item>
                   </q-list></q-menu>
                 </button>
               </td>
@@ -39,52 +39,52 @@
     <!-- Загрузка -->
     <q-dialog v-if="uploadDlg" :model-value="true" persistent @hide="uploadDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Загрузить документ</div><div class="dlgSub">Файл сохраняется без изменений. Тип помогает понять историю переговоров.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Загрузить документ') }}</div><div class="dlgSub">{{ tt('Файл сохраняется без изменений. Тип помогает понять историю переговоров.') }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
           <div class="formGrid">
             <div class="full">
-              <label class="fieldLabel">Файл<span class="req">*</span></label>
+              <label class="fieldLabel">{{ tt('Файл') }}<span class="req">*</span></label>
               <label class="dropZone" :class="{ has: file }">
                 <input type="file" hidden @change="onPick" />
                 <Icon id="upload-01" :size="18" />
                 <span v-if="file"><b>{{ file.name }}</b> · {{ fmtSize(file.size) }}</span>
-                <span v-else>Выберите файл: Excel, PDF, Word, скан, письмо…</span>
+                <span v-else>{{ tt('Выберите файл: Excel, PDF, Word, скан, письмо…') }}</span>
               </label>
             </div>
-            <div class="full"><label class="fieldLabel">Тип документа<span class="req">*</span></label>
-              <TdSelect v-model="kind" :options="kindOptions" style="width: 100%" aria-label="Тип документа" /></div>
-            <div class="full"><label class="fieldLabel" for="up-comment">Комментарий</label>
-              <q-input for="up-comment" v-model="docComment" outlined dense maxlength="1000" aria-label="Комментарий" hide-bottom-space placeholder="Например, ответ сети от 12.11" /></div>
+            <div class="full"><label class="fieldLabel">{{ tt('Тип документа') }}<span class="req">*</span></label>
+              <TdSelect v-model="kind" :options="kindOptions" style="width: 100%" :aria-label="tt('Тип документа')" /></div>
+            <div class="full"><label class="fieldLabel" for="up-comment">{{ tt('Комментарий') }}</label>
+              <q-input for="up-comment" v-model="docComment" outlined dense maxlength="1000" :aria-label="tt('Комментарий')" hide-bottom-space :placeholder="tt('Например, ответ сети от 12.11')" /></div>
           </div>
           <div v-if="uploadErr" class="formError" role="alert">{{ uploadErr }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button>
-          <button class="tdBtn primary" :disabled="uploading || !file" @click="doUpload"><q-spinner v-if="uploading" size="14px" /><span>Загрузить</span></button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
+          <button class="tdBtn primary" :disabled="uploading || !file" @click="doUpload"><q-spinner v-if="uploading" size="14px" /><span>{{ tt('Загрузить') }}</span></button></div>
       </div>
     </q-dialog>
 
     <!-- Архив -->
     <q-dialog v-if="archiveOf" :model-value="true" persistent @hide="archiveOf = null">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Убрать в архив</div><div class="dlgSub">{{ archiveOf.file_name }} останется в истории и в версиях, где он приложен, но не будет предлагаться для новых версий.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Убрать в архив') }}</div><div class="dlgSub">{{ tt('{file_name} останется в истории и в версиях, где он приложен, но не будет предлагаться для новых версий.', { file_name: archiveOf.file_name }) }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <label class="fieldLabel" for="ar-reason">Причина<span class="req">*</span></label>
-          <q-input for="ar-reason" v-model="reason" outlined dense maxlength="1000" aria-label="Причина" hide-bottom-space autofocus />
+          <label class="fieldLabel" for="ar-reason">{{ tt('Причина') }}<span class="req">*</span></label>
+          <q-input for="ar-reason" v-model="reason" outlined dense maxlength="1000" :aria-label="tt('Причина')" hide-bottom-space autofocus />
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button>
-          <button class="tdBtn primary" :disabled="busy || !reason.trim()" @click="doArchive">В архив</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
+          <button class="tdBtn primary" :disabled="busy || !reason.trim()" @click="doArchive">{{ tt('В архив') }}</button></div>
       </div>
     </q-dialog>
 
     <!-- Просмотр PDF, изображений и книг Excel -->
     <q-dialog v-if="preview" :model-value="true" maximized @hide="preview = null">
       <div class="q-card" style="display: flex; flex-direction: column; background: #fff">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}<template v-if="preview.sheet && !preview.previewable"> · только просмотр, значения на момент сохранения книги</template></div></div>
-          <div class="spacer" /><a class="tdBtn" :href="fileUrl(preview, false)" download><Icon id="download-01" :size="15" /><span>Скачать</span></a>
-          <button v-close-popup class="tdBtn"><Icon id="x-close" :size="15" /><span>Закрыть</span></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ preview.file_name }}</div><div class="dlgSub">{{ DOC_KIND[preview.kind] }} · {{ fmtSize(preview.size) }}<template v-if="preview.sheet && !preview.previewable"> {{ tt('· только просмотр, значения на момент сохранения книги') }}</template></div></div>
+          <div class="spacer" /><a class="tdBtn" :href="fileUrl(preview, false)" download><Icon id="download-01" :size="15" /><span>{{ tt('Скачать') }}</span></a>
+          <button v-close-popup class="tdBtn"><Icon id="x-close" :size="15" /><span>{{ tt('Закрыть') }}</span></button></div>
         <SheetView v-if="preview.sheet && !preview.previewable" :path="`${base()}/campaigns/${campaignId}/documents/${preview.id}/sheet`" />
         <div v-else style="flex: 1; min-height: 0; background: var(--head); display: grid; place-items: center">
           <img v-if="preview.mime.startsWith('image/')" :src="fileUrl(preview, true)" :alt="preview.file_name" style="max-width: 100%; max-height: 100%; object-fit: contain" />
@@ -96,6 +96,7 @@
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { computed, ref } from 'vue';
 import { useBackToClose } from '../backClose';
 import { useQuasar } from 'quasar';
@@ -142,7 +143,7 @@ function openUpload() {
 }
 function onPick(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0] ?? null;
-  uploadErr.value = f && f.size > 50 * 1024 * 1024 ? 'Файл больше 50 МБ. Сожмите его (например, сохраните PDF с меньшим качеством картинок) или разделите на части.' : '';
+  uploadErr.value = f && f.size > 50 * 1024 * 1024 ? tt('Файл больше 50 МБ. Сожмите его (например, сохраните PDF с меньшим качеством картинок) или разделите на части.') : '';
   file.value = uploadErr.value ? null : f;
 }
 async function doUpload() {
@@ -158,13 +159,13 @@ async function doUpload() {
     if (r.data.duplicate) {
       // Файл с тем же содержимым уже есть: окно остаётся открытым, чтобы сразу выбрать другой файл.
       const ex = r.data.existing;
-      uploadErr.value = `Этот файл уже есть в кампании${ex ? `: «${ex.file_name}» (${DOC_KIND[ex.kind] ?? ex.kind}), загружен ${fmtTime(ex.uploaded_at)}` : ''}. `
-        + 'Повторно загружать его не нужно. Если это новая редакция — выберите исправленный файл: переименование не поможет, система сравнивает содержимое.';
+      uploadErr.value = tt('Этот файл уже есть в кампании{p0}. ', { p0: ex ? tt(': «{file_name}» ({p0}), загружен {p1}', { file_name: ex.file_name, p0: DOC_KIND[ex.kind] ?? ex.kind, p1: fmtTime(ex.uploaded_at) }) : '' })
+        + tt('Повторно загружать его не нужно. Если это новая редакция — выберите исправленный файл: переименование не поможет, система сравнивает содержимое.');
       file.value = null;
       return;
     }
     uploadDlg.value = false;
-    $q.notify({ type: 'positive', message: 'Документ загружен' });
+    $q.notify({ type: 'positive', message: tt('Документ загружен') });
     emit('changed');
   } catch (e) {
     uploadErr.value = (e as Error).message;

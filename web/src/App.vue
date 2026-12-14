@@ -7,21 +7,21 @@
   <div v-else-if="embedded" class="embedShell">
     <div v-if="state.me.impersonator" class="impBar" role="status">
       <Icon id="user-01" :size="15" />
-      <span>Вы работаете как <b>{{ state.me.display_name }}</b>. Действия записываются на сотрудника с пометкой «вошёл {{ state.me.impersonator.display_name }}».</span>
+      <span>{{ tt('Вы работаете как') }} <b>{{ state.me.display_name }}</b>{{ tt('. Действия записываются на сотрудника с пометкой «вошёл {display_name}».', { display_name: state.me.impersonator.display_name }) }}</span>
       <div class="spacer" />
-      <button class="tdBtn compact" :disabled="stopping" @click="stopImpersonation">Вернуться к своей учётной записи</button>
+      <button class="tdBtn compact" :disabled="stopping" @click="stopImpersonation">{{ tt('Вернуться к своей учётной записи') }}</button>
     </div>
     <div class="embedNav">
-      <div class="tdTabs" role="tablist" aria-label="Разделы переговоров">
+      <div class="tdTabs" role="tablist" :aria-label="tt('Разделы переговоров')">
         <button v-for="t in embedTabs" :key="t.page" role="tab" :class="{ active: t.active }" :aria-selected="t.active" :disabled="t.disabled" @click="go(t.page)">
           {{ t.label }}<q-tooltip v-if="t.disabled">{{ t.hint }}</q-tooltip>
         </button>
       </div>
       <div class="spacer" />
-      <TdSelect v-if="state.me.companies.length > 1" :model-value="state.companyId" :options="companyOptions" aria-label="Компания" @update:model-value="(v: unknown) => switchCompany(v as string)" />
+      <TdSelect v-if="state.me.companies.length > 1" :model-value="state.companyId" :options="companyOptions" :aria-label="tt('Компания')" @update:model-value="(v: unknown) => switchCompany(v as string)" />
       <NotificationBell v-if="company" />
     </div>
-    <div v-if="adminPage" class="tdTabs" style="margin-bottom: 14px" role="tablist" aria-label="Настройки">
+    <div v-if="adminPage" class="tdTabs" style="margin-bottom: 14px" role="tablist" :aria-label="tt('Настройки')">
       <button v-for="a in adminNav" :key="a.page" role="tab" :class="{ active: state.page === a.page }" @click="go(a.page)">{{ a.label }}</button>
     </div>
     <PageBody />
@@ -32,7 +32,7 @@
       <div class="sidebarTop">
         <img v-if="!collapsed" class="logoImg" :src="state.brand.logo" :alt="state.brand.company" />
         <img v-else class="logoMark" :src="state.brand.mark" :alt="state.brand.company" />
-        <button class="iconBtn collapseBtn" :aria-label="collapsed ? 'Развернуть меню' : 'Свернуть меню'" @click="toggleCollapsed">
+        <button class="iconBtn collapseBtn" :aria-label="collapsed ? tt('Развернуть меню') : tt('Свернуть меню')" @click="toggleCollapsed">
           <Icon :id="collapsed ? 'chevron-right' : 'chevron-left'" :size="18" />
         </button>
       </div>
@@ -42,38 +42,38 @@
         <Icon id="chevron-down" :size="15" />
       </div>
 
-      <nav class="sideNav" aria-label="Разделы">
+      <nav class="sideNav" :aria-label="tt('Разделы')">
         <!-- Блок основной системы: на демо-стенде активен только раздел «Переговоры». -->
-        <div class="navItem disabled" aria-disabled="true"><Icon id="bar-chart-square-02" :size="15" /><span>Дашборды</span><q-tooltip anchor="center right" self="center left">Раздел основной системы {{ state.brand.product }}</q-tooltip></div>
+        <div class="navItem disabled" aria-disabled="true"><Icon id="bar-chart-square-02" :size="15" /><span>{{ tt('Дашборды') }}</span><q-tooltip anchor="center right" self="center left">{{ tt('Раздел основной системы {product}', { product: state.brand.product }) }}</q-tooltip></div>
         <template v-if="company">
         <button class="navItem" :class="{ active: state.page === 'portfolio' || state.page === 'campaign' }" @click="go('portfolio')">
-          <Icon id="layers-three-01" :size="15" /><span>Переговоры</span>
-          <q-tooltip v-if="collapsed" anchor="center right" self="center left">Переговоры</q-tooltip>
+          <Icon id="layers-three-01" :size="15" /><span>{{ tt('Переговоры') }}</span>
+          <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ tt('Переговоры') }}</q-tooltip>
         </button>
         <button class="navItem sub" :class="{ active: state.page === 'decisions' }" :aria-current="state.page === 'decisions' ? 'page' : undefined" @click="go('decisions')">
-          <Icon id="inbox-01" :size="15" /><span>Согласование</span>
+          <Icon id="inbox-01" :size="15" /><span>{{ tt('Согласование') }}</span>
           <span v-if="state.pendingDecisions && !collapsed" class="navBadge">{{ state.pendingDecisions }}</span>
-          <q-tooltip v-if="collapsed" anchor="center right" self="center left">Согласование</q-tooltip>
+          <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ tt('Согласование') }}</q-tooltip>
         </button>
         <button v-if="can('ANALYTICS')" class="navItem sub" :class="{ active: state.page === 'analytics' }" :aria-current="state.page === 'analytics' ? 'page' : undefined" @click="go('analytics')">
-          <Icon id="bar-chart-square-02" :size="15" /><span>Аналитика</span>
-          <q-tooltip v-if="collapsed" anchor="center right" self="center left">Аналитика</q-tooltip>
+          <Icon id="bar-chart-square-02" :size="15" /><span>{{ tt('Аналитика') }}</span>
+          <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ tt('Аналитика') }}</q-tooltip>
         </button>
         <div v-for="n in platformNav" :key="n.label" class="navItem disabled" aria-disabled="true">
           <Icon :id="n.icon" :size="15" /><span>{{ n.label }}</span>
-          <q-tooltip anchor="center right" self="center left">Раздел основной системы {{ state.brand.product }}</q-tooltip>
+          <q-tooltip anchor="center right" self="center left">{{ tt('Раздел основной системы {product}', { product: state.brand.product }) }}</q-tooltip>
         </div>
         </template>
 
         <template v-if="state.me.platform_admin">
           <div class="navSection">TrueData</div>
           <button class="navItem" :class="{ active: state.page === 'companies' }" :aria-current="state.page === 'companies' ? 'page' : undefined" @click="go('companies')">
-            <Icon id="building-07" :size="15" /><span>Компании</span>
-            <q-tooltip v-if="collapsed" anchor="center right" self="center left">Компании</q-tooltip>
+            <Icon id="building-07" :size="15" /><span>{{ tt('Компании') }}</span>
+            <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ tt('Компании') }}</q-tooltip>
           </button>
         </template>
         <template v-if="isAdmin">
-          <div class="navSection">Настройки переговоров</div>
+          <div class="navSection">{{ tt('Настройки переговоров') }}</div>
           <button v-for="a in adminNav" :key="a.page" class="navItem" :class="{ active: state.page === a.page }" :aria-current="state.page === a.page ? 'page' : undefined" @click="go(a.page)">
             <Icon :id="a.icon" :size="15" /><span>{{ a.label }}</span>
             <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ a.label }}</q-tooltip>
@@ -85,42 +85,42 @@
     <main class="content">
       <div v-if="state.me.impersonator" class="impBar" role="status">
         <Icon id="user-01" :size="15" />
-        <span>Вы работаете как <b>{{ state.me.display_name }}</b>. Действия записываются на сотрудника с пометкой «вошёл {{ state.me.impersonator.display_name }}».</span>
+        <span>{{ tt('Вы работаете как') }} <b>{{ state.me.display_name }}</b>{{ tt('. Действия записываются на сотрудника с пометкой «вошёл {display_name}».', { display_name: state.me.impersonator.display_name }) }}</span>
         <div class="spacer" />
-        <button class="tdBtn compact" :disabled="stopping" @click="stopImpersonation">Вернуться к своей учётной записи</button>
+        <button class="tdBtn compact" :disabled="stopping" @click="stopImpersonation">{{ tt('Вернуться к своей учётной записи') }}</button>
       </div>
       <header class="topbar">
         <div class="crumb">
-          <button aria-label="К портфелю" @click="go('portfolio')"><Icon id="home-02" :size="15" /></button>
+          <button :aria-label="tt('К портфелю')" @click="go('portfolio')"><Icon id="home-02" :size="15" /></button>
           <span class="sep">›</span>
-          <template v-if="state.page === 'companies'"><span class="crumbMid">TrueData</span><span class="sep crumbMid">›</span><strong>Компании</strong></template>
-          <template v-else-if="adminPage"><span class="crumbMid">Настройки переговоров</span><span class="sep crumbMid">›</span><strong>{{ adminTitle }}</strong></template>
+          <template v-if="state.page === 'companies'"><span class="crumbMid">TrueData</span><span class="sep crumbMid">›</span><strong>{{ tt('Компании') }}</strong></template>
+          <template v-else-if="adminPage"><span class="crumbMid">{{ tt('Настройки переговоров') }}</span><span class="sep crumbMid">›</span><strong>{{ adminTitle }}</strong></template>
           <template v-else-if="state.page === 'campaign'">
-            <button class="crumbMid" @click="go('portfolio')">Переговоры</button><span class="sep crumbMid">›</span><strong>{{ crumbTitle || 'Кампания' }}</strong>
+            <button class="crumbMid" @click="go('portfolio')">{{ tt('Переговоры') }}</button><span class="sep crumbMid">›</span><strong>{{ crumbTitle || tt('Кампания') }}</strong>
           </template>
-          <strong v-else>Переговоры</strong>
+          <strong v-else>{{ tt('Переговоры') }}</strong>
         </div>
         <div class="row items-center no-wrap" style="gap: 10px">
-          <TdSelect v-if="state.me.companies.length > 1" :model-value="state.companyId" :options="companyOptions" aria-label="Компания" @update:model-value="(v: unknown) => switchCompany(v as string)" />
+          <TdSelect v-if="state.me.companies.length > 1" :model-value="state.companyId" :options="companyOptions" :aria-label="tt('Компания')" @update:model-value="(v: unknown) => switchCompany(v as string)" />
           <span v-else-if="company" class="note">{{ company.name }}</span>
           <NotificationBell v-if="company" />
-          <button class="avatar" :aria-label="`Профиль: ${profileName}`">
+          <button class="avatar" :aria-label="tt('Профиль: {profileName}', { profileName: profileName })">
             {{ initials(profileName) }}
             <q-menu anchor="bottom right" self="top right" :offset="[0, 6]">
               <div style="min-width: 240px; padding: 12px 14px">
                 <div style="font-weight: 600">{{ profileName }}</div>
                 <div class="muted">{{ state.me.email }}</div>
                 <div class="note" style="margin-top: 8px">{{ company?.name }}</div>
-                <div class="muted">{{ company?.roles.join(', ') || 'роли не назначены' }}</div>
+                <div class="muted">{{ company?.roles.join(', ') || tt('роли не назначены') }}</div>
               </div>
               <q-separator />
               <q-item v-if="state.me.via === 'PASSWORD' && !state.me.impersonator" v-close-popup clickable @click="pwdDlg = true">
                 <q-item-section avatar style="min-width: 28px"><Icon id="lock-01" :size="16" /></q-item-section>
-                <q-item-section>Сменить пароль</q-item-section>
+                <q-item-section>{{ tt('Сменить пароль') }}</q-item-section>
               </q-item>
               <q-item v-close-popup clickable @click="logout">
                 <q-item-section avatar style="min-width: 28px"><Icon id="log-out-01" :size="16" /></q-item-section>
-                <q-item-section>Выйти</q-item-section>
+                <q-item-section>{{ tt('Выйти') }}</q-item-section>
               </q-item>
             </q-menu>
           </button>
@@ -133,6 +133,7 @@
 </template>
 
 <script setup lang="ts">
+import { tt } from './i18n';
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, provide } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, setUnauthorizedHandler } from './api';
@@ -167,32 +168,32 @@ const crumbTitle = ref('');
 provide('setCrumb', (t: string) => { crumbTitle.value = t; });
 
 const platformNav = [
-  { label: 'Договоры', icon: 'file-05' },
-  { label: 'Базовые отчеты', icon: 'grid-01' },
-  { label: 'Мои отчеты', icon: 'user-01' },
-  { label: 'Общие отчеты', icon: 'users-01' },
+  { label: tt('Договоры'), icon: 'file-05' },
+  { label: tt('Базовые отчеты'), icon: 'grid-01' },
+  { label: tt('Мои отчеты'), icon: 'user-01' },
+  { label: tt('Общие отчеты'), icon: 'users-01' },
 ];
 const adminNav: { page: Page; label: string; icon: string }[] = [
-  { page: 'users', label: 'Пользователи', icon: 'users-01' },
-  { page: 'roles', label: 'Роли', icon: 'shield-tick' },
-  { page: 'networks', label: 'Сети и юрлица', icon: 'building-07' },
-  { page: 'brands', label: 'Бренды и SKU', icon: 'tag-01' },
-  { page: 'types', label: 'Типы кампаний', icon: 'calendar' },
-  { page: 'routes', label: 'Маршруты согласования', icon: 'git-merge' },
-  { page: 'substitutions', label: 'Замещения', icon: 'users-01' },
-  { page: 'prior', label: 'Данные прошлого года', icon: 'clock-rewind' },
-  { page: 'prices', label: 'Справочники цен', icon: 'database-01' },
-  { page: 'settings', label: 'Настройки', icon: 'grid-01' },
-  { page: 'audit', label: 'Журнал изменений', icon: 'file-05' },
+  { page: 'users', label: tt('Пользователи'), icon: 'users-01' },
+  { page: 'roles', label: tt('Роли'), icon: 'shield-tick' },
+  { page: 'networks', label: tt('Сети и юрлица'), icon: 'building-07' },
+  { page: 'brands', label: tt('Бренды и SKU'), icon: 'tag-01' },
+  { page: 'types', label: tt('Типы кампаний'), icon: 'calendar' },
+  { page: 'routes', label: tt('Маршруты согласования'), icon: 'git-merge' },
+  { page: 'substitutions', label: tt('Замещения'), icon: 'users-01' },
+  { page: 'prior', label: tt('Данные прошлого года'), icon: 'clock-rewind' },
+  { page: 'prices', label: tt('Справочники цен'), icon: 'database-01' },
+  { page: 'settings', label: tt('Настройки'), icon: 'grid-01' },
+  { page: 'audit', label: tt('Журнал изменений'), icon: 'file-05' },
 ];
 const adminPage = computed(() => adminNav.some((a) => a.page === state.page));
 const adminTitle = computed(() => adminNav.find((a) => a.page === state.page)?.label ?? '');
 const embedTabs = computed(() => [
-  { page: 'portfolio' as Page, label: 'Кампании', active: state.page === 'portfolio' || state.page === 'campaign', disabled: false, hint: '' },
-  { page: 'decisions' as Page, label: state.pendingDecisions ? `Согласование · ${state.pendingDecisions}` : 'Согласование', active: state.page === 'decisions', disabled: false, hint: '' },
-  ...(can('ANALYTICS') ? [{ page: 'analytics' as Page, label: 'Аналитика', active: state.page === 'analytics', disabled: false, hint: '' }] : []),
-  ...(isAdmin.value ? [{ page: 'users' as Page, label: 'Настройки', active: adminPage.value, disabled: false, hint: '' }] : []),
-  ...(state.me?.platform_admin ? [{ page: 'companies' as Page, label: 'Компании', active: state.page === 'companies', disabled: false, hint: '' }] : []),
+  { page: 'portfolio' as Page, label: tt('Кампании'), active: state.page === 'portfolio' || state.page === 'campaign', disabled: false, hint: '' },
+  { page: 'decisions' as Page, label: state.pendingDecisions ? tt('Согласование · {pendingDecisions}', { pendingDecisions: state.pendingDecisions }) : tt('Согласование'), active: state.page === 'decisions', disabled: false, hint: '' },
+  ...(can('ANALYTICS') ? [{ page: 'analytics' as Page, label: tt('Аналитика'), active: state.page === 'analytics', disabled: false, hint: '' }] : []),
+  ...(isAdmin.value ? [{ page: 'users' as Page, label: tt('Настройки'), active: adminPage.value, disabled: false, hint: '' }] : []),
+  ...(state.me?.platform_admin ? [{ page: 'companies' as Page, label: tt('Компании'), active: state.page === 'companies', disabled: false, hint: '' }] : []),
 ]);
 const companyOptions = computed(() => (state.me?.companies ?? []).map((c) => ({ label: c.name, value: c.id })));
 const profileName = computed(() => company.value?.display_name ?? state.me?.display_name ?? '');
@@ -203,18 +204,18 @@ const PageBody = defineComponent({
     return () => {
       if (state.page === 'companies' && state.me?.platform_admin) return h(CompaniesPage, { key: 'companies' });
       if (!company.value && state.me?.platform_admin) return h(CompaniesPage, { key: 'companies' });
-      if (!company.value) return h('div', { class: 'panel emptyState' }, 'У вашей учётной записи нет доступа ни к одной компании. Обратитесь к администратору.');
+      if (!company.value) return h('div', { class: 'panel emptyState' }, tt('У вашей учётной записи нет доступа ни к одной компании. Обратитесь к администратору.'));
       const key = `${state.companyId}:${state.page}:${state.campaignId ?? ''}`;
       const map: Partial<Record<Page, unknown>> = { portfolio: PortfolioPage, campaign: CampaignPage, users: UsersPage, roles: RolesPage, networks: NetworksPage, brands: BrandsPage, types: TypesPage, routes: RoutesPage, substitutions: SubstitutionsPage, decisions: MyDecisionsPage, analytics: AnalyticsPage, prior: PriorPage, prices: PriceListsPage, settings: SettingsPage, audit: AuditPage };
       const comp = map[state.page] ?? PortfolioPage;
-      if (adminPage.value && !isAdmin.value) return h('div', { class: 'panel emptyState' }, 'Раздел доступен администратору.');
+      if (adminPage.value && !isAdmin.value) return h('div', { class: 'panel emptyState' }, tt('Раздел доступен администратору.'));
       return h(comp as any, { key, ...(state.page === 'campaign' ? { id: state.campaignId } : {}) });
     };
   },
 });
 
 setUnauthorizedHandler(() => {
-  if (state.me) $q.notify({ type: 'warning', message: embedded ? 'Сессия завершилась. Откройте раздел «Переговоры» заново.' : 'Сессия завершилась. Войдите снова.' });
+  if (state.me) $q.notify({ type: 'warning', message: embedded ? tt('Сессия завершилась. Откройте раздел «Переговоры» заново.') : tt('Сессия завершилась. Войдите снова.') });
   state.me = null;
 });
 

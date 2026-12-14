@@ -20,7 +20,7 @@
       </q-item>
     </template>
     <template #append>
-      <button v-if="clearable && modelValue" type="button" class="iconBtn" style="width: 18px; height: 18px" aria-label="Очистить" @click.stop="emit('update:modelValue', null)">
+      <button v-if="clearable && modelValue" type="button" class="iconBtn" style="width: 18px; height: 18px" :aria-label="tt('Очистить')" @click.stop="emit('update:modelValue', null)">
         <Icon id="x-close" :size="13" />
       </button>
       <Icon id="chevron-down" :size="15" class="muted" />

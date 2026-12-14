@@ -3,60 +3,60 @@
     <div class="q-card tdDialog">
       <div class="dlgHead">
         <div>
-          <div class="dlgTitle">Новая переговорная кампания</div>
-          <div class="dlgSub">Переговоры с одной аптечной сетью об условиях на период. Версии предложения и согласование добавляются в карточке.</div>
+          <div class="dlgTitle">{{ tt('Новая переговорная кампания') }}</div>
+          <div class="dlgSub">{{ tt('Переговоры с одной аптечной сетью об условиях на период. Версии предложения и согласование добавляются в карточке.') }}</div>
         </div>
         <div class="spacer" />
-        <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+        <button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button>
       </div>
       <form class="dlgBody" @submit.prevent="save">
         <div class="formGrid">
           <div>
-            <label class="fieldLabel">Аптечная сеть<span class="req">*</span></label>
-            <TdSelect v-model="form.network_id" :options="networkOptions" placeholder="Выберите сеть" style="width: 100%" aria-label="Сеть" :error="err.field === 'network_id'" />
-            <div v-if="owner" class="fieldHint">Ответственный КАМ — {{ owner.name }}</div>
+            <label class="fieldLabel">{{ tt('Аптечная сеть') }}<span class="req">*</span></label>
+            <TdSelect v-model="form.network_id" :options="networkOptions" :placeholder="tt('Выберите сеть')" style="width: 100%" :aria-label="tt('Сеть')" :error="err.field === 'network_id'" />
+            <div v-if="owner" class="fieldHint">{{ tt('Ответственный КАМ — {name}', { name: owner.name }) }}</div>
           </div>
           <div>
-            <label class="fieldLabel">Тип кампании<span class="req">*</span></label>
-            <TdSelect v-model="form.type_id" :options="typeOptions" placeholder="Выберите тип" style="width: 100%" aria-label="Тип" @update:model-value="onType" />
+            <label class="fieldLabel">{{ tt('Тип кампании') }}<span class="req">*</span></label>
+            <TdSelect v-model="form.type_id" :options="typeOptions" :placeholder="tt('Выберите тип')" style="width: 100%" :aria-label="tt('Тип')" @update:model-value="onType" />
           </div>
           <div class="full">
-            <label class="fieldLabel" for="nc-title">Название<span class="req">*</span></label>
-            <q-input for="nc-title" v-model="form.title" outlined dense maxlength="200" aria-label="Название" hide-bottom-space :error="err.field === 'title'" placeholder="Например, Годовые условия 2027" />
+            <label class="fieldLabel" for="nc-title">{{ tt('Название') }}<span class="req">*</span></label>
+            <q-input for="nc-title" v-model="form.title" outlined dense maxlength="200" :aria-label="tt('Название')" hide-bottom-space :error="err.field === 'title'" :placeholder="tt('Например, Годовые условия 2027')" />
           </div>
           <div>
-            <label class="fieldLabel" for="nc-from">Начало периода условий<span class="req">*</span></label>
-            <TdDate for="nc-from" v-model="form.period_from" aria-label="Начало периода" :error="err.field === 'period_from'" />
+            <label class="fieldLabel" for="nc-from">{{ tt('Начало периода условий') }}<span class="req">*</span></label>
+            <TdDate for="nc-from" v-model="form.period_from" :aria-label="tt('Начало периода')" :error="err.field === 'period_from'" />
           </div>
           <div>
-            <label class="fieldLabel" for="nc-to">Окончание<span class="req">*</span></label>
-            <TdDate for="nc-to" v-model="form.period_to" aria-label="Окончание периода" :error="err.field === 'period_to'" />
+            <label class="fieldLabel" for="nc-to">{{ tt('Окончание') }}<span class="req">*</span></label>
+            <TdDate for="nc-to" v-model="form.period_to" :aria-label="tt('Окончание периода')" :error="err.field === 'period_to'" />
           </div>
           <div>
-            <label class="fieldLabel" for="nc-control">Контрольная дата</label>
-            <TdDate for="nc-control" v-model="form.control_date" aria-label="Контрольная дата" :error="err.field === 'control_date'" />
-            <div class="fieldHint">К этой дате условия должны быть согласованы. {{ controlHint }}</div>
+            <label class="fieldLabel" for="nc-control">{{ tt('Контрольная дата') }}</label>
+            <TdDate for="nc-control" v-model="form.control_date" :aria-label="tt('Контрольная дата')" :error="err.field === 'control_date'" />
+            <div class="fieldHint">{{ tt('К этой дате условия должны быть согласованы. {controlHint}', { controlHint: controlHint }) }}</div>
           </div>
           <!-- ТЗ v0.3, этап 4: дополнение и пересмотр — к согласованной кампании той же сети -->
           <div v-if="linkMode !== 'STANDALONE'" class="full">
-            <label class="fieldLabel">{{ linkMode === 'ADDS' ? 'Дополняет кампанию' : 'Пересматривает кампанию' }}<span class="req">*</span></label>
-            <TdSelect v-model="form.base_campaign_id" :options="baseOptions" :placeholder="baseList.length ? 'Выберите согласованную кампанию сети' : 'Нет согласованных кампаний сети на этот период'" style="width: 100%" aria-label="Базовая кампания" />
-            <div class="fieldHint">{{ linkMode === 'ADDS' ? 'Суммы сложатся с условиями выбранной кампании; согласующий увидит итог по сети.' : 'С выбранного периода позиции этой кампании заменят условия базовой; остальные позиции не меняются.' }}</div>
+            <label class="fieldLabel">{{ linkMode === 'ADDS' ? tt('Дополняет кампанию') : tt('Пересматривает кампанию') }}<span class="req">*</span></label>
+            <TdSelect v-model="form.base_campaign_id" :options="baseOptions" :placeholder="baseList.length ? tt('Выберите согласованную кампанию сети') : tt('Нет согласованных кампаний сети на этот период')" style="width: 100%" :aria-label="tt('Базовая кампания')" />
+            <div class="fieldHint">{{ linkMode === 'ADDS' ? tt('Суммы сложатся с условиями выбранной кампании; согласующий увидит итог по сети.') : tt('С выбранного периода позиции этой кампании заменят условия базовой; остальные позиции не меняются.') }}</div>
           </div>
           <div v-if="linkMode === 'REVISES' && baseCamp">
-            <label class="fieldLabel">Новые условия действуют с<span class="req">*</span></label>
-            <TdSelect v-model="form.revise_from" :options="reviseOptions" placeholder="Выберите период" style="width: 100%" aria-label="Дата пересмотра" @update:model-value="onReviseFrom" />
-            <div class="fieldHint">Начало периода базовой кампании; может быть и начало года.</div>
+            <label class="fieldLabel">{{ tt('Новые условия действуют с') }}<span class="req">*</span></label>
+            <TdSelect v-model="form.revise_from" :options="reviseOptions" :placeholder="tt('Выберите период')" style="width: 100%" :aria-label="tt('Дата пересмотра')" @update:model-value="onReviseFrom" />
+            <div class="fieldHint">{{ tt('Начало периода базовой кампании; может быть и начало года.') }}</div>
           </div>
           <!-- ТЗ v0.3: объём в упаковках — цены из справочника; по умолчанию основной, другой виден согласующему пометкой -->
           <div v-if="setup?.profile.volume === 'QTY'">
-            <label class="fieldLabel">Справочник цен<span class="req">*</span></label>
-            <TdSelect v-model="form.price_list_id" :options="priceListOptions" placeholder="Выберите справочник" style="width: 100%" aria-label="Справочник цен" />
+            <label class="fieldLabel">{{ tt('Справочник цен') }}<span class="req">*</span></label>
+            <TdSelect v-model="form.price_list_id" :options="priceListOptions" :placeholder="tt('Выберите справочник')" style="width: 100%" :aria-label="tt('Справочник цен')" />
             <div class="fieldHint">{{ priceListHint }}</div>
           </div>
           <div class="full">
-            <label class="fieldLabel">Юрлица сети ({{ cur.tax }})<span class="req">*</span></label>
-            <div v-if="!form.network_id" class="fieldHint">Выберите сеть — появится список её юрлиц.</div>
+            <label class="fieldLabel">{{ tt('Юрлица сети ({tax})', { tax: cur.tax }) }}<span class="req">*</span></label>
+            <div v-if="!form.network_id" class="fieldHint">{{ tt('Выберите сеть — появится список её юрлиц.') }}</div>
             <div v-else-if="entities.length" class="checkList">
               <label v-for="e in entities" :key="e.id">
                 <input v-model="selected" type="checkbox" :value="e.id" />
@@ -64,24 +64,25 @@
                 <span class="ident sub">{{ cur.tax }} {{ e.inn }}</span>
               </label>
             </div>
-            <div v-else class="banner error">У сети нет действующих юрлиц. Администратор добавляет {{ cur.tax }} в разделе «Сети и юрлица».</div>
-            <div class="fieldHint">Исполнение условий в {{ cur.product }} отслеживается по выбранным {{ cur.tax }}.</div>
+            <div v-else class="banner error">{{ tt('У сети нет действующих юрлиц. Администратор добавляет {tax} в разделе «Сети и юрлица».', { tax: cur.tax }) }}</div>
+            <div class="fieldHint">{{ tt('Исполнение условий в {product} отслеживается по выбранным {tax}.', { product: cur.product, tax: cur.tax }) }}</div>
           </div>
         </div>
         <div v-if="err.message" class="formError" role="alert">{{ err.message }}
           <!-- Тип «одна кампания на сеть и период»: сразу к имеющейся кампании. -->
-          <div v-if="err.code === 'DUPLICATE_CAMPAIGN' && dupId" style="margin-top: 8px"><button type="button" class="tdBtn compact" @click="openExisting">Перейти к {{ dupNo }}</button></div></div>
+          <div v-if="err.code === 'DUPLICATE_CAMPAIGN' && dupId" style="margin-top: 8px"><button type="button" class="tdBtn compact" @click="openExisting">{{ tt('Перейти к {dupNo}', { dupNo: dupNo }) }}</button></div></div>
         <button type="submit" hidden />
       </form>
       <div class="dlgFoot">
-        <button v-close-popup class="tdBtn">Отмена</button>
-        <button class="tdBtn primary" :disabled="busy || !ready" @click="save"><q-spinner v-if="busy" size="14px" /><span>Создать кампанию</span></button>
+        <button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
+        <button class="tdBtn primary" :disabled="busy || !ready" @click="save"><q-spinner v-if="busy" size="14px" /><span>{{ tt('Создать кампанию') }}</span></button>
       </div>
     </div>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { cur } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import type { OfferProfile, PriceListRef } from '../types';
@@ -96,7 +97,7 @@ import TdSelect from './TdSelect.vue';
 const emit = defineEmits<{ close: []; created: [r: { id: string; warnings: { message: string }[] }] }>();
 const { err, busy, run } = useCommand();
 const dupId = computed(() => (err.details as { campaign?: { id: string } }).campaign?.id ?? null);
-const dupNo = computed(() => { const n = (err.details as { campaign?: { number: number } }).campaign?.number; return n ? campaignNo(n) : 'кампанию'; });
+const dupNo = computed(() => { const n = (err.details as { campaign?: { number: number } }).campaign?.number; return n ? campaignNo(n) : tt('кампанию'); });
 function openExisting() { if (dupId.value) { emit('close'); go('campaign', dupId.value); } }
 const assignable = computed(() => state.ref?.assignable ?? []);
 const form = reactive({
@@ -111,11 +112,11 @@ const form = reactive({
   revise_from: null as string | null,
 });
 const setup = ref<{ profile: OfferProfile; price_lists: PriceListRef[] } | null>(null);
-const priceListOptions = computed(() => (setup.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? `${l.name} (основной)` : l.name, value: l.id })));
+const priceListOptions = computed(() => (setup.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? tt('{name} (основной)', { name: l.name }) : l.name, value: l.id })));
 const priceListHint = computed(() => {
   const l = setup.value?.price_lists.find((x) => x.id === form.price_list_id);
-  if (!setup.value?.price_lists.length) return 'Справочников цен нет — администратор загружает их в «Настройках».';
-  return l && !l.is_main ? 'Не основной справочник: согласующий увидит пометку. Сменить справочник можно будет только новой версией.' : 'Оборот = упаковки × цена справочника; цена фиксируется в каждой версии.';
+  if (!setup.value?.price_lists.length) return tt('Справочников цен нет — администратор загружает их в «Настройках».');
+  return l && !l.is_main ? tt('Не основной справочник: согласующий увидит пометку. Сменить справочник можно будет только новой версией.') : tt('Оборот = упаковки × цена справочника; цена фиксируется в каждой версии.');
 });
 onMounted(async () => {
   setup.value = await api.get(`${base()}/offer-setup`);
@@ -134,14 +135,14 @@ const type = computed(() => state.ref?.types.find((t) => t.id === form.type_id))
 const controlHint = computed(() => {
   if (form.control_date || !type.value || !form.period_from) return '';
   const d = new Date(Date.parse(form.period_from + 'T00:00:00Z') - type.value.control_days * 86400_000).toISOString().slice(0, 10);
-  return `Если не указать — ${fmtDate(d)} (за ${type.value.control_days} дн. до начала).`;
+  return tt('Если не указать — {p0} (за {control_days} дн. до начала).', { p0: fmtDate(d), control_days: type.value.control_days });
 });
 // Связанные кампании (ТЗ v0.3, этап 4): поведение задаёт тип.
 const linkMode = computed(() => type.value?.link_mode ?? 'STANDALONE');
 const baseList = ref<{ id: string; number: number; title: string; type: string; period_from: string; period_to: string; periods: { from: string; label: string }[] }[]>([]);
 const baseOptions = computed(() => baseList.value.map((b) => ({ label: `${campaignNo(b.number)} · ${b.title}`, value: b.id })));
 const baseCamp = computed(() => baseList.value.find((b) => b.id === form.base_campaign_id) ?? null);
-const reviseOptions = computed(() => (baseCamp.value?.periods ?? []).map((p) => ({ label: `${p.label} (с ${fmtDate(p.from)})`, value: p.from })));
+const reviseOptions = computed(() => (baseCamp.value?.periods ?? []).map((p) => ({ label: tt('{label} (с {p0})', { label: p.label, p0: fmtDate(p.from) }), value: p.from })));
 // Пересмотр начинается с выбранного периода — период кампании подстраивается под него.
 function onReviseFrom(v: unknown) { if (typeof v === 'string' && baseCamp.value) { form.period_from = v; form.period_to = baseCamp.value.period_to; } }
 watch(() => [form.network_id, linkMode.value, form.period_from, form.period_to] as const, async ([net, mode, from, to]) => {

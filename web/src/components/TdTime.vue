@@ -4,7 +4,7 @@
     :model-value="text"
     outlined dense hide-bottom-space
     mask="##:##" fill-mask="_"
-    placeholder="ЧЧ:ММ"
+    :placeholder="tt('ЧЧ:ММ')"
     inputmode="numeric"
     class="tdTime"
     @update:model-value="onType"

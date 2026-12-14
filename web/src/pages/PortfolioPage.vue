@@ -2,54 +2,54 @@
   <div>
     <div class="pageHead">
       <div style="flex: 1">
-        <div class="pageTitle">Переговорные кампании</div>
+        <div class="pageTitle">{{ tt('Переговорные кампании') }}</div>
         <div class="note">{{ scopeText }}</div>
       </div>
-      <button v-if="canCreate" class="tdBtn primary" @click="createDlg = true"><Icon id="plus" :size="15" /><span>Создать кампанию</span></button>
+      <button v-if="canCreate" class="tdBtn primary" @click="createDlg = true"><Icon id="plus" :size="15" /><span>{{ tt('Создать кампанию') }}</span></button>
     </div>
     <CoveredByBanner />
     <div v-for="x in company?.covering ?? []" :key="x.user_id" class="banner info coverBanner">
       <Icon id="users-01" :size="15" />
-      <div><b>Замещение: {{ x.name }}</b>, по {{ fmtDate(x.to) }} включительно. Кампании этого сотрудника — в списке с пометкой «замещаю»: вы ведёте их и отправляете на согласование, а в истории кампании ваши действия отмечены «за» и именем отсутствующего.</div>
+      <div><b>{{ tt('Замещение: {name}', { name: x.name }) }}</b>{{ tt(', по {p0} включительно. Кампании этого сотрудника — в списке с пометкой «замещаю»: вы ведёте их и отправляете на согласование, а в истории кампании ваши действия отмечены «за» и именем отсутствующего.', { p0: fmtDate(x.to) }) }}</div>
     </div>
 
     <!-- KPI в области видимости пользователя и выбранного года: компактно, в одну строку; пояснения — в подсказках -->
     <div class="kpiBox"><div class="kpiGrid compact">
       <!-- «Активные» — фильтр по умолчанию, поэтому карточка не выделяется: клик по ней только сбрасывает выбор этапа и просрочки -->
       <button type="button" class="kpi" @click="setStage('ACTIVE')">
-        <span class="kpiLabel">Активные кампании</span>
+        <span class="kpiLabel">{{ tt('Активные кампании') }}</span>
         <span class="kpiValue">{{ kpi.active }}</span>
-        <q-tooltip>Все кампании, кроме отменённых и завершённых</q-tooltip>
+        <q-tooltip>{{ tt('Все кампании, кроме отменённых и завершённых') }}</q-tooltip>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'APPROVAL'" @click="setStage('APPROVAL')">
-        <span class="kpiLabel">Ждут решения</span>
+        <span class="kpiLabel">{{ tt('Ждут решения') }}</span>
         <span class="kpiValue">{{ kpi.awaiting_decision }}</span>
-        <q-tooltip>Кампании на внутреннем согласовании</q-tooltip>
+        <q-tooltip>{{ tt('Кампании на внутреннем согласовании') }}</q-tooltip>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.stage === 'AGREED'" @click="setStage('AGREED')">
-        <span class="kpiLabel">Согласованы</span>
+        <span class="kpiLabel">{{ tt('Согласованы') }}</span>
         <span class="kpiValue">{{ kpi.approved }}</span>
-        <q-tooltip>Условия согласованы внутри, сетью или финально</q-tooltip>
+        <q-tooltip>{{ tt('Условия согласованы внутри, сетью или финально') }}</q-tooltip>
       </button>
       <button type="button" class="kpi" :aria-pressed="filters.overdue" @click="toggleOverdue">
-        <span class="kpiLabel"><Icon id="alert-triangle" :size="13" />Просрочены</span>
+        <span class="kpiLabel"><Icon id="alert-triangle" :size="13" />{{ tt('Просрочены') }}</span>
         <span class="kpiValue" :class="{ red: kpi.overdue > 0 }">{{ kpi.overdue }}</span>
-        <q-tooltip>Просрочена контрольная дата: срок прошёл, а условия не согласованы</q-tooltip>
+        <q-tooltip>{{ tt('Просрочена контрольная дата: срок прошёл, а условия не согласованы') }}</q-tooltip>
       </button>
       <div class="kpi">
-        <div class="kpiLabel">План инвестиций</div>
+        <div class="kpiLabel">{{ tt('План инвестиций') }}</div>
         <div class="kpiValue">{{ fmtShort(kpi.investment) }}<span class="kpiNote">{{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампания', 'кампании', 'кампаний') }}</span></div>
-        <q-tooltip>Полные суммы текущих версий {{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампании', 'кампаний', 'кампаний') }}: каждая кампания целиком, включая месяцы других лет. В «Аналитике» — только часть, приходящаяся на выбранный год.</q-tooltip>
+        <q-tooltip>{{ tt('Полные суммы текущих версий {with_versions} {p0}: каждая кампания целиком, включая месяцы других лет. В «Аналитике» — только часть, приходящаяся на выбранный год.', { with_versions: kpi.with_versions, p0: plural(kpi.with_versions, 'кампании', 'кампаний', 'кампаний') }) }}</q-tooltip>
       </div>
       <div class="kpi">
-        <div class="kpiLabel">Ожидаемый оборот</div>
+        <div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div>
         <div class="kpiValue">{{ fmtShort(kpi.turnover) }}<span class="kpiNote">ROI {{ fmtRoi(kpi.roi) }}</span></div>
-        <q-tooltip>ROI {{ fmtRoi(kpi.roi) }} — оборот на 1 {{ cur.sign }} инвестиций</q-tooltip>
+        <q-tooltip>{{ tt('ROI {p0} — оборот на 1 {sign} инвестиций', { p0: fmtRoi(kpi.roi), sign: cur.sign }) }}</q-tooltip>
       </div>
     </div>
 
     <!-- Количество кампаний по этапам: в том же виде, что этапы в карточке кампании (путь, а не ещё один ряд показателей) -->
-    <div class="stagePath" role="group" aria-label="Кампании по этапам">
+    <div class="stagePath" role="group" :aria-label="tt('Кампании по этапам')">
       <template v-for="(s, i) in STAGES" :key="s">
         <Icon v-if="i" id="chevron-right" :size="14" class="sep" aria-hidden="true" />
         <!-- Этап переговоров с частью «не начаты» — один блок: это не отдельный этап, а часть переговоров (признак по данным) -->
@@ -61,8 +61,8 @@
           </button>
           <button type="button" class="subStage" :class="{ active: filters.stage === 'NOT_STARTED' }" :aria-pressed="filters.stage === 'NOT_STARTED'"
                   @click="setStage(filters.stage === 'NOT_STARTED' ? 'ACTIVE' : 'NOT_STARTED')">
-            <span class="n">{{ kpi.not_started }}</span><span class="l">не {{ plural(kpi.not_started, 'начата', 'начаты', 'начаты') }}</span>
-            <q-tooltip :delay="400" max-width="280px">Из них не начаты: нет ни версии предложения, ни документов, ни встреч. Отметка снимается сама, когда появляется первое из них.</q-tooltip>
+            <span class="n">{{ kpi.not_started }}</span><span class="l">{{ tt('не {p0}', { p0: plural(kpi.not_started, 'начата', 'начаты', 'начаты') }) }}</span>
+            <q-tooltip :delay="400" max-width="280px">{{ tt('Из них не начаты: нет ни версии предложения, ни документов, ни встреч. Отметка снимается сама, когда появляется первое из них.') }}</q-tooltip>
           </button>
         </div>
         <button v-else type="button" :class="{ active: filters.stage === s, empty: !(kpi.by_stage[s] ?? 0) }" :aria-pressed="filters.stage === s" @click="setStage(filters.stage === s ? 'ACTIVE' : s)">
@@ -75,31 +75,31 @@
     </div>
 
     <div class="tableTools">
-      <q-input v-model="filters.q" outlined dense clearable debounce="300" placeholder="Сеть, название или номер" class="searchCtl" style="width: 240px" aria-label="Поиск" hide-bottom-space>
+      <q-input v-model="filters.q" outlined dense clearable debounce="300" :placeholder="tt('Сеть, название или номер')" class="searchCtl" style="width: 240px" :aria-label="tt('Поиск')" hide-bottom-space>
         <template #prepend><Icon id="search-sm" :size="15" class="muted" /></template>
       </q-input>
-      <TdSelect v-model="filters.year" :options="yearOptions" aria-label="Год" />
-      <TdSelect :model-value="filters.stage" :options="stageOptions" aria-label="Этап" @update:model-value="setStage(String($event ?? ''))" />
-      <TdSelect v-model="filters.type" clearable :options="typeOptions" placeholder="Все типы" aria-label="Тип" />
-      <TdSelect v-model="filters.network" clearable :options="networkOptions" placeholder="Все сети" aria-label="Сеть" />
-      <TdSelect v-model="filters.brand" clearable :options="brandOptions" placeholder="Все бренды" aria-label="Бренд" />
-      <TdSelect v-if="allOwners.length > 1" v-model="filters.owner" clearable :options="ownerOptions" placeholder="Все КАМ" aria-label="Ответственный" />
+      <TdSelect v-model="filters.year" :options="yearOptions" :aria-label="tt('Год')" />
+      <TdSelect :model-value="filters.stage" :options="stageOptions" :aria-label="tt('Этап')" @update:model-value="setStage(String($event ?? ''))" />
+      <TdSelect v-model="filters.type" clearable :options="typeOptions" :placeholder="tt('Все типы')" :aria-label="tt('Тип')" />
+      <TdSelect v-model="filters.network" clearable :options="networkOptions" :placeholder="tt('Все сети')" :aria-label="tt('Сеть')" />
+      <TdSelect v-model="filters.brand" clearable :options="brandOptions" :placeholder="tt('Все бренды')" :aria-label="tt('Бренд')" />
+      <TdSelect v-if="allOwners.length > 1" v-model="filters.owner" clearable :options="ownerOptions" :placeholder="tt('Все КАМ')" :aria-label="tt('Ответственный')" />
       <div class="spacer" />
-      <button v-if="hasFilters" class="tdBtn accent" @click="reset"><Icon id="eraser" :size="15" /><span>Сбросить</span></button>
+      <button v-if="hasFilters" class="tdBtn accent" @click="reset"><Icon id="eraser" :size="15" /><span>{{ tt('Сбросить') }}</span></button>
     </div>
 
     <q-table
       class="tdTable portfolioTable" flat row-key="id" :rows="rows" :columns="columns" :loading="loading"
       v-model:pagination="pagination" :rows-per-page-options="[25, 50, 100, 0]"
-      :pagination-label="(first: number, last: number, total: number) => `${first}–${last} из ${total}`"
-      no-data-label="Кампаний по этим условиям нет"
+      :pagination-label="(first: number, last: number, total: number) => tt('{first}–{last} из {total}', { first: first, last: last, total: total })"
+      :no-data-label="tt('Кампаний по этим условиям нет')"
       @row-click="(_: unknown, row: Row) => go('campaign', row.id)"
     >
       <template #no-data="{ message }">
         <div class="portfolioEmpty"><Icon id="alert-triangle" :size="18" /><span>{{ message }}<template v-if="emptyHint">. {{ emptyHint }}</template></span>
-          <button v-if="hasFilters" class="tdBtn compact" @click="reset">Сбросить фильтры</button></div>
+          <button v-if="hasFilters" class="tdBtn compact" @click="reset">{{ tt('Сбросить фильтры') }}</button></div>
       </template>
-      <template #header-cell-control="p"><q-th :props="p">{{ p.col.label }}<q-tooltip>Срок, к которому условия должны быть согласованы</q-tooltip></q-th></template>
+      <template #header-cell-control="p"><q-th :props="p">{{ p.col.label }}<q-tooltip>{{ tt('Срок, к которому условия должны быть согласованы') }}</q-tooltip></q-th></template>
       <template #body-cell-network="p">
         <q-td :props="p">
           <div style="font-weight: 600">{{ p.row.network_name }}</div>
@@ -118,30 +118,30 @@
         <q-td :props="p"><div>{{ fmtDate(p.row.period_from) }} –</div><div>{{ fmtDate(p.row.period_to) }}</div></q-td>
       </template>
       <template #body-cell-stage="p">
-        <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span><div v-if="p.row.not_started" class="cellSub">не начата</div>
+        <q-td :props="p"><span class="pill" :class="STAGE_TONE[p.row.stage]">{{ STAGE_LABEL[p.row.stage] }}</span><div v-if="p.row.not_started" class="cellSub">{{ tt('не начата') }}</div>
           <!-- Сколько кампания на этапе — видно, какие переговоры застряли (решение Сергея 10.12.2026; вместо «обновлено» под ответственным). -->
-          <div v-else-if="daysOnStage(p.row) !== null" class="cellSub" :title="`На этапе с ${fmtDate(p.row.stage_changed_at)}`">{{ daysOnStage(p.row) === 0 ? 'на этапе с сегодня' : `на этапе ${daysOnStage(p.row)} дн.` }}</div></q-td>
+          <div v-else-if="daysOnStage(p.row) !== null" class="cellSub" :title="tt('На этапе с {p0}', { p0: fmtDate(p.row.stage_changed_at) })">{{ daysOnStage(p.row) === 0 ? tt('на этапе с сегодня') : tt('на этапе {p0} дн.', { p0: daysOnStage(p.row) }) }}</div></q-td>
       </template>
       <template #body-cell-money="p">
         <q-td :props="p" class="text-right">
           <template v-if="p.row.version">
             <div style="font-weight: 500">{{ fmtShort(p.row.investment) }}</div>
-            <div class="cellSub" :title="`Оборот ${fmtShort(p.row.turnover)}, ROI ${fmtRoi(p.row.roi)}, версия ${p.row.version}`"><span class="nowrap">{{ fmtShort(p.row.turnover) }}</span> · <span class="nowrap">ROI {{ fmtRoi(p.row.roi) }}</span></div>
+            <div class="cellSub" :title="tt('Оборот {p0}, ROI {p1}, версия {version}', { p0: fmtShort(p.row.turnover), p1: fmtRoi(p.row.roi), version: p.row.version })"><span class="nowrap">{{ fmtShort(p.row.turnover) }}</span> · <span class="nowrap">ROI {{ fmtRoi(p.row.roi) }}</span></div>
           </template>
-          <span v-else class="muted">нет версии</span>
+          <span v-else class="muted">{{ tt('нет версии') }}</span>
         </q-td>
       </template>
       <template #body-cell-control="p">
         <q-td :props="p">
           <span :class="{ overdue: p.row.overdue }">{{ fmtDate(p.row.control_date) }}</span>
-          <div v-if="p.row.overdue" class="cellSub" style="color: var(--red)">просрочена</div>
+          <div v-if="p.row.overdue" class="cellSub" style="color: var(--red)">{{ tt('просрочена') }}</div>
         </q-td>
       </template>
       <template #body-cell-owner="p">
         <q-td :props="p">
           <div>{{ p.row.owner_name }}</div>
           <!-- «Замещаю» — не статус кампании, а отношение к ней: не пилюля, как у этапа, а строка со значком, как «замещаю до …» в карточке (решение Сергея 10.12.2026). -->
-          <div v-if="coveringOf(p.row.owner_id)" class="coverLine"><Icon id="users-01" :size="12" />замещаю до {{ fmtDate(coveringOf(p.row.owner_id)!.to) }}</div>
+          <div v-if="coveringOf(p.row.owner_id)" class="coverLine"><Icon id="users-01" :size="12" />{{ tt('замещаю до {p0}', { p0: fmtDate(coveringOf(p.row.owner_id)!.to) }) }}</div>
         </q-td>
       </template>
     </q-table>
@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { cur } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
@@ -192,23 +193,23 @@ function daysOnStage(r: Row): number | null {
 
 const columns = [
   // Ширины: название кампании не ломается по слову, регионы сети обрезаются с подсказкой, даты, суммы и этап — без переноса (10.12.2026).
-  { name: 'network', label: 'Аптечная сеть', field: 'network_name', align: 'left' as const, sortable: true, classes: 'colNetwork' },
-  { name: 'title', label: 'Кампания', field: 'title', align: 'left' as const, sortable: true, classes: 'colTitle' },
-  { name: 'period', label: 'Период', field: 'period_from', align: 'left' as const, sortable: true, classes: 'nowrap' },
-  { name: 'money', label: 'Инвестиции · оборот', field: 'investment', align: 'right' as const, sortable: true, classes: 'colMoney' },
-  { name: 'stage', label: 'Этап', field: (r: Row) => STAGES.indexOf(r.stage as never), align: 'left' as const, sortable: true, classes: 'nowrap' },
-  { name: 'control', label: 'Контрольная дата', field: 'control_date', align: 'left' as const, sortable: true, classes: 'nowrap' },
-  { name: 'owner', label: 'Ответственный', field: 'owner_name', align: 'left' as const, sortable: true, classes: 'colOwner' },
+  { name: 'network', label: tt('Аптечная сеть'), field: 'network_name', align: 'left' as const, sortable: true, classes: 'colNetwork' },
+  { name: 'title', label: tt('Кампания'), field: 'title', align: 'left' as const, sortable: true, classes: 'colTitle' },
+  { name: 'period', label: tt('Период'), field: 'period_from', align: 'left' as const, sortable: true, classes: 'nowrap' },
+  { name: 'money', label: tt('Инвестиции · оборот'), field: 'investment', align: 'right' as const, sortable: true, classes: 'colMoney' },
+  { name: 'stage', label: tt('Этап'), field: (r: Row) => STAGES.indexOf(r.stage as never), align: 'left' as const, sortable: true, classes: 'nowrap' },
+  { name: 'control', label: tt('Контрольная дата'), field: 'control_date', align: 'left' as const, sortable: true, classes: 'nowrap' },
+  { name: 'owner', label: tt('Ответственный'), field: 'owner_name', align: 'left' as const, sortable: true, classes: 'colOwner' },
 ];
 
-const yearOptions = [thisYear - 1, thisYear, thisYear + 1].map((y) => ({ label: `Условия ${y}`, value: String(y) })).concat([{ label: 'Все годы', value: '' }]);
+const yearOptions = [thisYear - 1, thisYear, thisYear + 1].map((y) => ({ label: tt('Условия {y}', { y: y }), value: String(y) })).concat([{ label: tt('Все годы'), value: '' }]);
 const stageOptions = [
-  { label: 'Активные', value: 'ACTIVE' },
-  { label: 'Все этапы', value: '' },
-  { label: 'Согласованы', value: 'AGREED' },
-  ...STAGES.flatMap((s) => [{ label: STAGE_LABEL[s], value: s }, ...(s === 'NEGOTIATION' ? [{ label: '— из них не начатые', value: 'NOT_STARTED' }] : [])]),
-  { label: 'Отменённые', value: 'CANCELLED' },
-  { label: 'Завершённые', value: 'CLOSED' },
+  { label: tt('Активные'), value: 'ACTIVE' },
+  { label: tt('Все этапы'), value: '' },
+  { label: tt('Согласованы'), value: 'AGREED' },
+  ...STAGES.flatMap((s) => [{ label: STAGE_LABEL[s], value: s }, ...(s === 'NEGOTIATION' ? [{ label: tt('— из них не начатые'), value: 'NOT_STARTED' }] : [])]),
+  { label: tt('Отменённые'), value: 'CANCELLED' },
+  { label: tt('Завершённые'), value: 'CLOSED' },
 ];
 // Списки фильтров показывают только значения, при которых с остальными выбранными фильтрами есть кампании, с их числом.
 // Выбранное значение остаётся в списке и при нуле — его видно и можно снять (решение Сергея 08.12.2026).
@@ -230,21 +231,21 @@ const emptyHint = computed(() => {
   const f = facets.value;
   const helps = (k: keyof Facets) => Object.values(f[k]).some((n) => n > 0);
   const names: string[] = [];
-  if (filters.type && helps('type')) names.push('тип');
-  if (filters.network && helps('network')) names.push('сеть');
-  if (filters.brand && helps('brand')) names.push('бренд');
-  if (filters.owner && helps('owner')) names.push('КАМ');
-  if (names.length === 1) return `Снимите фильтр «${names[0]}».`;
-  if (names.length > 1) return `Снимите один из фильтров: ${names.join(', ')}.`;
-  return hasFilters.value ? 'Измените или сбросьте фильтры.' : '';
+  if (filters.type && helps('type')) names.push(tt('тип'));
+  if (filters.network && helps('network')) names.push(tt('сеть'));
+  if (filters.brand && helps('brand')) names.push(tt('бренд'));
+  if (filters.owner && helps('owner')) names.push(tt('КАМ'));
+  if (names.length === 1) return tt('Снимите фильтр «{p0}».', { p0: names[0] });
+  if (names.length > 1) return tt('Снимите один из фильтров: {p0}.', { p0: names.join(', ') });
+  return hasFilters.value ? tt('Измените или сбросьте фильтры.') : '';
 });
 const canCreate = computed(() => (state.ref?.assignable.length ?? 0) > 0);
 const hasFilters = computed(() => JSON.stringify({ ...filters }) !== JSON.stringify(defaults()));
 const scopeText = computed(() => {
   const s = company.value?.scopes ?? [];
-  if (s.includes('ALL') || s.includes('BRANDS')) return 'Все кампании компании.';
-  if (s.includes('SUBORDINATES')) return 'Ваши кампании и кампании сотрудников вашей группы.';
-  return company.value?.covering?.length ? 'Кампании сетей, за которыми вы закреплены, и сотрудников, которых вы замещаете.' : 'Кампании сетей, за которыми вы закреплены.';
+  if (s.includes('ALL') || s.includes('BRANDS')) return tt('Все кампании компании.');
+  if (s.includes('SUBORDINATES')) return tt('Ваши кампании и кампании сотрудников вашей группы.');
+  return company.value?.covering?.length ? tt('Кампании сетей, за которыми вы закреплены, и сотрудников, которых вы замещаете.') : tt('Кампании сетей, за которыми вы закреплены.');
 });
 
 function setStage(s: string) { filters.stage = s; filters.overdue = false; }

@@ -1,8 +1,8 @@
 <template>
   <div class="panel">
-    <div class="panelHead"><div class="panelTitle">Переписка</div><div class="spacer" /><span v-if="items.length" class="note">{{ items.length }}</span></div>
+    <div class="panelHead"><div class="panelTitle">{{ tt('Переписка') }}</div><div class="spacer" /><span v-if="items.length" class="note">{{ items.length }}</span></div>
     <div class="panelBody">
-      <div v-if="!items.length" class="muted" style="margin-bottom: 10px">Обсуждение кампании с руководителями и согласующими. Упомяните коллегу через @ — он получит уведомление.</div>
+      <div v-if="!items.length" class="muted" style="margin-bottom: 10px">{{ tt('Обсуждение кампании с руководителями и согласующими. Упомяните коллегу через @ — он получит уведомление.') }}</div>
       <div ref="feed" class="feed">
         <div v-for="c in items" :key="c.id" class="msg" :class="{ mine: c.mine }">
           <div class="msgHead"><b>{{ c.author_name }}</b><time>{{ fmtTime(c.created_at) }}</time></div>
@@ -13,19 +13,19 @@
         <!-- Упоминания подсвечены прямо в поле: под прозрачный текст поля подложен слой с тем же текстом,
              где «@Имя» окрашено (решение Сергея 09.12.2026). Поправили букву в имени — подсветка пропала: уведомление не уйдёт. -->
         <div v-show="composerParts.some((x) => x.m)" ref="mirror" class="mentionMirror" aria-hidden="true"><template v-for="(part, i) in composerParts" :key="i"><span v-if="part.m" class="mentionInput">{{ part.t }}</span><template v-else>{{ part.t }}</template></template>&#8203;</div>
-        <q-input ref="inputRef" :class="{ hlActive: composerParts.some((x) => x.m) }" v-model="text" type="textarea" autogrow outlined dense maxlength="4000" hide-bottom-space placeholder="Написать… (@ — упомянуть)" aria-label="Сообщение"
+        <q-input ref="inputRef" :class="{ hlActive: composerParts.some((x) => x.m) }" v-model="text" type="textarea" autogrow outlined dense maxlength="4000" hide-bottom-space :placeholder="tt('Написать… (@ — упомянуть)')" :aria-label="tt('Сообщение')"
           @update:model-value="onInput" @click="onInput(text)" @keydown.esc="mentionOpen = false" @keydown.enter.ctrl.prevent="send" @keydown.enter.meta.prevent="send" />
         <!-- Список участников открывается только по «@» (no-parent-event: не от клика в поле) — решение Сергея 09.12.2026. -->
         <q-menu v-model="mentionOpen" no-parent-event no-focus no-refocus fit :offset="[0, 4]">
           <q-list dense style="min-width: 220px">
             <q-item v-for="p in mentionOptions" :key="p.id" clickable @click="pickMention(p)"><q-item-section>{{ p.name }}</q-item-section></q-item>
-            <q-item v-if="!mentionOptions.length"><q-item-section class="muted">Нет участников с таким именем</q-item-section></q-item>
+            <q-item v-if="!mentionOptions.length"><q-item-section class="muted">{{ tt('Нет участников с таким именем') }}</q-item-section></q-item>
           </q-list>
         </q-menu>
         <div class="toolbar" style="margin-top: 6px">
-          <span class="note">Ctrl + Enter — отправить</span>
+          <span class="note">{{ tt('Ctrl + Enter — отправить') }}</span>
           <div class="spacer" />
-          <button class="tdBtn primary" :disabled="busy || !text.trim()" @click="send">Отправить</button>
+          <button class="tdBtn primary" :disabled="busy || !text.trim()" @click="send">{{ tt('Отправить') }}</button>
         </div>
         <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
       </div>

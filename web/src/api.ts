@@ -1,3 +1,4 @@
+import { tt } from './i18n';
 // Клиент API модуля: сессия в cookie, Idempotency-Key на каждую команду, If-Match для кампании.
 
 export class ApiError extends Error {
@@ -25,7 +26,7 @@ async function request<T>(method: string, path: string, o: Options & { form?: Fo
   try {
     res = await fetch(BASE + path + qs, { method, headers, credentials: 'same-origin', body: o.form ?? (o.body === undefined ? undefined : JSON.stringify(o.body)) });
   } catch {
-    throw new ApiError(0, 'NETWORK', 'Нет связи с сервером. Проверьте подключение и повторите.');
+    throw new ApiError(0, 'NETWORK', tt('Нет связи с сервером. Проверьте подключение и повторите.'));
   }
   const text = await res.text();
   let json: any = null;
@@ -50,8 +51,8 @@ export const api = {
 
 /** Ответ без текста ошибки (прокси, перезапуск при выпуске): пользователю — что случилось и что сделать. */
 function fallbackMessage(status: number): string {
-  if (status === 502 || status === 503 || status === 504) return 'Сервис перезапускается или временно недоступен. Подождите минуту и повторите.';
-  if (status === 413) return 'Файл слишком большой.';
-  if (status === 404) return 'Не найдено: запись удалена или у вас нет к ней доступа. Обновите страницу.';
-  return 'Не удалось выполнить действие. Повторите позже, а если ошибка не исчезнет — сообщите администратору.';
+  if (status === 502 || status === 503 || status === 504) return tt('Сервис перезапускается или временно недоступен. Подождите минуту и повторите.');
+  if (status === 413) return tt('Файл слишком большой.');
+  if (status === 404) return tt('Не найдено: запись удалена или у вас нет к ней доступа. Обновите страницу.');
+  return tt('Не удалось выполнить действие. Повторите позже, а если ошибка не исчезнет — сообщите администратору.');
 }

@@ -2,30 +2,30 @@
   <q-dialog :model-value="true" persistent @hide="emit('close')">
     <div class="q-card tdDialog">
       <div class="dlgHead">
-        <div><div class="dlgTitle">Реквизиты кампании</div><div class="dlgSub">{{ campaign.network.name }} · {{ campaign.type.name }}. Сеть и тип не меняются — при ошибке отмените кампанию и создайте новую.</div></div>
-        <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+        <div><div class="dlgTitle">{{ tt('Реквизиты кампании') }}</div><div class="dlgSub">{{ tt('{name} · {name2}. Сеть и тип не меняются — при ошибке отмените кампанию и создайте новую.', { name: campaign.network.name, name2: campaign.type.name }) }}</div></div>
+        <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button>
       </div>
       <form class="dlgBody" @submit.prevent="save">
         <div class="formGrid">
           <div class="full">
-            <label class="fieldLabel" for="ec-title">Название<span class="req">*</span></label>
-            <q-input for="ec-title" v-model="form.title" outlined dense maxlength="200" aria-label="Название" hide-bottom-space :error="err.field === 'title'" />
+            <label class="fieldLabel" for="ec-title">{{ tt('Название') }}<span class="req">*</span></label>
+            <q-input for="ec-title" v-model="form.title" outlined dense maxlength="200" :aria-label="tt('Название')" hide-bottom-space :error="err.field === 'title'" />
           </div>
           <div>
-            <label class="fieldLabel" for="ec-from">Начало периода<span class="req">*</span></label>
-            <TdDate for="ec-from" v-model="form.period_from" aria-label="Начало периода" :error="err.field === 'period_from'" />
+            <label class="fieldLabel" for="ec-from">{{ tt('Начало периода') }}<span class="req">*</span></label>
+            <TdDate for="ec-from" v-model="form.period_from" :aria-label="tt('Начало периода')" :error="err.field === 'period_from'" />
           </div>
           <div>
-            <label class="fieldLabel" for="ec-to">Окончание<span class="req">*</span></label>
-            <TdDate for="ec-to" v-model="form.period_to" aria-label="Окончание периода" :error="err.field === 'period_to'" />
+            <label class="fieldLabel" for="ec-to">{{ tt('Окончание') }}<span class="req">*</span></label>
+            <TdDate for="ec-to" v-model="form.period_to" :aria-label="tt('Окончание периода')" :error="err.field === 'period_to'" />
           </div>
           <div>
-            <label class="fieldLabel" for="ec-control">Контрольная дата<span class="req">*</span></label>
-            <TdDate for="ec-control" v-model="form.control_date" aria-label="Контрольная дата" :error="err.field === 'control_date'" />
-            <div class="fieldHint">К этой дате условия должны быть согласованы, иначе кампания попадёт в «Просрочены».</div>
+            <label class="fieldLabel" for="ec-control">{{ tt('Контрольная дата') }}<span class="req">*</span></label>
+            <TdDate for="ec-control" v-model="form.control_date" :aria-label="tt('Контрольная дата')" :error="err.field === 'control_date'" />
+            <div class="fieldHint">{{ tt('К этой дате условия должны быть согласованы, иначе кампания попадёт в «Просрочены».') }}</div>
           </div>
           <div class="full">
-            <label class="fieldLabel">Юрлица сети ({{ cur.tax }})<span class="req">*</span></label>
+            <label class="fieldLabel">{{ tt('Юрлица сети ({tax})', { tax: cur.tax }) }}<span class="req">*</span></label>
             <div class="checkList">
               <label v-for="e in activeEntities" :key="e.id">
                 <input v-model="selected" type="checkbox" :value="e.id" />
@@ -39,8 +39,8 @@
         <button type="submit" hidden />
       </form>
       <div class="dlgFoot">
-        <button v-close-popup class="tdBtn">Отмена</button>
-        <button class="tdBtn primary" :disabled="busy || !selected.length" @click="save"><q-spinner v-if="busy" size="14px" /><span>Сохранить</span></button>
+        <button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
+        <button class="tdBtn primary" :disabled="busy || !selected.length" @click="save"><q-spinner v-if="busy" size="14px" /><span>{{ tt('Сохранить') }}</span></button>
       </div>
     </div>
   </q-dialog>

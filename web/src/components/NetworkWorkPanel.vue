@@ -1,18 +1,18 @@
 <template>
   <div class="panel">
     <div class="panelHead">
-      <div class="panelTitle">Работа с сетью</div>
-      <div class="tdTabs small" role="tablist" aria-label="Работа с сетью" style="margin-left: 10px">
-        <button role="tab" :class="{ active: tab === 'activities' }" :aria-selected="tab === 'activities'" @click="tab = 'activities'">Активности · {{ activities.length }}</button>
-        <button role="tab" :class="{ active: tab === 'contacts' }" :aria-selected="tab === 'contacts'" @click="tab = 'contacts'">Контакты сети · {{ activeContacts.length }}</button>
+      <div class="panelTitle">{{ tt('Работа с сетью') }}</div>
+      <div class="tdTabs small" role="tablist" :aria-label="tt('Работа с сетью')" style="margin-left: 10px">
+        <button role="tab" :class="{ active: tab === 'activities' }" :aria-selected="tab === 'activities'" @click="tab = 'activities'">{{ tt('Активности · {activities}', { activities: activities.length }) }}</button>
+        <button role="tab" :class="{ active: tab === 'contacts' }" :aria-selected="tab === 'contacts'" @click="tab = 'contacts'">{{ tt('Контакты сети · {activeContacts}', { activeContacts: activeContacts.length }) }}</button>
       </div>
       <div class="spacer" />
-      <button v-if="tab === 'activities' && canEditActivities" class="tdBtn" @click="openActivity(null)"><Icon id="plus" :size="15" /><span>Активность</span></button>
-      <button v-if="tab === 'contacts' && canEditContacts" class="tdBtn" @click="openContact(null)"><Icon id="plus" :size="15" /><span>Контакт</span></button>
+      <button v-if="tab === 'activities' && canEditActivities" class="tdBtn" @click="openActivity(null)"><Icon id="plus" :size="15" /><span>{{ tt('Активность') }}</span></button>
+      <button v-if="tab === 'contacts' && canEditContacts" class="tdBtn" @click="openContact(null)"><Icon id="plus" :size="15" /><span>{{ tt('Контакт') }}</span></button>
     </div>
     <div class="panelBody">
       <template v-if="tab === 'activities'">
-        <div v-if="!activities.length" class="muted">Встреч, звонков и писем пока нет. Завершённые активности попадают в историю кампании.</div>
+        <div v-if="!activities.length" class="muted">{{ tt('Встреч, звонков и писем пока нет. Завершённые активности попадают в историю кампании.') }}</div>
         <!-- Лента, а не таблица: активности читают как хронику, главное — цель и итог (решение Сергея 09.12.2026,
              как в Salesforce/Dynamics/HubSpot). Сверху запланированные по возрастанию даты, ниже прошедшие по убыванию. -->
         <template v-else>
@@ -26,101 +26,102 @@
                 <div class="actHead">
                   <div class="actTitle">{{ a.purpose || KIND[a.kind] }}</div>
                   <span class="pill" :class="STATUS[a.status].tone">{{ STATUS[a.status].label }}</span>
-                  <button v-if="canEditActivities" class="iconBtn" :aria-label="`Действия: ${KIND[a.kind]} ${fmtTime(a.at)}`" @click.stop><Icon id="dots-vertical" :size="16" />
+                  <button v-if="canEditActivities" class="iconBtn" :aria-label="tt('Действия: {p0} {p1}', { p0: KIND[a.kind], p1: fmtTime(a.at) })" @click.stop><Icon id="dots-vertical" :size="16" />
                     <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
-                      <q-item v-if="a.status === 'PLANNED'" v-close-popup clickable @click="openActivity(a)"><q-item-section>Записать итог</q-item-section></q-item>
-                      <q-item v-close-popup clickable @click="openActivity(a)"><q-item-section>Изменить</q-item-section></q-item>
+                      <q-item v-if="a.status === 'PLANNED'" v-close-popup clickable @click="openActivity(a)"><q-item-section>{{ tt('Записать итог') }}</q-item-section></q-item>
+                      <q-item v-close-popup clickable @click="openActivity(a)"><q-item-section>{{ tt('Изменить') }}</q-item-section></q-item>
                     </q-list></q-menu>
                   </button>
                 </div>
                 <div class="actMeta">{{ fmtTime(a.at) }}<template v-if="a.contact_name"> · {{ a.contact_name }}<template v-if="a.contact_position">, {{ a.contact_position.toLowerCase() }}</template></template></div>
                 <template v-if="a.outcome">
-                  <div :ref="(el) => watchClamp(a.id, el as HTMLElement | null)" class="actOutcome" :class="{ open: expanded.has(a.id) }"><b>Итог:</b> {{ a.outcome }}</div>
-                  <button v-if="clamped.has(a.id) || expanded.has(a.id)" class="actMore" @click.stop="toggleOutcome(a.id)">{{ expanded.has(a.id) ? 'Свернуть' : 'Показать полностью' }}</button>
+                  <div :ref="(el) => watchClamp(a.id, el as HTMLElement | null)" class="actOutcome" :class="{ open: expanded.has(a.id) }"><b>{{ tt('Итог:') }}</b> {{ a.outcome }}</div>
+                  <button v-if="clamped.has(a.id) || expanded.has(a.id)" class="actMore" @click.stop="toggleOutcome(a.id)">{{ expanded.has(a.id) ? tt('Свернуть') : tt('Показать полностью') }}</button>
                 </template>
-                <div v-else-if="a.status === 'PLANNED'" class="actMeta">Итог запишите после {{ a.kind === 'EMAIL' ? 'ответа сети' : a.kind === 'CALL' ? 'звонка' : 'встречи' }}.</div>
+                <div v-else-if="a.status === 'PLANNED'" class="actMeta">{{ tt('Итог запишите после {p0}.', { p0: a.kind === 'EMAIL' ? tt('ответа сети') : a.kind === 'CALL' ? tt('звонка') : tt('встречи') }) }}</div>
               </div>
             </article>
           </section>
         </template>
       </template>
       <template v-else>
-        <div v-if="!contacts.length" class="muted">Контактов сети пока нет.</div>
+        <div v-if="!contacts.length" class="muted">{{ tt('Контактов сети пока нет.') }}</div>
         <!-- Список, а не таблица: на половине экрана колонкам не хватает места (решение Сергея 09.12.2026, как связанные
              списки Salesforce и карточки HubSpot). Ключевые сверху, остальные по алфавиту, архивные — под ссылкой. -->
         <template v-else>
           <article v-for="c in contactList" :key="c.id" class="ctItem" :class="{ inactive: c.archived_at, clickRow: canEditContacts && !c.archived_at }"
                    @click="canEditContacts && !c.archived_at && openContact(c)">
             <div class="actHead">
-              <div class="actTitle">{{ c.name }}<span v-if="c.is_key" class="pill purple" style="margin-left: 8px">ключевой</span><span v-if="c.archived_at" class="pill gray" style="margin-left: 8px">архив</span></div>
-              <button v-if="canEditContacts && !c.archived_at" class="iconBtn" :aria-label="`Действия: ${c.name}`" @click.stop><Icon id="dots-vertical" :size="16" />
+              <div class="actTitle">{{ c.name }}<span v-if="c.is_key" class="pill purple" style="margin-left: 8px">{{ tt('ключевой') }}</span><span v-if="c.archived_at" class="pill gray" style="margin-left: 8px">{{ tt('архив') }}</span></div>
+              <button v-if="canEditContacts && !c.archived_at" class="iconBtn" :aria-label="tt('Действия: {name}', { name: c.name })" @click.stop><Icon id="dots-vertical" :size="16" />
                 <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 170px">
-                  <q-item v-close-popup clickable @click="openContact(c)"><q-item-section>Изменить</q-item-section></q-item>
-                  <q-item v-close-popup clickable @click="archiveContact(c)"><q-item-section>Убрать в архив</q-item-section></q-item>
+                  <q-item v-close-popup clickable @click="openContact(c)"><q-item-section>{{ tt('Изменить') }}</q-item-section></q-item>
+                  <q-item v-close-popup clickable @click="archiveContact(c)"><q-item-section>{{ tt('Убрать в архив') }}</q-item-section></q-item>
                 </q-list></q-menu>
               </button>
             </div>
             <div v-if="c.position" class="ctPosition">{{ c.position }}</div>
             <div class="ctReach">
               <a v-if="c.phone" class="ctLink phone" :href="`tel:${c.phone.replace(/[^\d+]/g, '')}`" @click.stop><Icon id="phone" :size="14" />{{ c.phone }}</a>
-              <span v-else class="ctNone">телефон не указан</span>
+              <span v-else class="ctNone">{{ tt('телефон не указан') }}</span>
               <a v-if="c.email" class="ctLink mail" :href="`mailto:${c.email}`" :title="c.email" @click.stop><Icon id="mail-01" :size="14" /><span class="ctMail">{{ c.email }}</span></a>
-              <span v-else class="ctNone">почта не указана</span>
+              <span v-else class="ctNone">{{ tt('почта не указана') }}</span>
             </div>
             <div v-if="c.note" class="ctNote">{{ c.note }}</div>
           </article>
           <button v-if="archivedContacts.length" class="actMore" style="margin-top: 8px" @click="showArchived = !showArchived">
-            {{ showArchived ? 'Скрыть архивные' : `Показать архивные · ${archivedContacts.length}` }}</button>
+            {{ showArchived ? tt('Скрыть архивные') : tt('Показать архивные · {archivedContacts}', { archivedContacts: archivedContacts.length }) }}</button>
         </template>
       </template>
     </div>
 
     <q-dialog v-if="actDlg" :model-value="true" @hide="actDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ actId ? 'Активность' : 'Новая активность' }}</div><div class="dlgSub">Встреча, звонок или письмо по кампании. Итог завершённой активности виден в истории.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ actId ? tt('Активность') : tt('Новая активность') }}</div><div class="dlgSub">{{ tt('Встреча, звонок или письмо по кампании. Итог завершённой активности виден в истории.') }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
           <div class="formGrid">
-            <div><label class="fieldLabel">Формат</label><TdSelect v-model="act.kind" :options="kindOptions" aria-label="Формат" style="width: 100%" /></div>
-            <div><label class="fieldLabel" for="ac-at">Дата и время</label>
+            <div><label class="fieldLabel">{{ tt('Формат') }}</label><TdSelect v-model="act.kind" :options="kindOptions" :aria-label="tt('Формат')" style="width: 100%" /></div>
+            <div><label class="fieldLabel" for="ac-at">{{ tt('Дата и время') }}</label>
               <!-- Дата — TdDate, время — TdTime: без браузерного datetime-local (решение Сергея 11.12.2026). -->
-              <div class="dateTime"><TdDate for="ac-at" v-model="actDate" aria-label="Дата" :error="err.field === 'at'" /><TdTime v-model="actTime" aria-label="Время" :error="err.field === 'at'" /></div></div>
-            <div class="full"><label class="fieldLabel">Контакт</label><TdSelect v-model="act.contact_id" :options="contactOptions" clearable placeholder="Без контакта" aria-label="Контакт" style="width: 100%" /></div>
-            <div class="full"><label class="fieldLabel" for="ac-p">Цель</label><q-input for="ac-p" v-model="act.purpose" type="textarea" autogrow outlined dense maxlength="1000" hide-bottom-space aria-label="Цель" :error="err.field === 'purpose'" /></div>
-            <div class="full"><label class="fieldLabel">Статус</label>
-              <div class="tdTabs small" role="radiogroup" aria-label="Статус">
+              <div class="dateTime"><TdDate for="ac-at" v-model="actDate" :aria-label="tt('Дата')" :error="err.field === 'at'" /><TdTime v-model="actTime" :aria-label="tt('Время')" :error="err.field === 'at'" /></div></div>
+            <div class="full"><label class="fieldLabel">{{ tt('Контакт') }}</label><TdSelect v-model="act.contact_id" :options="contactOptions" clearable :placeholder="tt('Без контакта')" :aria-label="tt('Контакт')" style="width: 100%" /></div>
+            <div class="full"><label class="fieldLabel" for="ac-p">{{ tt('Цель') }}</label><q-input for="ac-p" v-model="act.purpose" type="textarea" autogrow outlined dense maxlength="1000" hide-bottom-space :aria-label="tt('Цель')" :error="err.field === 'purpose'" /></div>
+            <div class="full"><label class="fieldLabel">{{ tt('Статус') }}</label>
+              <div class="tdTabs small" role="radiogroup" :aria-label="tt('Статус')">
                 <button v-for="s in ['PLANNED', 'DONE', 'CANCELLED']" :key="s" role="radio" :aria-checked="act.status === s" :class="{ active: act.status === s }" @click="act.status = s">{{ STATUS[s]!.label }}</button>
               </div></div>
-            <div v-if="act.status === 'DONE'" class="full"><label class="fieldLabel" for="ac-o">Итог<span class="req">*</span></label><q-input for="ac-o" v-model="act.outcome" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space aria-label="Итог" :error="err.field === 'outcome'" /></div>
+            <div v-if="act.status === 'DONE'" class="full"><label class="fieldLabel" for="ac-o">{{ tt('Итог') }}<span class="req">*</span></label><q-input for="ac-o" v-model="act.outcome" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space :aria-label="tt('Итог')" :error="err.field === 'outcome'" /></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="saveActivity">Сохранить</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button><button class="tdBtn primary" :disabled="busy" @click="saveActivity">{{ tt('Сохранить') }}</button></div>
       </div>
     </q-dialog>
 
     <q-dialog v-if="conDlg" :model-value="true" @hide="conDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ conId ? 'Контакт сети' : 'Новый контакт сети' }}</div><div class="dlgSub">Контакты общие для всех кампаний сети {{ networkName }}.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ conId ? tt('Контакт сети') : tt('Новый контакт сети') }}</div><div class="dlgSub">{{ tt('Контакты общие для всех кампаний сети {networkName}.', { networkName: networkName }) }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
           <div class="formGrid">
-            <div class="full"><label class="fieldLabel" for="cn-n">Имя<span class="req">*</span></label><q-input for="cn-n" v-model="con.name" outlined dense maxlength="120" hide-bottom-space aria-label="Имя" :error="err.field === 'name'" /></div>
-            <div class="full"><label class="fieldLabel" for="cn-p">Должность в сети</label><q-input for="cn-p" v-model="con.position" outlined dense maxlength="120" hide-bottom-space aria-label="Должность" /></div>
-            <div><label class="fieldLabel" for="cn-t">Телефон</label><q-input for="cn-t" v-model="con.phone" outlined dense maxlength="40" hide-bottom-space aria-label="Телефон" /></div>
-            <div><label class="fieldLabel" for="cn-e">Почта</label><q-input for="cn-e" v-model="con.email" outlined dense maxlength="320" hide-bottom-space aria-label="Почта" :error="err.field === 'email'" /></div>
-            <div class="full"><label class="fieldLabel" for="cn-no">Заметка</label><q-input for="cn-no" v-model="con.note" outlined dense maxlength="500" hide-bottom-space aria-label="Заметка" /></div>
-            <div class="full"><label class="choice" :class="{ on: con.is_key }"><input v-model="con.is_key" type="checkbox" /><span><b>Ключевой контакт</b><small>Принимает решения по условиям.</small></span></label></div>
+            <div class="full"><label class="fieldLabel" for="cn-n">{{ tt('Имя') }}<span class="req">*</span></label><q-input for="cn-n" v-model="con.name" outlined dense maxlength="120" hide-bottom-space :aria-label="tt('Имя')" :error="err.field === 'name'" /></div>
+            <div class="full"><label class="fieldLabel" for="cn-p">{{ tt('Должность в сети') }}</label><q-input for="cn-p" v-model="con.position" outlined dense maxlength="120" hide-bottom-space :aria-label="tt('Должность')" /></div>
+            <div><label class="fieldLabel" for="cn-t">{{ tt('Телефон') }}</label><q-input for="cn-t" v-model="con.phone" outlined dense maxlength="40" hide-bottom-space :aria-label="tt('Телефон')" /></div>
+            <div><label class="fieldLabel" for="cn-e">{{ tt('Почта') }}</label><q-input for="cn-e" v-model="con.email" outlined dense maxlength="320" hide-bottom-space :aria-label="tt('Почта')" :error="err.field === 'email'" /></div>
+            <div class="full"><label class="fieldLabel" for="cn-no">{{ tt('Заметка') }}</label><q-input for="cn-no" v-model="con.note" outlined dense maxlength="500" hide-bottom-space :aria-label="tt('Заметка')" /></div>
+            <div class="full"><label class="choice" :class="{ on: con.is_key }"><input v-model="con.is_key" type="checkbox" /><span><b>{{ tt('Ключевой контакт') }}</b><small>{{ tt('Принимает решения по условиям.') }}</small></span></label></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="saveContact">Сохранить</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button><button class="tdBtn primary" :disabled="busy" @click="saveContact">{{ tt('Сохранить') }}</button></div>
       </div>
     </q-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -138,12 +139,12 @@ const $q = useQuasar();
 const { err, busy, run } = useCommand();
 interface Activity { id: string; kind: string; at: string; status: 'PLANNED' | 'DONE' | 'CANCELLED'; purpose: string; outcome: string; contact_id: string | null; contact_name: string | null; contact_position: string | null }
 interface Contact { id: string; name: string; position: string; phone: string; email: string; note: string; is_key: boolean; archived_at: string | null }
-const KIND: Record<string, string> = { MEETING: 'Встреча', CALL: 'Звонок', EMAIL: 'Письмо' };
+const KIND: Record<string, string> = { MEETING: tt('Встреча'), CALL: tt('Звонок'), EMAIL: tt('Письмо') };
 const KIND_ICON: Record<string, string> = { MEETING: 'users-01', CALL: 'phone', EMAIL: 'mail-01' };
 const groups = computed(() => {
   const planned = activities.value.filter((a) => a.status === 'PLANNED').sort((x, y) => x.at.localeCompare(y.at));
   const past = activities.value.filter((a) => a.status !== 'PLANNED').sort((x, y) => y.at.localeCompare(x.at));
-  return [{ key: 'planned', title: 'Запланировано', items: planned }, { key: 'past', title: 'Прошедшие', items: past }].filter((g) => g.items.length);
+  return [{ key: 'planned', title: tt('Запланировано'), items: planned }, { key: 'past', title: tt('Прошедшие'), items: past }].filter((g) => g.items.length);
 });
 // Итог сворачивается до трёх строк; «Показать полностью» — только если текст действительно не поместился.
 const expanded = reactive(new Set<string>());
@@ -153,7 +154,7 @@ function watchClamp(id: string, el: HTMLElement | null) {
   requestAnimationFrame(() => { if (el.scrollHeight > el.clientHeight + 1) clamped.add(id); else clamped.delete(id); });
 }
 function toggleOutcome(id: string) { if (expanded.has(id)) expanded.delete(id); else expanded.add(id); }
-const STATUS: Record<string, { label: string; tone: string }> = { PLANNED: { label: 'запланирована', tone: 'amber' }, DONE: { label: 'завершена', tone: 'green' }, CANCELLED: { label: 'отменена', tone: 'gray' } };
+const STATUS: Record<string, { label: string; tone: string }> = { PLANNED: { label: tt('запланирована'), tone: 'amber' }, DONE: { label: tt('завершена'), tone: 'green' }, CANCELLED: { label: tt('отменена'), tone: 'gray' } };
 const kindOptions = Object.entries(KIND).map(([value, label]) => ({ value, label }));
 const tab = ref<'activities' | 'contacts'>('activities');
 const activities = ref<Activity[]>([]);
@@ -196,7 +197,7 @@ async function saveActivity() {
   const path = `${base()}/campaigns/${props.campaignId}/activities${actId.value ? `/${actId.value}` : ''}`;
   if (await run(() => (actId.value ? api.put(path, body) : api.post(path, body)))) {
     actDlg.value = false;
-    $q.notify({ type: 'positive', message: 'Активность сохранена' });
+    $q.notify({ type: 'positive', message: tt('Активность сохранена') });
     await load();
     emit('changed');
   }
@@ -213,11 +214,11 @@ function openContact(c: Contact | null) {
 }
 async function saveContact() {
   const r = await run(() => (conId.value ? api.put(`${base()}/contacts/${conId.value}`, con) : api.post(`${base()}/networks/${props.networkId}/contacts`, con)));
-  if (r) { conDlg.value = false; $q.notify({ type: 'positive', message: 'Контакт сохранён' }); await load(); }
+  if (r) { conDlg.value = false; $q.notify({ type: 'positive', message: tt('Контакт сохранён') }); await load(); }
 }
 async function archiveContact(c: Contact) {
   const r = await run(() => api.put(`${base()}/contacts/${c.id}`, { archived: true }));
-  if (r) { $q.notify({ type: 'positive', message: `${c.name} — в архиве` }); await load(); } else if (err.message) $q.notify({ type: 'negative', message: err.message });
+  if (r) { $q.notify({ type: 'positive', message: tt('{name} — в архиве', { name: c.name }) }); await load(); } else if (err.message) $q.notify({ type: 'negative', message: err.message });
 }
 onMounted(load);
 </script>

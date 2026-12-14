@@ -5,12 +5,12 @@
     <table class="miniTable">
       <thead>
         <tr>
-          <th class="sticky">Бренд</th>
+          <th class="sticky">{{ tt('Бренд') }}</th>
           <th v-for="p in version.periods" :key="p.key" class="num">{{ p.label }}</th>
-          <th class="num total">Итого</th>
+          <th class="num total">{{ tt('Итого') }}</th>
           <th class="num">{{ priorTitle }}</th>
-          <th class="num">К факту</th>
-          <th>Предупреждения</th>
+          <th class="num">{{ tt('К факту') }}</th>
+          <th>{{ tt('Предупреждения') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -19,14 +19,14 @@
           <td class="sticky">
             <div class="brandName">{{ b.name }}</div>
             <div v-if="b.note" class="cellSub" :title="b.note">{{ b.note }}</div>
-            <div v-if="b.previous" class="cellSub">к v{{ version.number - 1 }}: {{ previousText(b.total, b.previous) }}</div>
+            <div v-if="b.previous" class="cellSub">{{ tt('к v{p0}: {p1}', { p0: version.number - 1, p1: previousText(b.total, b.previous) }) }}</div>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">
             <div>{{ cellText(b.cells[p.key]) }}</div>
-            <div v-if="b.period_prior?.[p.key]" class="cellSub" :title="`Факт ${p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1))}`">факт {{ priorCell(b.period_prior[p.key]) }}</div>
+            <div v-if="b.period_prior?.[p.key]" class="cellSub" :title="tt('Факт {p0}', { p0: p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1)) })">{{ tt('факт {p0}', { p0: priorCell(b.period_prior[p.key]) }) }}</div>
           </td>
           <td class="num total"><b>{{ totalText(b.total) }}</b></td>
-          <td class="num">{{ b.prior ? priorText(b.prior) : '—' }}<div v-if="b.prior && metric === 'turnover' && b.prior.execution_pct !== null" class="cellSub">выполнение {{ fmtPct(b.prior.execution_pct) }}</div></td>
+          <td class="num">{{ b.prior ? priorText(b.prior) : '—' }}<div v-if="b.prior && metric === 'turnover' && b.prior.execution_pct !== null" class="cellSub">{{ tt('выполнение {p0}', { p0: fmtPct(b.prior.execution_pct) }) }}</div></td>
           <td class="num" :class="toneOf(b)">{{ changeText(b) }}</td>
           <td>
             <div class="chips">
@@ -36,7 +36,7 @@
         </tr>
         <!-- ТЗ v0.3: строки SKU внутри бренда; подстрочник — упаковки (оборот) или процент инвестиций -->
         <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="childRow">
-          <td class="sticky"><div class="skuName">{{ k.name }}</div><div v-if="k.code || k.price !== null" class="cellSub">{{ [k.code, k.price !== null ? `цена ${fmtMoney(k.price)}` : ''].filter(Boolean).join(' · ') }}</div></td>
+          <td class="sticky"><div class="skuName">{{ k.name }}</div><div v-if="k.code || k.price !== null" class="cellSub">{{ [k.code, k.price !== null ? tt('цена {p0}', { p0: fmtMoney(k.price) }) : ''].filter(Boolean).join(' · ') }}</div></td>
           <td v-for="p in version.periods" :key="p.key" class="num">
             <div>{{ cellText(k.cells[p.key]) }}</div>
             <div v-if="subOf(k.cells[p.key])" class="cellSub">{{ subOf(k.cells[p.key]) }}</div>
@@ -49,9 +49,9 @@
         <!-- SKU бренда с фактом прошлого года, которых нет в версии: факт бренда — сумма всех его SKU (v0.8.10). -->
         <tr v-if="b.missing_skus" class="childRow missing">
           <td class="sticky">
-            <div class="skuName">Нет в предложении</div>
-            <div class="cellSub">{{ b.missing_skus.count }} SKU с фактом {{ version.prior_label }}</div>
-            <q-tooltip max-width="320px">Факт прошлого года по SKU бренда, которых нет в этой версии: {{ b.missing_skus.names.join(', ') }}. Без этой строки факт бренда не сходился бы со строками SKU.</q-tooltip>
+            <div class="skuName">{{ tt('Нет в предложении') }}</div>
+            <div class="cellSub">{{ tt('{count} SKU с фактом {prior_label}', { count: b.missing_skus.count, prior_label: version.prior_label }) }}</div>
+            <q-tooltip max-width="320px">{{ tt('Факт прошлого года по SKU бренда, которых нет в этой версии: {p0}. Без этой строки факт бренда не сходился бы со строками SKU.', { p0: b.missing_skus.names.join(', ') }) }}</q-tooltip>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">—</td>
           <td class="num total">—</td>
@@ -62,13 +62,13 @@
         </template>
         <tr v-if="version.prior_missing" class="missing">
           <td class="sticky">
-            <div>Нет в предложении</div>
-            <div class="cellSub">{{ version.prior_missing.count }} {{ plural(version.prior_missing.count, 'бренд', 'бренда', 'брендов') }} с фактом {{ version.prior_label }}</div>
-            <q-tooltip max-width="320px">Факт прошлого года по брендам сети, которых нет в этой версии: {{ version.prior_missing.names.join(', ') }}. Без этой строки итог факта не сходился бы со строками.</q-tooltip>
+            <div>{{ tt('Нет в предложении') }}</div>
+            <div class="cellSub">{{ tt('{count} {p0} с фактом {prior_label}', { count: version.prior_missing.count, p0: plural(version.prior_missing.count, 'бренд', 'бренда', 'брендов'), prior_label: version.prior_label }) }}</div>
+            <q-tooltip max-width="320px">{{ tt('Факт прошлого года по брендам сети, которых нет в этой версии: {p0}. Без этой строки итог факта не сходился бы со строками.', { p0: version.prior_missing.names.join(', ') }) }}</q-tooltip>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">
             <div>—</div>
-            <div v-if="version.prior_missing.period_prior?.[p.key]" class="cellSub">факт {{ priorCell(version.prior_missing.period_prior[p.key]) }}</div>
+            <div v-if="version.prior_missing.period_prior?.[p.key]" class="cellSub">{{ tt('факт {p0}', { p0: priorCell(version.prior_missing.period_prior[p.key]) }) }}</div>
           </td>
           <td class="num total">—</td>
           <td class="num">{{ version.prior_missing.prior ? priorText(version.prior_missing.prior) : '—' }}</td>
@@ -78,7 +78,7 @@
       </tbody>
       <tfoot>
         <tr>
-          <td class="sticky"><b>Итого</b></td>
+          <td class="sticky"><b>{{ tt('Итого') }}</b></td>
           <td v-for="p in version.periods" :key="p.key" class="num"><b>{{ cellText(periodTotal(p.key)) }}</b></td>
           <td class="num total"><b>{{ totalText(version.totals) }}</b></td>
           <td class="num"><b>{{ version.totals.prior ? priorText(version.totals.prior) : '—' }}</b></td>
@@ -93,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { Money, PositionMoney, PriorSkuView, PriorView, Version } from '../types';
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtPct, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
@@ -106,14 +106,14 @@ const fmtMoney = (v: number) => nfMoney.format(v);
 /** Подстрочник SKU: при обороте — упаковки, при инвестициях — процент от оборота; при ROI — ничего. */
 function subOf(m: PositionMoney | undefined) {
   if (!m) return '';
-  if (props.metric === 'turnover' && typeof m.qty === 'number') return `${nfInt.format(m.qty)} уп.`;
+  if (props.metric === 'turnover' && typeof m.qty === 'number') return tt('{p0} уп.', { p0: nfInt.format(m.qty) });
   if (props.metric === 'investment' && typeof m.invest_pct === 'number') return `${nfPct.format(m.invest_pct)} %`;
   return '';
 }
 /** Подстрочник прошлого года по SKU: упаковки и выполнение в упаковках (ТЗ v0.3: в единицах ввода). */
 function skuPriorSub(p: PriorSkuView) {
   if (props.metric !== 'turnover' || p.fact_qty === null) return '';
-  return `${nfInt.format(p.fact_qty)} уп.${p.execution_qty_pct !== null ? ` · выполнение ${fmtPct(p.execution_qty_pct)}` : ''}`;
+  return tt('{p0} уп.{p1}', { p0: nfInt.format(p.fact_qty), p1: p.execution_qty_pct !== null ? tt(' · выполнение {p0}', { p0: fmtPct(p.execution_qty_pct) }) : '' });
 }
 const roiOf = (m: Money | undefined) => (m ? roiOfMoney(m.investment, m.turnover) : null);
 const wrap = ref<HTMLElement | null>(null);
@@ -134,7 +134,7 @@ function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | 
   const d = explainHighlights(b.compare ?? b.total, b.prior, props.version.thresholds, props.version.prior_label).find((x) => x.code === code);
   return d?.detail ?? HIGHLIGHT[code]?.hint ?? '';
 }
-const priorTitle = computed(() => `Факт ${props.version.prior_label || 'прошлого периода'}`);
+const priorTitle = computed(() => tt('Факт {p0}', { p0: props.version.prior_label || tt('прошлого периода') }));
 const priorFact = (p: PriorView) => (props.metric === 'roi' ? p.fact_roi : props.metric === 'turnover' ? p.fact_turnover : p.fact_investment);
 const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p)));
 const priorCell = (p: PriorView | null) => (p ? priorText(p) : '—');

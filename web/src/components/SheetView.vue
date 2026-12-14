@@ -1,6 +1,6 @@
 <template>
   <div class="sheetView">
-    <div v-if="data && data.sheets.length > 1" class="subTabs" role="tablist" aria-label="Листы книги">
+    <div v-if="data && data.sheets.length > 1" class="subTabs" role="tablist" :aria-label="tt('Листы книги')">
       <button v-for="(s, i) in data.sheets" :key="i" role="tab" :aria-selected="i === data.sheet" :class="{ active: i === data.sheet }" @click="load(i)">{{ s.name }}</button>
     </div>
     <div v-if="notes.length" class="sheetNotes">
@@ -8,8 +8,8 @@
     </div>
     <div v-if="error" class="sheetState"><div class="banner error" role="alert">{{ error }}</div></div>
     <div v-else-if="!data" class="sheetState"><q-spinner size="22px" color="grey-6" /></div>
-    <div v-else-if="!rows.length && !data.header.length" class="sheetState muted">Лист пустой.</div>
-    <div v-else ref="scroller" class="sheetScroll" tabindex="0" :aria-label="`Лист «${data.sheets[data.sheet]?.name}»`">
+    <div v-else-if="!rows.length && !data.header.length" class="sheetState muted">{{ tt('Лист пустой.') }}</div>
+    <div v-else ref="scroller" class="sheetScroll" tabindex="0" :aria-label="tt('Лист «{p0}»', { p0: data.sheets[data.sheet]?.name })">
       <table class="sheetTable">
         <colgroup><col style="width: 44px" /><col v-for="(w, i) in widths" :key="i" :style="{ width: w + 'px' }" /></colgroup>
         <thead>
@@ -27,15 +27,16 @@
         </tbody>
       </table>
       <div v-if="rows.length < data.total" class="more">
-        <span class="note">Показано {{ fmtInt(rows.length) }} из {{ fmtInt(data.total) }} строк</span>
-        <button class="tdBtn compact" :disabled="loading" @click="more"><q-spinner v-if="loading" size="12px" /><span>Показать ещё</span></button>
+        <span class="note">{{ tt('Показано {p0} из {p1} строк', { p0: fmtInt(rows.length), p1: fmtInt(data.total) }) }}</span>
+        <button class="tdBtn compact" :disabled="loading" @click="more"><q-spinner v-if="loading" size="12px" /><span>{{ tt('Показать ещё') }}</span></button>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { plural } from '../format';
+import { intlLocale, tt } from '../i18n';
 import { computed, nextTick, onMounted, ref } from 'vue';
 import { api } from '../api';
 import Icon from './Icon.vue';
@@ -70,24 +71,20 @@ const notes = computed(() => {
   const d = data.value;
   if (!d) return [];
   const out: string[] = [];
-  if (d.external_links) out.push('В книге есть ссылки на другие файлы Excel. Показаны значения на момент сохранения книги, такие ячейки отмечены оранжевым. При открытии в Excel значения могут измениться.');
+  if (d.external_links) out.push(tt('В книге есть ссылки на другие файлы Excel. Показаны значения на момент сохранения книги, такие ячейки отмечены оранжевым. При открытии в Excel значения могут измениться.'));
   const hidden: string[] = [];
   if (d.hidden_cols) hidden.push(`${d.hidden_cols} ${plural(d.hidden_cols, 'столбец', 'столбца', 'столбцов')}`);
   if (d.hidden_rows) hidden.push(`${d.hidden_rows} ${plural(d.hidden_rows, 'строка', 'строки', 'строк')}`);
-  if (hidden.length) out.push(`Скрытые в Excel ${hidden.join(' и ')} не показаны — они есть в скачанном файле.`);
-  if (d.cut_cols) out.push('Показаны первые 200 столбцов. Остальные — в скачанном файле.');
+  if (hidden.length) out.push(tt('Скрытые в Excel {p0} не показаны — они есть в скачанном файле.', { p0: hidden.join(tt(' и ')) }));
+  if (d.cut_cols) out.push(tt('Показаны первые 200 столбцов. Остальные — в скачанном файле.'));
   return out;
 });
-function plural(n: number, one: string, few: string, many: string) {
-  const m10 = n % 10; const m100 = n % 100;
-  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
-}
 
 const show = (c: PCell) => cellText(c);
 const cls = (c: PCell) => ({ num: c.t === 'n', ext: c.x, err: c.t === 'e' });
 const tip = (c: PCell) => {
-  if (c.x) return 'Значение из другой книги Excel на момент сохранения файла';
-  if (c.t === 'e') return 'Ошибка в формуле Excel';
+  if (c.x) return tt('Значение из другой книги Excel на момент сохранения файла');
+  if (c.t === 'e') return tt('Ошибка в формуле Excel');
   const t = cellText(c);
   return t.length > 14 ? t : undefined;
 };

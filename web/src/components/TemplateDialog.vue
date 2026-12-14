@@ -2,58 +2,58 @@
   <q-dialog :model-value="true" persistent @hide="emit('close')">
     <div class="q-card tdDialog xwide">
       <div class="dlgHead">
-        <div><div class="dlgTitle">{{ template ? `Шаблон «${template.name}»` : 'Новый шаблон маршрута' }}</div>
-          <div class="dlgSub">Шаги идут по порядку. Шаг с условием не требуется, если условие не выполнено. Правка шаблона не меняет уже отправленные кампании.</div></div>
-        <div class="spacer" /><button class="iconBtn" aria-label="Закрыть" @click="emit('close')"><Icon id="x-close" :size="18" /></button>
+        <div><div class="dlgTitle">{{ template ? tt('Шаблон «{name}»', { name: template.name }) : tt('Новый шаблон маршрута') }}</div>
+          <div class="dlgSub">{{ tt('Шаги идут по порядку. Шаг с условием не требуется, если условие не выполнено. Правка шаблона не меняет уже отправленные кампании.') }}</div></div>
+        <div class="spacer" /><button class="iconBtn" :aria-label="tt('Закрыть')" @click="emit('close')"><Icon id="x-close" :size="18" /></button>
       </div>
       <div class="dlgBody">
         <div class="tplGrid">
           <div>
             <div class="formGrid">
-              <div><label class="fieldLabel" for="tp-name">Название<span class="req">*</span></label><q-input for="tp-name" v-model="form.name" outlined dense maxlength="120" hide-bottom-space :error="err.field === 'name'" aria-label="Название" /></div>
+              <div><label class="fieldLabel" for="tp-name">{{ tt('Название') }}<span class="req">*</span></label><q-input for="tp-name" v-model="form.name" outlined dense maxlength="120" hide-bottom-space :error="err.field === 'name'" :aria-label="tt('Название')" /></div>
               <div class="defaultCell"><label class="checkLine"><input v-model="form.is_default" type="checkbox" :disabled="template?.is_default" />
-                <span class="clip">Шаблон по умолчанию <span class="muted">— если правила не подошли</span></span>
-                <q-tooltip :delay="300">Применяется к кампаниям, для которых не подошло ни одно правило выбора шаблона.</q-tooltip></label></div>
-              <div class="full routeLine"><span class="muted">Маршрут:</span> {{ routeSummary || 'добавьте шаги' }}</div>
+                <span class="clip">{{ tt('Шаблон по умолчанию') }} <span class="muted">{{ tt('— если правила не подошли') }}</span></span>
+                <q-tooltip :delay="300">{{ tt('Применяется к кампаниям, для которых не подошло ни одно правило выбора шаблона.') }}</q-tooltip></label></div>
+              <div class="full routeLine"><span class="muted">{{ tt('Маршрут:') }}</span> {{ routeSummary || tt('добавьте шаги') }}</div>
               <div class="full">
-                <div class="tolHead">Согласование сохраняется при новой версии, если:</div>
-                <div class="tolRow"><span>инвестиции выросли не больше чем на</span><NumInput v-model="form.tolerance_investment_pct" :decimals="1" suffix="%" aria-label="Допуск роста инвестиций, %" style="width: 100px" /></div>
-                <div class="tolRow"><span>оборот снизился не больше чем на</span><NumInput v-model="form.tolerance_turnover_pct" :decimals="1" suffix="%" aria-label="Допуск снижения оборота, %" style="width: 100px" /></div>
+                <div class="tolHead">{{ tt('Согласование сохраняется при новой версии, если:') }}</div>
+                <div class="tolRow"><span>{{ tt('инвестиции выросли не больше чем на') }}</span><NumInput v-model="form.tolerance_investment_pct" :decimals="1" suffix="%" :aria-label="tt('Допуск роста инвестиций, %')" style="width: 100px" /></div>
+                <div class="tolRow"><span>{{ tt('оборот снизился не больше чем на') }}</span><NumInput v-model="form.tolerance_turnover_pct" :decimals="1" suffix="%" :aria-label="tt('Допуск снижения оборота, %')" style="width: 100px" /></div>
               </div>
             </div>
-            <div class="fieldHint" style="margin-top: 4px">Это допуски для версии, добавленной после «Согласовано внутри». Если изменения больше — кампания возвращается в переговоры.</div>
+            <div class="fieldHint" style="margin-top: 4px">{{ tt('Это допуски для версии, добавленной после «Согласовано внутри». Если изменения больше — кампания возвращается в переговоры.') }}</div>
 
-            <div class="stepsHead"><b>Шаги маршрута</b><div class="spacer" /><button class="tdBtn" :disabled="form.steps.length >= 10" @click="addStep"><Icon id="plus" :size="15" /><span>Шаг</span></button></div>
+            <div class="stepsHead"><b>{{ tt('Шаги маршрута') }}</b><div class="spacer" /><button class="tdBtn" :disabled="form.steps.length >= 10" @click="addStep"><Icon id="plus" :size="15" /><span>{{ tt('Шаг') }}</span></button></div>
             <div v-for="(s, i) in form.steps" :key="s.key" class="stepCard">
               <div class="stepTop">
                 <span class="stepNo">{{ i + 1 }}</span>
-                <q-input v-model="s.title" outlined dense maxlength="120" hide-bottom-space placeholder="Название шага" :aria-label="`Название шага ${i + 1}`" style="flex: 1" />
-                <button class="iconBtn" :disabled="i === 0" aria-label="Выше" @click="moveStep(i, -1)"><Icon id="arrow-up" :size="15" /></button>
-                <button class="iconBtn" :disabled="i === form.steps.length - 1" aria-label="Ниже" @click="moveStep(i, 1)"><Icon id="arrow-up" :size="15" style="transform: rotate(180deg)" /></button>
-                <button class="iconBtn" :disabled="form.steps.length === 1" aria-label="Удалить шаг" @click="form.steps.splice(i, 1)"><Icon id="trash-01" :size="15" /></button>
+                <q-input v-model="s.title" outlined dense maxlength="120" hide-bottom-space :placeholder="tt('Название шага')" :aria-label="tt('Название шага {p0}', { p0: i + 1 })" style="flex: 1" />
+                <button class="iconBtn" :disabled="i === 0" :aria-label="tt('Выше')" @click="moveStep(i, -1)"><Icon id="arrow-up" :size="15" /></button>
+                <button class="iconBtn" :disabled="i === form.steps.length - 1" :aria-label="tt('Ниже')" @click="moveStep(i, 1)"><Icon id="arrow-up" :size="15" style="transform: rotate(180deg)" /></button>
+                <button class="iconBtn" :disabled="form.steps.length === 1" :aria-label="tt('Удалить шаг')" @click="form.steps.splice(i, 1)"><Icon id="trash-01" :size="15" /></button>
               </div>
               <div class="stepRow">
                 <div>
-                  <label class="fieldLabel">Согласующий</label>
-                  <TdSelect :model-value="assigneeOf(s)" :options="assigneeOptions" placeholder="Выберите согласующего" :aria-label="`Согласующий шага ${i + 1}`" @update:model-value="setAssignee(s, $event)" />
+                  <label class="fieldLabel">{{ tt('Согласующий') }}</label>
+                  <TdSelect :model-value="assigneeOf(s)" :options="assigneeOptions" :placeholder="tt('Выберите согласующего')" :aria-label="tt('Согласующий шага {p0}', { p0: i + 1 })" @update:model-value="setAssignee(s, $event)" />
                 </div>
                 <div>
-                  <label class="fieldLabel">Срок, раб. дн.</label>
-                  <NumInput v-model="s.deadline_days" :decimals="0" :aria-label="`Срок шага ${i + 1}, рабочих дней`" />
+                  <label class="fieldLabel">{{ tt('Срок, раб. дн.') }}</label>
+                  <NumInput v-model="s.deadline_days" :decimals="0" :aria-label="tt('Срок шага {p0}, рабочих дней', { p0: i + 1 })" />
                 </div>
               </div>
-              <label v-if="s.kind === 'ROLE'" class="inlineCheck"><input v-model="s.scoped" type="checkbox" /> Только сотрудники роли, которые видят сеть кампании</label>
+              <label v-if="s.kind === 'ROLE'" class="inlineCheck"><input v-model="s.scoped" type="checkbox" /> {{ tt('Только сотрудники роли, которые видят сеть кампании') }}</label>
               <div class="conds">
                 <div v-for="(c, j) in s.conditions" :key="j" class="condRow">
                   <span class="condLabel">{{ COND_LABEL[c.kind] }}</span>
-                  <NumInput v-if="c.kind === 'INVESTMENT_GTE'" v-model="c.amount" :decimals="2" :suffix="cur.sign" aria-label="Порог инвестиций" style="width: 180px" />
-                  <NumInput v-else-if="c.kind === 'GROWTH_GTE'" v-model="c.pct" :decimals="1" suffix="%" aria-label="Рост инвестиций" style="width: 120px" />
+                  <NumInput v-if="c.kind === 'INVESTMENT_GTE'" v-model="c.amount" :decimals="2" :suffix="cur.sign" :aria-label="tt('Порог инвестиций')" style="width: 180px" />
+                  <NumInput v-else-if="c.kind === 'GROWTH_GTE'" v-model="c.pct" :decimals="1" suffix="%" :aria-label="tt('Рост инвестиций')" style="width: 120px" />
                   <q-select v-else-if="c.kind !== 'ROI_BELOW_PRIOR'" v-model="c.ids" :options="idOptions(c.kind)" multiple emit-value map-options use-chips outlined dense options-dense hide-bottom-space
                     :aria-label="COND_LABEL[c.kind]" style="flex: 1; min-width: 220px" />
                   <span v-if="c.kind === 'INVESTMENT_GTE' && c.amount" class="cellSub">{{ fmtShort(c.amount) }}</span>
-                  <button class="iconBtn" aria-label="Убрать условие" @click="s.conditions.splice(j, 1)"><Icon id="x-close" :size="14" /></button>
+                  <button class="iconBtn" :aria-label="tt('Убрать условие')" @click="s.conditions.splice(j, 1)"><Icon id="x-close" :size="14" /></button>
                 </div>
-                <button v-if="freeConds(s).length" type="button" class="tdBtn compact addCond"><Icon id="plus" :size="14" /><span>Условие включения</span>
+                <button v-if="freeConds(s).length" type="button" class="tdBtn compact addCond"><Icon id="plus" :size="14" /><span>{{ tt('Условие включения') }}</span>
                   <q-menu anchor="bottom left" self="top left">
                     <q-list dense>
                       <q-item v-for="k in freeConds(s)" :key="k" v-close-popup clickable @click="addCond(s, k)"><q-item-section>{{ COND_LABEL[k] }}</q-item-section></q-item>
@@ -66,10 +66,10 @@
           </div>
 
           <div class="previewCol">
-            <div class="panelTitle" style="margin-bottom: 6px">Предпросмотр</div>
-            <div class="note" style="margin-bottom: 8px">Выберите кампанию — увидите, какие шаги и какие люди получатся по её текущей версии. Маршрут пересчитывается при каждом изменении шаблона.</div>
+            <div class="panelTitle" style="margin-bottom: 6px">{{ tt('Предпросмотр') }}</div>
+            <div class="note" style="margin-bottom: 8px">{{ tt('Выберите кампанию — увидите, какие шаги и какие люди получатся по её текущей версии. Маршрут пересчитывается при каждом изменении шаблона.') }}</div>
             <q-select v-model="previewCampaign" :options="campaignOptions" outlined dense options-dense emit-value map-options use-input fill-input hide-selected input-debounce="0"
-              placeholder="Найти кампанию" aria-label="Кампания для предпросмотра" hide-bottom-space popup-content-style="max-width: 420px" @filter="filterCampaigns">
+              :placeholder="tt('Найти кампанию')" :aria-label="tt('Кампания для предпросмотра')" hide-bottom-space popup-content-style="max-width: 420px" @filter="filterCampaigns">
               <template #option="scope">
                 <q-item v-bind="scope.itemProps">
                   <q-item-section>
@@ -80,20 +80,20 @@
               </template>
             </q-select>
             <div v-if="selectedCaption" class="cellSub" style="margin-top: 4px">{{ selectedCaption }}</div>
-            <div v-if="previewBusy" class="cellSub" style="margin-top: 8px">Считаем маршрут…</div>
+            <div v-if="previewBusy" class="cellSub" style="margin-top: 8px">{{ tt('Считаем маршрут…') }}</div>
             <div v-if="previewError" class="formError">{{ previewError }}</div>
             <!-- По какому шаблону кампания идёт на самом деле (решение Сергея 11.12.2026): шаги ниже — по шаблону из этого окна. -->
             <div v-if="preview" class="previewFit">
-              <template v-if="preview.applies">Кампания пойдёт по этому шаблону<template v-if="preview.current"> ({{ preview.current.rule }})</template>.</template>
-              <template v-else-if="preview.current">Этот шаблон к кампании не применится: сейчас она идёт по шаблону «{{ preview.current.name }}» ({{ preview.current.rule }}) — {{ preview.current.steps }} {{ plural(preview.current.steps, 'шаг', 'шага', 'шагов') }}. Чтобы применился, добавьте правило в «Правилах выбора шаблона».</template>
-              <template v-else>Этот шаблон к кампании не применится: подходящего правила нет, шаблон по умолчанию не настроен.</template>
+              <template v-if="preview.applies">{{ tt('Кампания пойдёт по этому шаблону') }}<template v-if="preview.current"> ({{ preview.current.rule }})</template>.</template>
+              <template v-else-if="preview.current">{{ tt('Этот шаблон к кампании не применится: сейчас она идёт по шаблону «{name}» ({rule}) — {steps} {p0}. Чтобы применился, добавьте правило в «Правилах выбора шаблона».', { name: preview.current.name, rule: preview.current.rule, steps: preview.current.steps, p0: plural(preview.current.steps, 'шаг', 'шага', 'шагов') }) }}</template>
+              <template v-else>{{ tt('Этот шаблон к кампании не применится: подходящего правила нет, шаблон по умолчанию не настроен.') }}</template>
             </div>
-            <div v-if="preview" class="previewHead">{{ props.template ? `Шаги по шаблону «${form.name || props.template.name}»` : 'Шаги по новому шаблону' }}</div>
+            <div v-if="preview" class="previewHead">{{ props.template ? tt('Шаги по шаблону «{p0}»', { p0: form.name || props.template.name }) : tt('Шаги по новому шаблону') }}</div>
             <ol v-if="preview" class="routeSteps">
               <li v-for="s in preview.steps" :key="s.position" :class="{ skipped: !s.included }">
                 <span class="dot">{{ s.position }}</span>
                 <div>
-                  <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">не требуется</span></div>
+                  <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">{{ tt('не требуется') }}</span></div>
                   <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }}</div>
                   <div v-if="s.assign_note" class="cellSub">{{ s.assign_note }}</div>
                   <div v-if="s.skip_reason" class="cellSub">{{ s.skip_reason }}</div>
@@ -101,19 +101,20 @@
                 </div>
               </li>
             </ol>
-            <div v-if="preview && !preview.has_version" class="note" style="margin-top: 6px">У кампании нет версии: условия по суммам не проверялись.</div>
+            <div v-if="preview && !preview.has_version" class="note" style="margin-top: 6px">{{ tt('У кампании нет версии: условия по суммам не проверялись.') }}</div>
           </div>
         </div>
       </div>
       <div class="dlgFoot">
-        <button class="tdBtn" @click="emit('close')">Отмена</button>
-        <button class="tdBtn primary" :disabled="busy" @click="save">Сохранить шаблон</button>
+        <button class="tdBtn" @click="emit('close')">{{ tt('Отмена') }}</button>
+        <button class="tdBtn primary" :disabled="busy" @click="save">{{ tt('Сохранить шаблон') }}</button>
       </div>
     </div>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { cur } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError } from '../api';
@@ -131,30 +132,30 @@ const { err, busy, run } = useCommand();
 
 type CondKind = Condition['kind'];
 const COND_LABEL: Record<CondKind, string> = {
-  INVESTMENT_GTE: 'Инвестиции не меньше', GROWTH_GTE: 'Рост инвестиций к факту прошлого периода не меньше', ROI_BELOW_PRIOR: 'ROI ниже факта прошлого периода',
-  TYPE_IN: 'Тип кампании', NETWORK_IN: 'Сеть', GROUP_IN: 'Группа сетей', BRAND_IN: 'Бренд в разбивке',
+  INVESTMENT_GTE: tt('Инвестиции не меньше'), GROWTH_GTE: tt('Рост инвестиций к факту прошлого периода не меньше'), ROI_BELOW_PRIOR: tt('ROI ниже факта прошлого периода'),
+  TYPE_IN: tt('Тип кампании'), NETWORK_IN: tt('Сеть'), GROUP_IN: tt('Группа сетей'), BRAND_IN: tt('Бренд в разбивке'),
 };
 // Исполнитель шага — одно поле: руководитель ответственного нужного уровня, роль или конкретный сотрудник.
 // Раньше было два поля, и второе меняло подпись («Уровень» / «Роль» / «Пользователь») — это путало.
 /** Сводка маршрута для заголовка окна — собирается из шагов, поэтому всегда совпадает с ними (вместо свободного описания). */
 const routeSummary = computed(() => form.steps.map((st) => {
   const conds = st.conditions.map(condShort).filter(Boolean);
-  return `${st.title.trim() || 'Шаг без названия'}${conds.length ? ` (если ${conds.join(', ')})` : ''}`;
+  return `${st.title.trim() || tt('Шаг без названия')}${conds.length ? tt(' (если {p0})', { p0: conds.join(', ') }) : ''}`;
 }).join(' → '));
 function condShort(c: Condition & Record<string, any>): string {
-  if (c.kind === 'INVESTMENT_GTE') return c.amount ? `инвестиции от ${fmtShort(Number(c.amount))}` : '';
-  if (c.kind === 'GROWTH_GTE') return c.pct ? `рост инвестиций от ${String(c.pct).replace('.', ',')} %` : '';
-  if (c.kind === 'ROI_BELOW_PRIOR') return 'ROI ниже прошлого года';
+  if (c.kind === 'INVESTMENT_GTE') return c.amount ? tt('инвестиции от {p0}', { p0: fmtShort(Number(c.amount)) }) : '';
+  if (c.kind === 'GROWTH_GTE') return c.pct ? tt('рост инвестиций от {p0} %', { p0: String(c.pct).replace('.', ',') }) : '';
+  if (c.kind === 'ROI_BELOW_PRIOR') return tt('ROI ниже прошлого года');
   const n = Array.isArray(c.ids) ? c.ids.length : 0;
-  return n ? `${COND_LABEL[c.kind as CondKind].toLowerCase()}: выбрано ${n}` : '';
+  return n ? tt('{p0}: выбрано {n}', { p0: COND_LABEL[c.kind as CondKind].toLowerCase(), n: n }) : '';
 }
-const LEVEL_TEXT = (n: number) => (n === 1 ? 'Руководитель ответственного' : `Руководитель ответственного, ${n}-й уровень`);
+const LEVEL_TEXT = (n: number) => (n === 1 ? tt('Руководитель ответственного') : tt('Руководитель ответственного, {n}-й уровень', { n: n }));
 const roleOptions = computed(() => props.roles.filter((r) => !r.archived && r.permissions.includes('APPROVE')).map((r) => ({ label: r.name, value: r.id })));
 const userOptions = computed(() => props.users.filter((u) => u.active && !u.disabled).map((u) => ({ label: u.display_name, value: u.id })));
 const assigneeOptions = computed(() => [
   ...[1, 2, 3, 4, 5].map((n) => ({ label: LEVEL_TEXT(n), value: `M:${n}` })),
-  ...roleOptions.value.map((r) => ({ label: `Роль «${r.label}»`, value: `R:${r.value}` })),
-  ...userOptions.value.map((u) => ({ label: `Сотрудник: ${u.label}`, value: `U:${u.value}` })),
+  ...roleOptions.value.map((r) => ({ label: tt('Роль «{label}»', { label: r.label }), value: `R:${r.value}` })),
+  ...userOptions.value.map((u) => ({ label: tt('Сотрудник: {label}', { label: u.label }), value: `U:${u.value}` })),
 ]);
 function assigneeOf(s: EditStep): string | null {
   if (s.kind === 'MANAGER') return `M:${s.level}`;
@@ -183,7 +184,7 @@ const toEdit = (s: StepDef): EditStep => ({
 const form = reactive({
   name: props.template?.name ?? '', description: props.template?.description ?? '', is_default: props.template?.is_default ?? false,
   tolerance_investment_pct: props.template?.tolerance_investment_pct ?? 0, tolerance_turnover_pct: props.template?.tolerance_turnover_pct ?? 0,
-  steps: (props.template?.steps ?? [{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 } as StepDef]).map(toEdit),
+  steps: (props.template?.steps ?? [{ title: tt('Руководитель КАМ'), assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 } as StepDef]).map(toEdit),
 });
 function addStep() { form.steps.push(toEdit({ title: '', assignee: { kind: 'ROLE', role_id: '', scoped: false } as never, conditions: [], deadline_days: 3 })); }
 function moveStep(i: number, d: number) { const [s] = form.steps.splice(i, 1); form.steps.splice(i + d, 0, s!); }
@@ -240,7 +241,7 @@ async function runPreview() {
 onMounted(async () => {
   const r = await api.get<{ items: { id: string; network_name: string; title: string; number: number; stage: string; owner_name: string; investment: number | null }[] }>(`${base()}/campaigns`, { stage: 'ACTIVE' });
   // В подписи — КАМ и инвестиции текущей версии: по ним выбирают кампанию, чтобы проверить пороги и исполнителей.
-  campaigns.value = r.items.map((c) => ({ label: `${c.network_name} — ${c.title} (К-${String(c.number).padStart(4, '0')})`, caption: `${c.owner_name} · ${c.investment == null ? 'без версии' : `инвестиции ${fmtShort(c.investment)}`}`, value: c.id }));
+  campaigns.value = r.items.map((c) => ({ label: tt('{network_name} — {title} (К-{p0})', { network_name: c.network_name, title: c.title, p0: String(c.number).padStart(4, '0') }), caption: `${c.owner_name} · ${c.investment == null ? tt('без версии') : tt('инвестиции {p0}', { p0: fmtShort(c.investment) })}`, value: c.id }));
   campaignOptions.value = campaigns.value.slice(0, 100);
 });
 </script>

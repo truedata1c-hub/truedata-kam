@@ -1,6 +1,6 @@
 <template>
   <div v-if="loading && !c" class="panel emptyState"><q-spinner size="24px" /></div>
-  <div v-else-if="error" class="panel emptyState"><Icon id="alert-circle" :size="28" /><br />{{ error }}<br /><button class="tdBtn" style="margin-top: 12px" @click="go('portfolio')">К портфелю</button></div>
+  <div v-else-if="error" class="panel emptyState"><Icon id="alert-circle" :size="28" /><br />{{ error }}<br /><button class="tdBtn" style="margin-top: 12px" @click="go('portfolio')">{{ tt('К портфелю') }}</button></div>
   <div v-else-if="c">
     <div class="headPanel">
       <!-- Название и действия — одной строкой, плашки — под ними (решение Сергея 08.12.2026). -->
@@ -8,59 +8,59 @@
         <div class="headTitle">{{ c.network.name }} — {{ c.title }}</div>
         <div class="headActions">
           <!-- КАМу «Отменить кампанию» — на виду; руководителю — в меню «⋯»: он открывает кампанию чаще, чтобы посмотреть или решить (09.12.2026). -->
-          <button v-if="has('CANCEL') && isOwner" class="tdBtn danger" @click="cancelDlg = true">Отменить кампанию</button>
-          <button v-if="has('EDIT')" class="tdBtn" @click="editDlg = true"><Icon id="edit-05" :size="15" /><span>Изменить</span></button>
-          <button v-if="has('CANCEL') && !isOwner" class="iconBtn moreBtn" aria-label="Ещё действия"><Icon id="dots-vertical" :size="18" />
+          <button v-if="has('CANCEL') && isOwner" class="tdBtn danger" @click="cancelDlg = true">{{ tt('Отменить кампанию') }}</button>
+          <button v-if="has('EDIT')" class="tdBtn" @click="editDlg = true"><Icon id="edit-05" :size="15" /><span>{{ tt('Изменить') }}</span></button>
+          <button v-if="has('CANCEL') && !isOwner" class="iconBtn moreBtn" :aria-label="tt('Ещё действия')"><Icon id="dots-vertical" :size="18" />
             <q-menu anchor="bottom right" self="top right"><q-list dense style="min-width: 200px">
-              <q-item v-close-popup clickable class="dangerItem" @click="cancelDlg = true"><q-item-section>Отменить кампанию…</q-item-section></q-item>
+              <q-item v-close-popup clickable class="dangerItem" @click="cancelDlg = true"><q-item-section>{{ tt('Отменить кампанию…') }}</q-item-section></q-item>
             </q-list></q-menu>
           </button>
-          <button v-if="has('CONFIRM')" class="tdBtn primary" @click="stageDoc = 'CONFIRM'"><Icon id="check-done-01" :size="15" /><span>Подтверждено сетью</span></button>
-          <button v-if="has('FINALIZE')" class="tdBtn primary" @click="stageDoc = 'FINALIZE'"><Icon id="file-05" :size="15" /><span>Финальные условия</span></button>
-          <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">Завершить кампанию</button>
-          <button v-if="c.transfer_url" class="tdBtn primary" @click="transfer"><Icon id="file-05" :size="15" /><span>Передать в договоры</span></button>
+          <button v-if="has('CONFIRM')" class="tdBtn primary" @click="stageDoc = 'CONFIRM'"><Icon id="check-done-01" :size="15" /><span>{{ tt('Подтверждено сетью') }}</span></button>
+          <button v-if="has('FINALIZE')" class="tdBtn primary" @click="stageDoc = 'FINALIZE'"><Icon id="file-05" :size="15" /><span>{{ tt('Финальные условия') }}</span></button>
+          <button v-if="has('CLOSE')" class="tdBtn primary" :disabled="busy" @click="move('CLOSE')">{{ tt('Завершить кампанию') }}</button>
+          <button v-if="c.transfer_url" class="tdBtn primary" @click="transfer"><Icon id="file-05" :size="15" /><span>{{ tt('Передать в договоры') }}</span></button>
         </div>
       </div>
       <div class="metaTags">
         <span class="metaTag">{{ campaignNo(c.number) }}</span>
         <span class="metaTag">{{ c.type.name }}</span>
         <!-- ТЗ v0.3: справочник цен кампании; не основной — заметно (видят КАМ и согласующие) -->
-        <span v-if="c.price_list" class="metaTag" :class="{ amber: !c.price_list.is_main }"><Icon id="tag-01" :size="12" />{{ c.price_list.name }}{{ c.price_list.is_main ? '' : ' · не основной' }}</span>
+        <span v-if="c.price_list" class="metaTag" :class="{ amber: !c.price_list.is_main }"><Icon id="tag-01" :size="12" />{{ c.price_list.name }}{{ c.price_list.is_main ? '' : tt(' · не основной') }}</span>
         <span class="metaTag"><Icon id="calendar" :size="12" />{{ fmtPeriod(c.period_from, c.period_to) }}</span>
-        <span class="metaTag" data-focus="deadline" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />Согласовать до {{ fmtDate(c.control_date) }}{{ c.overdue ? ' · просрочено' : '' }}</span>
+        <span class="metaTag" data-focus="deadline" :class="{ red: c.overdue }"><Icon id="clock" :size="12" />{{ tt('Согласовать до {p0}{p1}', { p0: fmtDate(c.control_date), p1: c.overdue ? tt(' · просрочено') : '' }) }}</span>
         <span class="metaTag"><Icon id="user-01" :size="12" />{{ c.owner.name }}</span>
-        <span v-if="covering" class="metaTag purple"><Icon id="users-01" :size="12" />замещаю до {{ fmtDate(covering.to) }}</span>
+        <span v-if="covering" class="metaTag purple"><Icon id="users-01" :size="12" />{{ tt('замещаю до {p0}', { p0: fmtDate(covering.to) }) }}</span>
         <!-- Своя кампания, пока сотрудника замещают: напоминание, что с ней работает и заместитель (решение Сергея 11.12.2026). -->
-        <span v-for="x in coveredMe" :key="x.id" class="metaTag purple"><Icon id="users-01" :size="12" />замещает {{ x.name }} до {{ fmtDate(x.to) }}</span>
+        <span v-for="x in coveredMe" :key="x.id" class="metaTag purple"><Icon id="users-01" :size="12" />{{ tt('замещает {name} до {p0}', { name: x.name, p0: fmtDate(x.to) }) }}</span>
         <!-- ТЗ v0.3, этап 4: связь дополнения или пересмотра с базовой — в обеих карточках -->
-        <button v-if="c.link?.base" type="button" class="metaTag link" @click="go('campaign', c.link.base.id)"><Icon id="link-03" :size="12" />{{ c.link.link_mode === 'ADDS' ? 'Дополняет' : 'Пересматривает' }} {{ campaignNo(c.link.base.number) }}, {{ c.link.base.title }}{{ c.link.revise_from ? ` с ${fmtDate(c.link.revise_from)}` : '' }}</button>
-        <button v-for="l in c.link?.linked ?? []" :key="l.id" type="button" class="metaTag link" @click="go('campaign', l.id)"><Icon id="link-03" :size="12" />{{ l.mode === 'ADDS' ? 'Дополнительные условия' : 'Пересмотр' }}: {{ campaignNo(l.number) }} ({{ l.stage_label }})</button>
+        <button v-if="c.link?.base" type="button" class="metaTag link" @click="go('campaign', c.link.base.id)"><Icon id="link-03" :size="12" />{{ c.link.link_mode === 'ADDS' ? tt('Дополняет') : tt('Пересматривает') }} {{ campaignNo(c.link.base.number) }}, {{ c.link.base.title }}{{ c.link.revise_from ? tt(' с {p0}', { p0: fmtDate(c.link.revise_from) }) : '' }}</button>
+        <button v-for="l in c.link?.linked ?? []" :key="l.id" type="button" class="metaTag link" @click="go('campaign', l.id)"><Icon id="link-03" :size="12" />{{ l.mode === 'ADDS' ? tt('Дополнительные условия') : tt('Пересмотр') }}: {{ campaignNo(l.number) }} ({{ l.stage_label }})</button>
         <span class="metaTag"><Icon id="building-07" :size="12" />{{ selectedEntities.length }} {{ plural(selectedEntities.length, 'юрлицо', 'юрлица', 'юрлиц') }}</span>
       </div>
-      <div class="steps" data-focus="stage" :class="{ halted: c.stage === 'CANCELLED' }" aria-label="Этапы кампании">
+      <div class="steps" data-focus="stage" :class="{ halted: c.stage === 'CANCELLED' }" :aria-label="tt('Этапы кампании')">
         <div v-for="(s, i) in STAGES" :key="s" class="step" :class="{ done: i < currentIndex, current: i === currentIndex }" :aria-current="i === currentIndex ? 'step' : undefined">
           <span class="num"><Icon v-if="i < currentIndex" id="check" :size="12" /><template v-else>{{ i + 1 }}</template></span>
           <span class="txt">{{ STAGE_LABEL[s] }}</span>
         </div>
       </div>
       <div v-if="c.confirmation || c.final_terms || c.contract" class="stageDocs">
-        <span v-if="c.confirmation"><Icon id="check-done-01" :size="14" />Подтверждение сети: <a :href="docUrl(c.confirmation.id)" class="docLink">{{ c.confirmation.file_name }}</a> · {{ fmtDate(c.confirmation.at) }}<template v-if="c.confirmation.version"> · версия {{ c.confirmation.version }}</template></span>
-        <span v-if="c.final_terms"><Icon id="file-05" :size="14" />Финальные условия: <a :href="docUrl(c.final_terms.id)" class="docLink">{{ c.final_terms.file_name }}</a> · {{ fmtDate(c.final_terms.at) }}<template v-if="c.final_terms.version"> · версия {{ c.final_terms.version }}</template></span>
-        <span v-if="c.contract"><Icon id="check-done-01" :size="14" />Договор № {{ c.contract.contract_number }} в {{ cur.product }}:
-          <a :href="c.contract.contract_url" target="_top" class="docLink" @click.prevent="openInPlatform(c.contract.contract_url)">открыть</a> · {{ fmtDate(c.contract.linked_at) }} · файл «{{ c.contract.file_name }}»</span>
+        <span v-if="c.confirmation"><Icon id="check-done-01" :size="14" />{{ tt('Подтверждение сети:') }} <a :href="docUrl(c.confirmation.id)" class="docLink">{{ c.confirmation.file_name }}</a> · {{ fmtDate(c.confirmation.at) }}<template v-if="c.confirmation.version"> {{ tt('· версия {version}', { version: c.confirmation.version }) }}</template></span>
+        <span v-if="c.final_terms"><Icon id="file-05" :size="14" />{{ tt('Финальные условия:') }} <a :href="docUrl(c.final_terms.id)" class="docLink">{{ c.final_terms.file_name }}</a> · {{ fmtDate(c.final_terms.at) }}<template v-if="c.final_terms.version"> {{ tt('· версия {version}', { version: c.final_terms.version }) }}</template></span>
+        <span v-if="c.contract"><Icon id="check-done-01" :size="14" />{{ tt('Договор № {contract_number} в {product}:', { contract_number: c.contract.contract_number, product: cur.product }) }}
+          <a :href="c.contract.contract_url" target="_top" class="docLink" @click.prevent="openInPlatform(c.contract.contract_url)">{{ tt('открыть') }}</a> {{ tt('· {p0} · файл «{file_name}»', { p0: fmtDate(c.contract.linked_at), file_name: c.contract.file_name }) }}</span>
       </div>
-      <div v-if="c.not_started" class="banner info" style="margin-top: 10px"><Icon id="info-circle" :size="15" /><span><b>Работа ещё не начата:</b> нет версии предложения, документов и встреч. Отметка снимется сама, когда появится первое из них.</span></div>
-      <div v-if="c.stage === 'CANCELLED'" class="banner error" style="margin-top: 10px"><Icon id="x-circle" :size="15" /><span><b>Кампания отменена.</b> {{ c.cancel_reason }}</span></div>
-      <div v-else-if="c.stage === 'CLOSED'" class="banner info" style="margin-top: 10px"><Icon id="check-circle" :size="15" /><span>Кампания завершена: переговоры проведены, условия зафиксированы.</span></div>
+      <div v-if="c.not_started" class="banner info" style="margin-top: 10px"><Icon id="info-circle" :size="15" /><span><b>{{ tt('Работа ещё не начата:') }}</b> {{ tt('нет версии предложения, документов и встреч. Отметка снимется сама, когда появится первое из них.') }}</span></div>
+      <div v-if="c.stage === 'CANCELLED'" class="banner error" style="margin-top: 10px"><Icon id="x-circle" :size="15" /><span><b>{{ tt('Кампания отменена.') }}</b> {{ c.cancel_reason }}</span></div>
+      <div v-else-if="c.stage === 'CLOSED'" class="banner info" style="margin-top: 10px"><Icon id="check-circle" :size="15" /><span>{{ tt('Кампания завершена: переговоры проведены, условия зафиксированы.') }}</span></div>
     </div>
 
     <!-- Предложение: текущая или выбранная версия -->
     <div v-if="version" class="kpiGrid" style="margin-top: 12px">
-      <div class="kpi"><div class="kpiLabel">План инвестиций</div><div class="kpiValue">{{ fmtShort(version.totals.investment) }}</div><div class="kpiSub">{{ vsPrior('investment') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">Ожидаемый оборот</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}</div><div class="kpiSub">{{ vsPrior('turnover') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>Ожидаемый оборот на 1 {{ cur.sign }} инвестиций; это не окупаемость.</q-tooltip></div><div class="kpiValue">{{ fmtRoi(roiOfMoney(version.totals.investment, version.totals.turnover)) }}</div>
-        <div class="kpiSub">{{ version.totals.prior?.fact_roi ? `факт ${version.prior_label}: ${fmtRoi(version.totals.prior.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
-      <div class="kpi"><div class="kpiLabel">Версия предложения</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500"> · не текущая</span></div>
+      <div class="kpi"><div class="kpiLabel">{{ tt('План инвестиций') }}</div><div class="kpiValue">{{ fmtShort(version.totals.investment) }}</div><div class="kpiSub">{{ vsPrior('investment') }}</div></div>
+      <div class="kpi"><div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}</div><div class="kpiSub">{{ vsPrior('turnover') }}</div></div>
+      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>{{ tt('Ожидаемый оборот на 1 {sign} инвестиций; это не окупаемость.', { sign: cur.sign }) }}</q-tooltip></div><div class="kpiValue">{{ fmtRoi(roiOfMoney(version.totals.investment, version.totals.turnover)) }}</div>
+        <div class="kpiSub">{{ version.totals.prior?.fact_roi ? tt('факт {prior_label}: {p0}', { prior_label: version.prior_label, p0: fmtRoi(version.totals.prior.fact_roi) }) : tt('нет факта прошлого периода') }}</div></div>
+      <div class="kpi"><div class="kpiLabel">{{ tt('Версия предложения') }}</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500"> {{ tt('· не текущая') }}</span></div>
         <div class="kpiSub">{{ version.author }}, {{ fmtDate(version.created_at) }}</div></div>
     </div>
 
@@ -68,47 +68,47 @@
     <div class="panel offerPanel" data-focus="offer">
       <div class="panelHead offerHead">
         <!-- Главный блок кампании: условия, которые согласуют. Номер — показанной версии; старая версия помечена. -->
-        <div class="panelTitle">Предложение<template v-if="version"> · версия {{ version.number }}</template></div>
-        <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">не текущая</span>
-        <span v-if="version?.brand_limited" class="pill gray">ваши бренды подробно, остальные — итогом</span>
-        <span v-if="version?.side === 'NETWORK' && view === 'version'" class="pill amber">ответ сети</span>
+        <div class="panelTitle">{{ tt('Предложение') }}<template v-if="version"> {{ tt('· версия {number}', { number: version.number }) }}</template></div>
+        <span v-if="version && versions.length && version.number !== versions[0]!.number" class="pill amber">{{ tt('не текущая') }}</span>
+        <span v-if="version?.brand_limited" class="pill gray">{{ tt('ваши бренды подробно, остальные — итогом') }}</span>
+        <span v-if="version?.side === 'NETWORK' && view === 'version'" class="pill amber">{{ tt('ответ сети') }}</span>
         <div class="spacer" />
         <!-- ТЗ v0.3, этап 3: сравнение всех версий одной таблицей -->
-        <div v-if="versions.length > 1" class="tdTabs small" role="tablist" aria-label="Вид">
-          <button role="tab" :class="{ active: view === 'version' }" @click="view = 'version'">Версия</button>
-          <button role="tab" :class="{ active: view === 'compare' }" @click="view = 'compare'">Сравнение версий</button>
+        <div v-if="versions.length > 1" class="tdTabs small" role="tablist" :aria-label="tt('Вид')">
+          <button role="tab" :class="{ active: view === 'version' }" @click="view = 'version'">{{ tt('Версия') }}</button>
+          <button role="tab" :class="{ active: view === 'compare' }" @click="view = 'compare'">{{ tt('Сравнение версий') }}</button>
         </div>
-        <div v-if="version && view === 'version'" class="tdTabs small" role="tablist" aria-label="Показатель">
+        <div v-if="version && view === 'version'" class="tdTabs small" role="tablist" :aria-label="tt('Показатель')">
           <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="metric = m.key">{{ m.label }}</button>
         </div>
-        <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>Новая версия</span></button>
+        <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>{{ tt('Новая версия') }}</span></button>
       </div>
       <div class="panelBody">
         <div v-if="!version" class="placeholder">
           <Icon id="layers-three-01" :size="20" />
-          <div><div style="color: var(--text); font-weight: 600">Версий пока нет</div>
-            Версия — это инвестиции и ожидаемый оборот по брендам и {{ splitText }}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.</div>
+          <div><div style="color: var(--text); font-weight: 600">{{ tt('Версий пока нет') }}</div>
+            {{ tt('Версия — это инвестиции и ожидаемый оборот по брендам и {splitText}. Её можно ввести вручную, вставить из Excel или загрузить по шаблону.', { splitText: splitText }) }}</div>
         </div>
         <VersionCompare v-else-if="view === 'compare' && versions.length > 1" :campaign-id="c.id" :reload-key="versions[0]!.number" />
         <template v-else>
-          <div class="note" style="margin-bottom: 8px">Инвестиции и ожидаемый оборот по брендам{{ c.offer_profile?.rows === 'SKU' ? ', SKU' : '' }} и {{ splitText }}, тыс. {{ cur.sign }}.{{ c.offer_profile?.volume === 'QTY' ? ' Упаковки — под оборотом, процент — под инвестициями.' : c.offer_profile?.invest === 'PCT' ? ' Процент — под инвестициями.' : '' }} Под суммой периода — факт того же периода прошлого года.</div>
+          <div class="note" style="margin-bottom: 8px">{{ tt('Инвестиции и ожидаемый оборот по брендам{p0} и {splitText}, тыс. {sign}.{p1} Под суммой периода — факт того же периода прошлого года.', { p0: c.offer_profile?.rows === 'SKU' ? ', SKU' : '', splitText: splitText, sign: cur.sign, p1: c.offer_profile?.volume === 'QTY' ? tt(' Упаковки — под оборотом, процент — под инвестициями.') : c.offer_profile?.invest === 'PCT' ? tt(' Процент — под инвестициями.') : '' }) }}</div>
           <div v-if="nt" class="banner info" style="margin-bottom: 10px">
             <Icon id="info-circle" :size="15" />
-            <span><b>{{ nt.mode === 'ADDS' ? `Вместе с ${campaignNo(c.link!.base!.number)}` : `Условия сети после пересмотра ${campaignNo(c.link!.base!.number)}` }}:</b>
-              инвестиции {{ fmtShort(nt.after.investment) }}, оборот {{ fmtShort(nt.after.turnover) }}, ROI {{ fmtRoi(nt.after.roi) }} (было {{ fmtShort(nt.before.investment) }}, ROI {{ fmtRoi(nt.before.roi) }}).
-              <template v-if="nt.replaced"> Заменяются условия базовой на {{ fmtShort(nt.replaced.investment) }} инвестиций с {{ fmtDate(c.link!.revise_from) }}.</template>
-              Пороги маршрута считаются по цифрам этой кампании.</span>
+            <span><b>{{ nt.mode === 'ADDS' ? tt('Вместе с {p0}', { p0: campaignNo(c.link!.base!.number) }) : tt('Условия сети после пересмотра {p0}', { p0: campaignNo(c.link!.base!.number) }) }}:</b>
+              {{ tt('инвестиции {p0}, оборот {p1}, ROI {p2} (было {p3}, ROI {p4}).', { p0: fmtShort(nt.after.investment), p1: fmtShort(nt.after.turnover), p2: fmtRoi(nt.after.roi), p3: fmtShort(nt.before.investment), p4: fmtRoi(nt.before.roi) }) }}
+              <template v-if="nt.replaced"> {{ tt('Заменяются условия базовой на {p0} инвестиций с {p1}.', { p0: fmtShort(nt.replaced.investment), p1: fmtDate(c.link!.revise_from) }) }}</template>
+              {{ tt('Пороги маршрута считаются по цифрам этой кампании.') }}</span>
           </div>
-          <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">Факт {{ version.prior_label }} и колонка «К факту» — для {{ campaignNo(version.compare_with.number) }} вместе с этим дополнением.</div>
+          <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">{{ tt('Факт {prior_label} и колонка «К факту» — для {p0} вместе с этим дополнением.', { prior_label: version.prior_label, p0: campaignNo(version.compare_with.number) }) }}</div>
           <BreakdownTable :version="version" :metric="metric" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
-            <Icon id="alert-triangle" :size="15" /><span><b>Для согласующего:</b> {{ version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }} по кампании в целом.</span>
+            <Icon id="alert-triangle" :size="15" /><span><b>{{ tt('Для согласующего:') }}</b> {{ tt('{p0} по кампании в целом.', { p0: version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }) }}</span>
           </div>
           <!-- Обоснование — рядом с цифрами своей версии: при открытии старой версии видно и её обоснование (решение Сергея 09.12.2026). -->
           <div class="justBlock">
-            <div class="justTitle">Обоснование КАМа</div>
+            <div class="justTitle">{{ tt('Обоснование КАМа') }}</div>
             <div v-if="version.justification" class="justText">{{ version.justification }}</div>
-            <div v-else class="muted">Обоснование не заполнено — версию не отправить на согласование, нужна новая версия с обоснованием.</div>
+            <div v-else class="muted">{{ tt('Обоснование не заполнено — версию не отправить на согласование, нужна новая версия с обоснованием.') }}</div>
             <div v-if="version.documents.length" class="chips" style="margin-top: 8px">
               <span v-for="d in version.documents" :key="d.id" class="pill gray"><Icon id="file-05" :size="12" />{{ d.file_name }}</span>
             </div>
@@ -120,18 +120,18 @@
     <div class="twoCol">
       <div class="stack">
         <div v-if="versions.length" class="panel">
-          <div class="panelHead"><div class="panelTitle">Версии предложения</div></div>
+          <div class="panelHead"><div class="panelTitle">{{ tt('Версии предложения') }}</div></div>
           <div class="panelBody">
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th style="width: 92px">Версия</th><th>Автор и дата</th><th class="num">Инвестиции</th><th class="num">Оборот</th><th class="num">ROI</th><th>Что изменилось</th></tr></thead>
+                <thead><tr><th style="width: 92px">{{ tt('Версия') }}</th><th>{{ tt('Автор и дата') }}</th><th class="num">{{ tt('Инвестиции') }}</th><th class="num">{{ tt('Оборот') }}</th><th class="num">ROI</th><th>{{ tt('Что изменилось') }}</th></tr></thead>
                 <tbody>
                   <!-- Версия открывается кликом по строке (как документ); показанная — подсвечена. -->
                   <tr v-for="v in versions" :key="v.number" class="verRow" :class="{ current: version?.number === v.number }"
                       :tabindex="version?.number === v.number ? -1 : 0" :aria-current="version?.number === v.number ? 'true' : undefined"
-                      :title="version?.number === v.number ? 'Эта версия показана выше' : `Показать версию ${v.number}`"
+                      :title="version?.number === v.number ? tt('Эта версия показана выше') : tt('Показать версию {number}', { number: v.number })"
                       @click="version?.number !== v.number && openVersion(v.number)" @keydown.enter="version?.number !== v.number && openVersion(v.number)">
-                    <td><b>v{{ v.number }}</b><div v-if="v.side === 'NETWORK'" class="cellSub sideNet nowrap">ответ сети</div><div v-if="v.number === versions[0]!.number" class="cellSub verCurrent">текущая</div></td>
+                    <td><b>v{{ v.number }}</b><div v-if="v.side === 'NETWORK'" class="cellSub sideNet nowrap">{{ tt('ответ сети') }}</div><div v-if="v.number === versions[0]!.number" class="cellSub verCurrent">{{ tt('текущая') }}</div></td>
                     <td class="nowrap">{{ v.author }}<div class="cellSub">{{ fmtTime(v.created_at) }}</div></td>
                     <td class="num nowrap">{{ fmtShort(v.investment) }}</td>
                     <td class="num nowrap">{{ v.turnover ? fmtShort(v.turnover) : '—' }}</td>
@@ -154,19 +154,19 @@
 
         <div class="panel">
           <div class="panelHead">
-            <div class="panelTitle">Юрлица кампании</div>
+            <div class="panelTitle">{{ tt('Юрлица кампании') }}</div>
             <div class="spacer" />
-            <span class="note">Исполнение в {{ cur.product }} отслеживается по этим {{ cur.tax }}</span>
+            <span class="note">{{ tt('Исполнение в {product} отслеживается по этим {tax}', { product: cur.product, tax: cur.tax }) }}</span>
           </div>
           <div class="panelBody">
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th>Юрлицо</th><th style="width: 140px">{{ cur.tax }}</th><th style="width: 120px">В кампании</th></tr></thead>
+                <thead><tr><th>{{ tt('Юрлицо') }}</th><th style="width: 140px">{{ cur.tax }}</th><th style="width: 120px">{{ tt('В кампании') }}</th></tr></thead>
                 <tbody>
                   <tr v-for="e in c.legal_entities" :key="e.id" :class="{ inactive: !e.selected }">
-                    <td>{{ e.name }}<span v-if="!e.active" class="pill red" style="margin-left: 6px">неактивно</span></td>
+                    <td>{{ e.name }}<span v-if="!e.active" class="pill red" style="margin-left: 6px">{{ tt('неактивно') }}</span></td>
                     <td class="ident">{{ e.inn }}</td>
-                    <td><span v-if="e.selected" class="pill green">включено</span><span v-else class="muted">не включено</span></td>
+                    <td><span v-if="e.selected" class="pill green">{{ tt('включено') }}</span><span v-else class="muted">{{ tt('не включено') }}</span></td>
                   </tr>
                 </tbody>
               </table>
@@ -179,29 +179,29 @@
       <ApprovalPanel data-focus="approval" :campaign-id="c.id" :etag="etag" :view="approval" :price-list="c.price_list ?? null" :network-totals="c.network_totals ?? null" :base-no="c.link?.base ? campaignNo(c.link.base.number) : ''" @changed="onApprovalChanged" @new-version="editorOpen = true" />
       <CommentsPanel data-focus="comments" :campaign-id="c.id" />
       <div class="panel">
-        <div class="panelHead"><div class="panelTitle">История</div></div>
+        <div class="panelHead"><div class="panelTitle">{{ tt('История') }}</div></div>
         <div class="panelBody">
           <!-- Последние события, остальное — по кнопке, без прокрутки внутри блока (решение Сергея 10.12.2026). -->
           <ul class="timeline">
             <template v-for="(e, i) in shownEvents" :key="e.id">
               <!-- Встреча, звонок, письмо: итог уже есть в «Работе с сетью» — здесь строка без повтора текста, клик ведёт к ней. -->
               <li v-if="e.kind === 'ACTIVITY_DONE'" class="clickRow" :class="{ first: i === 0 }" role="button" tabindex="0"
-                  :title="'Итог — в «Работе с сетью»'" @click="toNetwork" @keydown.enter.prevent="toNetwork" @keydown.space.prevent="toNetwork">
+                  :title="tt('Итог — в «Работе с сетью»')" @click="toNetwork" @keydown.enter.prevent="toNetwork" @keydown.space.prevent="toNetwork">
                 <time>{{ fmtTime(e.at) }}</time>
                 <strong>{{ eventTitle(e) }}</strong>
-                <span>{{ e.actor_name ?? 'Система' }} · итог в «Работе с сетью»</span>
+                <span>{{ tt('{p0} · итог в «Работе с сетью»', { p0: e.actor_name ?? tt('Система') }) }}</span>
               </li>
               <li v-else :class="{ first: i === 0 }">
                 <time>{{ fmtTime(e.at) }}</time>
                 <strong>{{ eventTitle(e) }}</strong>
-                <span>{{ e.actor_name ?? 'Система' }}</span>
+                <span>{{ e.actor_name ?? tt('Система') }}</span>
                 <span v-if="e.comment" class="comment">{{ e.comment }}</span>
               </li>
             </template>
           </ul>
           <button v-if="c.events.length > HISTORY_SHOWN" class="tdBtn compact historyMore" :class="{ open: historyOpen }" :aria-expanded="historyOpen" @click="historyOpen = !historyOpen">
             <Icon id="chevron-down" :size="15" />
-            <span>{{ historyOpen ? 'Свернуть историю' : `Вся история · ${c.events.length}` }}</span>
+            <span>{{ historyOpen ? tt('Свернуть историю') : tt('Вся история · {events}', { events: c.events.length }) }}</span>
           </button>
         </div>
       </div>
@@ -216,17 +216,17 @@
     <q-dialog v-if="cancelDlg" :model-value="true" persistent @hide="cancelDlg = false">
       <div class="q-card tdDialog narrow">
         <div class="dlgHead">
-          <div><div class="dlgTitle">Отменить кампанию</div><div class="dlgSub">Кампания останется в истории со статусом «Отменена». Восстановить её нельзя — при необходимости создайте новую.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+          <div><div class="dlgTitle">{{ tt('Отменить кампанию') }}</div><div class="dlgSub">{{ tt('Кампания останется в истории со статусом «Отменена». Восстановить её нельзя — при необходимости создайте новую.') }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button>
         </div>
         <div class="dlgBody">
-          <label class="fieldLabel" for="cn-reason">Причина<span class="req">*</span></label>
-          <q-input for="cn-reason" v-model="reason" type="textarea" autogrow outlined dense maxlength="2000" aria-label="Причина отмены" hide-bottom-space autofocus />
+          <label class="fieldLabel" for="cn-reason">{{ tt('Причина') }}<span class="req">*</span></label>
+          <q-input for="cn-reason" v-model="reason" type="textarea" autogrow outlined dense maxlength="2000" :aria-label="tt('Причина отмены')" hide-bottom-space autofocus />
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
         <div class="dlgFoot">
-          <button v-close-popup class="tdBtn">Не отменять</button>
-          <button class="tdBtn primary" :disabled="busy || !reason.trim()" @click="move('CANCEL', reason)">Отменить кампанию</button>
+          <button v-close-popup class="tdBtn">{{ tt('Не отменять') }}</button>
+          <button class="tdBtn primary" :disabled="busy || !reason.trim()" @click="move('CANCEL', reason)">{{ tt('Отменить кампанию') }}</button>
         </div>
       </div>
     </q-dialog>
@@ -234,7 +234,7 @@
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { cur } from '../store';
 import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
@@ -278,7 +278,7 @@ const stageDoc = ref<'CONFIRM' | 'FINALIZE' | null>(null);
 const docUrl = (id: string) => api.url(`${base()}/campaigns/${props.id}/documents/${id}/file`);
 async function afterStageDoc(stage: string) {
   stageDoc.value = null;
-  $q.notify({ type: 'positive', message: `Этап: ${STAGE_LABEL[stage]}` });
+  $q.notify({ type: 'positive', message: tt('Этап: {p0}', { p0: STAGE_LABEL[stage] }) });
   await Promise.all([load(), loadDocs()]);
 }
 async function loadApproval() {
@@ -287,14 +287,14 @@ async function loadApproval() {
 const onApprovalChanged = () => Promise.all([load(), loadApproval(), refreshPending()]);
 type Metric = 'investment' | 'turnover' | 'roi';
 const metric = ref<Metric>('investment');
-const metrics: { key: Metric; label: string }[] = [{ key: 'investment', label: 'Инвестиции' }, { key: 'turnover', label: 'Оборот' }, { key: 'roi', label: 'ROI' }];
+const metrics: { key: Metric; label: string }[] = [{ key: 'investment', label: tt('Инвестиции') }, { key: 'turnover', label: tt('Оборот') }, { key: 'roi', label: 'ROI' }];
 function vsPrior(m: 'investment' | 'turnover') {
   const p = version.value?.totals.prior;
   const base = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
-  if (!base) return 'нет факта прошлого периода';
+  if (!base) return tt('нет факта прошлого периода');
   const cw = version.value!.compare_with;
   const cur = version.value!.totals.compare ?? version.value!.totals;
-  return `${fmtDelta(deltaPct(cur[m], base))} к факту ${version.value!.prior_label}${cw ? ` вместе с ${campaignNo(cw.number)}` : ''}`;
+  return tt('{p0} к факту {p1}{p2}', { p0: fmtDelta(deltaPct(cur[m], base)), p1: version.value!.prior_label, p2: cw ? tt(' вместе с {p0}', { p0: campaignNo(cw.number) }) : '' });
 }
 async function loadVersions() {
   versions.value = (await api.get<{ items: VersionSummary[] }>(`${base()}/campaigns/${props.id}/versions`)).items;
@@ -309,10 +309,10 @@ async function loadDocs() {
 const onDocsChanged = () => Promise.all([loadDocs(), load(), loadApproval()]);
 async function afterVersion(n: number, info?: { stage: string; tolerance: { within: boolean; reason: string } | null }) {
   editorOpen.value = false;
-  $q.notify({ type: 'positive', message: `Версия ${n} сохранена` });
+  $q.notify({ type: 'positive', message: tt('Версия {n} сохранена', { n: n }) });
   if (info?.tolerance) $q.notify({ type: info.tolerance.within ? 'info' : 'warning', timeout: 8000, message: info.tolerance.within
-    ? `Версия ${n} сохранена. Изменения в пределах допусков — кампания осталась согласованной, согласующие получили уведомление.`
-    : `Версия ${n} сохранена, согласование сброшено. Отправьте кампанию на согласование заново.` });
+    ? tt('Версия {n} сохранена. Изменения в пределах допусков — кампания осталась согласованной, согласующие получили уведомление.', { n: n })
+    : tt('Версия {n} сохранена, согласование сброшено. Отправьте кампанию на согласование заново.', { n: n }) });
   await Promise.all([load(), loadVersions(), loadDocs(), loadApproval()]);
 }
 
@@ -324,11 +324,11 @@ const coveredMe = computed(() => (c.value && c.value.owner.id === state.me?.user
 /** «Что изменилось» к предыдущей версии: суммы, ROI и бренды — считает сервер, здесь только текст. */
 const signedPct = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })} %`;
 function changeLines(v: VersionSummary): string[] {
-  if (v.first || !v.changes) return ['первая версия'];
+  if (v.first || !v.changes) return [tt('первая версия')];
   const ch = v.changes, sums: string[] = [], out: string[] = [];
-  if (ch.investment_pct) sums.push(`инвестиции ${signedPct(ch.investment_pct)}`);
-  if (ch.turnover_pct === -100) sums.push('оборот не указан');
-  else if (ch.turnover_pct) sums.push(`оборот ${signedPct(ch.turnover_pct)}`);
+  if (ch.investment_pct) sums.push(tt('инвестиции {p0}', { p0: signedPct(ch.investment_pct) }));
+  if (ch.turnover_pct === -100) sums.push(tt('оборот не указан'));
+  else if (ch.turnover_pct) sums.push(tt('оборот {p0}', { p0: signedPct(ch.turnover_pct) }));
   if (sums.length) out.push(sums.join(' · '));
   if (ch.roi_from !== null && ch.roi_to !== null && fmtRoi(ch.roi_from) !== fmtRoi(ch.roi_to)) out.push(`ROI ${fmtRoi(ch.roi_from)} → ${fmtRoi(ch.roi_to)}`);
   // Длинный список брендов сокращается: три названия и «ещё N».
@@ -336,11 +336,11 @@ function changeLines(v: VersionSummary): string[] {
     const total = names.length + hidden;
     if (!total) return;
     const shown = names.slice(0, 3), rest = total - shown.length;
-    out.push(`${label}: ${[...shown, ...(rest ? [`${shown.length ? 'ещё ' : ''}${rest} ${plural(rest, 'бренд', 'бренда', 'брендов')}`] : [])].join(', ')}`);
+    out.push(`${label}: ${[...shown, ...(rest ? [`${shown.length ? tt('ещё ') : ''}${rest} ${plural(rest, 'бренд', 'бренда', 'брендов')}`] : [])].join(', ')}`);
   };
-  brands('добавлены', ch.added, ch.hidden_added);
-  brands('убраны', ch.removed, ch.hidden_removed);
-  return out.length ? out : ['суммы и бренды без изменений'];
+  brands(tt('добавлены'), ch.added, ch.hidden_added);
+  brands(tt('убраны'), ch.removed, ch.hidden_removed);
+  return out.length ? out : [tt('суммы и бренды без изменений')];
 }
 // Кнопка отмены в шапке — тому, кто действует за КАМа: самому КАМу, его заместителю, а пока сеть без КАМа — ведущему.
 const isOwner = computed(() => !!c.value && (c.value.owner.id === state.me?.user_id || !c.value.owner.id || Boolean(covering.value)));
@@ -354,9 +354,9 @@ const currentIndex = computed(() => {
   }
   return STAGES.indexOf(s as never);
 });
-const splitText = computed(() => ({ MONTH: 'месяцам', QUARTER: 'кварталам', FOUR_MONTHS: 'периодам по четыре месяца', HALF_YEAR: 'полугодиям', WHOLE: 'периоду' } as Record<string, string>)[c.value?.type.period_split ?? 'QUARTER']);
+const splitText = computed(() => ({ MONTH: tt('месяцам'), QUARTER: tt('кварталам'), FOUR_MONTHS: tt('периодам по четыре месяца'), HALF_YEAR: tt('полугодиям'), WHOLE: tt('периоду') } as Record<string, string>)[c.value?.type.period_split ?? 'QUARTER']);
 
-const CHANGE_TEXT = (p: any) => (p?.changes?.length ? `Изменены: ${p.changes.join(', ')}` : 'Изменены реквизиты');
+const CHANGE_TEXT = (p: any) => (p?.changes?.length ? tt('Изменены: {p0}', { p0: p.changes.join(', ') }) : tt('Изменены реквизиты'));
 /** «Передать в договоры» (§6.5): мастер импорта основной системы открывается в той же вкладке или переходом платформы. */
 function transfer() {
   const url = c.value?.transfer_url;
@@ -373,21 +373,21 @@ function toNetwork() {
 }
 
 function eventTitle(e: Campaign['events'][number]) {
-  if (e.kind === 'CREATED') return 'Кампания создана';
+  if (e.kind === 'CREATED') return tt('Кампания создана');
   if (e.kind === 'UPDATED') return CHANGE_TEXT(e.payload);
-  if (e.kind === 'VERSION_CREATED') return `Версия ${e.payload?.number}${e.payload?.side === 'NETWORK' ? ' (ответ сети)' : ''}: ${fmtShort(e.payload?.total_investment)} инвестиций`;
-  if (e.kind === 'DOCUMENT_UPLOADED') return `Загружен документ «${e.payload?.file_name}»`;
-  if (e.kind === 'CONTRACT_LINKED') return `Создан договор${e.payload?.number ? ` № ${e.payload.number}` : ''} из файла «${e.payload?.file_name}»`;
-  if (e.kind === 'CONTRACT_UNLINKED') return `Связь с договором${e.payload?.number ? ` № ${e.payload.number}` : ''} отменена`;
-  if (e.kind === 'DOCUMENT_ARCHIVED') return `Документ «${e.payload?.file_name}» в архиве`;
-  if (e.kind === 'APPROVAL_SUBMITTED') return `Отправлено на согласование: версия ${e.payload?.number ?? e.payload?.version}, маршрут «${e.payload?.template}»`;
-  if (e.kind === 'APPROVAL_DECISION' && e.payload?.at_submit) return `Согласовано при отправке: шаг «${e.payload?.title}»`;
-  if (e.kind === 'APPROVAL_DECISION') return `${e.payload?.decision === 'REJECT' ? 'Отклонено' : 'Согласовано'}: шаг «${e.payload?.title}»${e.payload?.for_user_name ? ` (за ${e.payload.for_user_name})` : ''}`;
-  if (e.kind === 'APPROVAL_WITHDRAWN') return 'Отправка отозвана с согласования';
-  if (e.kind === 'DECISION_REVOKED') return `Согласование шага «${e.payload?.step}» отменено — шаг снова на решении`;
-  if (e.kind === 'VERSION_WITHIN_TOLERANCE') return `Версия ${e.payload?.number} после согласования — в пределах допусков, кампания осталась согласованной`;
-  if (e.kind === 'PRICE_LIST_CHANGED') return `Справочник цен с версии ${e.payload?.number}: «${e.payload?.to}»${e.payload?.to_main ? '' : ' (не основной)'}${e.payload?.from ? `, был «${e.payload.from}»` : ''}`;
-  if (e.kind === 'ACTIVITY_DONE') return `${e.payload?.kind_label ?? 'Активность'} с сетью`;
+  if (e.kind === 'VERSION_CREATED') return tt('Версия {number}{p0}: {p1} инвестиций', { number: e.payload?.number, p0: e.payload?.side === 'NETWORK' ? tt(' (ответ сети)') : '', p1: fmtShort(e.payload?.total_investment) });
+  if (e.kind === 'DOCUMENT_UPLOADED') return tt('Загружен документ «{file_name}»', { file_name: e.payload?.file_name });
+  if (e.kind === 'CONTRACT_LINKED') return tt('Создан договор{p0} из файла «{file_name}»', { p0: e.payload?.number ? ` № ${e.payload.number}` : '', file_name: e.payload?.file_name });
+  if (e.kind === 'CONTRACT_UNLINKED') return tt('Связь с договором{p0} отменена', { p0: e.payload?.number ? ` № ${e.payload.number}` : '' });
+  if (e.kind === 'DOCUMENT_ARCHIVED') return tt('Документ «{file_name}» в архиве', { file_name: e.payload?.file_name });
+  if (e.kind === 'APPROVAL_SUBMITTED') return tt('Отправлено на согласование: версия {p0}, маршрут «{template}»', { p0: e.payload?.number ?? e.payload?.version, template: e.payload?.template });
+  if (e.kind === 'APPROVAL_DECISION' && e.payload?.at_submit) return tt('Согласовано при отправке: шаг «{title}»', { title: e.payload?.title });
+  if (e.kind === 'APPROVAL_DECISION') return tt('{p0}: шаг «{title}»{p1}', { p0: e.payload?.decision === 'REJECT' ? tt('Отклонено') : tt('Согласовано'), title: e.payload?.title, p1: e.payload?.for_user_name ? tt(' (за {for_user_name})', { for_user_name: e.payload.for_user_name }) : '' });
+  if (e.kind === 'APPROVAL_WITHDRAWN') return tt('Отправка отозвана с согласования');
+  if (e.kind === 'DECISION_REVOKED') return tt('Согласование шага «{step}» отменено — шаг снова на решении', { step: e.payload?.step });
+  if (e.kind === 'VERSION_WITHIN_TOLERANCE') return tt('Версия {number} после согласования — в пределах допусков, кампания осталась согласованной', { number: e.payload?.number });
+  if (e.kind === 'PRICE_LIST_CHANGED') return tt('Справочник цен с версии {number}: «{to}»{p0}{p1}', { number: e.payload?.number, to: e.payload?.to, p0: e.payload?.to_main ? '' : tt(' (не основной)'), p1: e.payload?.from ? tt(', был «{from}»', { from: e.payload.from }) : '' });
+  if (e.kind === 'ACTIVITY_DONE') return tt('{p0} с сетью', { p0: e.payload?.kind_label ?? tt('Активность') });
   if (e.kind === 'STAGE') return `${STAGE_LABEL[e.from_stage ?? ''] ?? ''} → ${STAGE_LABEL[e.to_stage ?? ''] ?? ''}`;
   return e.kind;
 }
@@ -401,7 +401,7 @@ async function load() {
     setCrumb(`${r.data.network.name} — ${r.data.title}`);
     announceTitle(`${r.data.network.name} — ${r.data.title}`);
   } catch (e) {
-    error.value = e instanceof ApiError && e.status === 404 ? 'Кампания не найдена или недоступна в вашей роли.' : (e as Error).message;
+    error.value = e instanceof ApiError && e.status === 404 ? tt('Кампания не найдена или недоступна в вашей роли.') : (e as Error).message;
   } finally {
     loading.value = false;
   }
@@ -411,7 +411,7 @@ async function move(action: string, comment?: string) {
   const r = await run(() => api.post(`${base()}/campaigns/${props.id}/transitions`, { action, comment }, etag.value));
   if (r) {
     cancelDlg.value = false;
-    $q.notify({ type: 'positive', message: action === 'CANCEL' ? 'Кампания отменена' : `Этап: ${STAGE_LABEL[r.data.stage]}` });
+    $q.notify({ type: 'positive', message: action === 'CANCEL' ? tt('Кампания отменена') : tt('Этап: {p0}', { p0: STAGE_LABEL[r.data.stage] }) });
     await Promise.all([load(), loadApproval()]);
   } else if (err.message && !cancelDlg.value) {
     $q.notify({ type: 'negative', message: err.message });
@@ -422,7 +422,7 @@ async function move(action: string, comment?: string) {
 async function afterSave(warnings: { message: string }[]) {
   editDlg.value = false;
   for (const w of warnings) $q.notify({ type: 'warning', message: w.message, timeout: 6000 });
-  $q.notify({ type: 'positive', message: 'Изменения сохранены' });
+  $q.notify({ type: 'positive', message: tt('Изменения сохранены') });
   await load();
 }
 

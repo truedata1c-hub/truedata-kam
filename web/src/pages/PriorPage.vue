@@ -2,22 +2,22 @@
   <div>
     <div class="pageHead">
       <div style="flex: 1">
-        <div class="pageTitle">Данные прошлого года</div>
-        <div class="note">План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются кампании следующего года: для кампаний {{ thisYear + 1 }} года загрузите {{ thisYear }} год. Согласующий видит отклонения. Позже данные будут приходить из {{ cur.product }} автоматически.</div>
+        <div class="pageTitle">{{ tt('Данные прошлого года') }}</div>
+        <div class="note">{{ tt('План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются кампании следующего года: для кампаний {p0} года загрузите {thisYear} год. Согласующий видит отклонения. Позже данные будут приходить из {product} автоматически.', { p0: thisYear + 1, thisYear: thisYear, product: cur.product }) }}</div>
       </div>
     </div>
     <div class="toolbar" style="margin-bottom: 12px">
-      <TdSelect v-model="year" :options="yearOptions" aria-label="Год" style="width: 140px" />
-      <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel {{ year }}</span></a>
-      <button class="tdBtn primary" :disabled="uploading" @click="fileInput?.click()"><q-spinner v-if="uploading" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить {{ year }}</span></button>
+      <TdSelect v-model="year" :options="yearOptions" :aria-label="tt('Год')" style="width: 140px" />
+      <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>{{ tt('Шаблон Excel {year}', { year: year }) }}</span></a>
+      <button class="tdBtn primary" :disabled="uploading" @click="fileInput?.click()"><q-spinner v-if="uploading" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>{{ tt('Загрузить {year}', { year: year }) }}</span></button>
       <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
-      <span class="note">Загрузка заменяет все данные выбранного года; при ошибках ничего не меняется. При структуре условий «строки по SKU» шаблон — по SKU с упаковками, бренды считаются суммой.</span>
+      <span class="note">{{ tt('Загрузка заменяет все данные выбранного года; при ошибках ничего не меняется. При структуре условий «строки по SKU» шаблон — по SKU с упаковками, бренды считаются суммой.') }}</span>
     </div>
     <div v-if="issues.length" class="banner error" style="margin-bottom: 12px">
       <Icon id="alert-triangle" :size="15" />
       <div><b>{{ issuesTitle }}</b>
-        <div v-for="(i, n) in issues.slice(0, 15)" :key="n">{{ i.row ? `строка ${i.row}${i.column ? `, ${i.column}` : ''}: ` : '' }}{{ i.message }}</div>
-        <div v-if="issues.length > 15">…и ещё {{ issues.length - 15 }}</div></div>
+        <div v-for="(i, n) in issues.slice(0, 15)" :key="n">{{ i.row ? tt('строка {row}{p0}: ', { row: i.row, p0: i.column ? `, ${i.column}` : '' }) : '' }}{{ i.message }}</div>
+        <div v-if="issues.length > 15">{{ tt('…и ещё {p0}', { p0: issues.length - 15 }) }}</div></div>
     </div>
     <div v-if="report" class="banner info importReport" style="margin-bottom: 12px">
       <Icon :id="report.changes_total || !report.replaced ? 'check-circle' : 'info-circle'" :size="15" />
@@ -26,36 +26,36 @@
         <div>{{ reportText }}</div>
         <template v-if="report.changes_total">
           <button class="tdBtn compact" style="margin-top: 6px" @click="showChanges = !showChanges">
-            <Icon :id="showChanges ? 'chevron-up' : 'chevron-down'" :size="13" /> {{ showChanges ? 'Скрыть изменения' : `Показать изменения · ${changesLabel}` }}</button>
+            <Icon :id="showChanges ? 'chevron-up' : 'chevron-down'" :size="13" /> {{ showChanges ? tt('Скрыть изменения') : tt('Показать изменения · {changesLabel}', { changesLabel: changesLabel }) }}</button>
           <table v-if="showChanges" class="miniTable changes">
-            <thead><tr><th>Сеть · бренд</th><th>Квартал</th><th>Показатель</th><th class="num">Было, {{ cur.sign }}</th><th class="num">Стало, {{ cur.sign }}</th></tr></thead>
+            <thead><tr><th>{{ tt('Сеть · бренд') }}</th><th>{{ tt('Квартал') }}</th><th>{{ tt('Показатель') }}</th><th class="num">{{ tt('Было, {sign}', { sign: cur.sign }) }}</th><th class="num">{{ tt('Стало, {sign}', { sign: cur.sign }) }}</th></tr></thead>
             <tbody>
               <tr v-for="(c, i) in report.changes" :key="i">
                 <td>{{ c.network }} · {{ c.brand }}</td>
-                <td>{{ c.quarter }} кв.</td>
+                <td>{{ tt('{quarter} кв.', { quarter: c.quarter }) }}</td>
                 <template v-if="c.kind === 'changed'">
                   <td>{{ METRIC[c.metric!] }}</td>
                   <td class="num muted">{{ fmtFull(c.before) }}</td>
                   <td class="num"><b>{{ fmtFull(c.after) }}</b></td>
                 </template>
-                <td v-else colspan="3" :class="c.kind === 'added' ? 'added' : 'removed'">{{ c.kind === 'added' ? 'Новая строка' : 'Строки нет в файле — удалена' }}</td>
+                <td v-else colspan="3" :class="c.kind === 'added' ? 'added' : 'removed'">{{ c.kind === 'added' ? tt('Новая строка') : tt('Строки нет в файле — удалена') }}</td>
               </tr>
             </tbody>
           </table>
-          <div v-if="showChanges && report.changes_total > report.changes.length" class="muted" style="margin-top: 4px">Показаны первые {{ report.changes.length }} из {{ report.changes_total }}.</div>
+          <div v-if="showChanges && report.changes_total > report.changes.length" class="muted" style="margin-top: 4px">{{ tt('Показаны первые {changes} из {changes_total}.', { changes: report.changes.length, changes_total: report.changes_total }) }}</div>
         </template>
       </div>
     </div>
     <div class="miniWrap">
       <table class="miniTable priorTable">
-        <thead><tr><th>Сеть</th><th class="num">Брендов</th><th class="num">План инвестиций</th><th class="num">Факт инвестиций</th><th class="num">План оборота</th><th class="num">Факт оборота</th><th class="num">Выполнение</th><th class="num">ROI факт</th></tr></thead>
+        <thead><tr><th>{{ tt('Сеть') }}</th><th class="num">{{ tt('Брендов') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт инвестиций') }}</th><th class="num">{{ tt('План оборота') }}</th><th class="num">{{ tt('Факт оборота') }}</th><th class="num">{{ tt('Выполнение') }}</th><th class="num">{{ tt('ROI факт') }}</th></tr></thead>
         <tbody>
           <template v-for="n in data?.networks ?? []" :key="n.network_id">
             <tr class="netRow" :class="{ open: open.has(n.network_id) }" tabindex="0" :aria-expanded="open.has(n.network_id)"
                 @click="toggle(n.network_id)" @keydown.enter.prevent="toggle(n.network_id)" @keydown.space.prevent="toggle(n.network_id)">
               <td><span class="netName"><Icon :id="open.has(n.network_id) ? 'chevron-down' : 'chevron-right'" :size="14" class="chev" />{{ n.network }}
-                <span v-if="touchedNets.has(n.network_id)" class="dot" title="Изменено последней загрузкой"></span>
-                <span v-if="gapBrands(n.network_id)" class="pill amber gap" :title="`Брендов с неполными кварталами: ${gapBrands(n.network_id)}`">неполные кварталы</span></span></td>
+                <span v-if="touchedNets.has(n.network_id)" class="dot" :title="tt('Изменено последней загрузкой')"></span>
+                <span v-if="gapBrands(n.network_id)" class="pill amber gap" :title="tt('Брендов с неполными кварталами: {p0}', { p0: gapBrands(n.network_id) })">{{ tt('неполные кварталы') }}</span></span></td>
               <td class="num">{{ n.brands }}</td>
               <td class="num">{{ fmtShort(n.plan_investment) }}</td>
               <td class="num">{{ fmtShort(n.fact_investment) }}</td>
@@ -69,8 +69,8 @@
                 <tr class="brandRow" :class="{ open: openBrands.has(bk(b)) }" tabindex="0" :aria-expanded="openBrands.has(bk(b))"
                     @click="toggleBrand(bk(b))" @keydown.enter.prevent="toggleBrand(bk(b))" @keydown.space.prevent="toggleBrand(bk(b))">
                   <td><span class="brandName"><Icon :id="openBrands.has(bk(b)) ? 'chevron-down' : 'chevron-right'" :size="13" class="chev" />{{ b.brand }}
-                    <span v-if="touched.has(bk(b))" class="dot" title="Изменено последней загрузкой"></span>
-                    <span v-if="qCount(b) < 4" class="pill amber gap" :title="`Заполнены не все кварталы: ${qCount(b)} из 4`">{{ qCount(b) }} из 4 кв.</span></span></td>
+                    <span v-if="touched.has(bk(b))" class="dot" :title="tt('Изменено последней загрузкой')"></span>
+                    <span v-if="qCount(b) < 4" class="pill amber gap" :title="tt('Заполнены не все кварталы: {p0} из 4', { p0: qCount(b) })">{{ tt('{p0} из 4 кв.', { p0: qCount(b) }) }}</span></span></td>
                   <td></td>
                   <td class="num">{{ fmtShort(b.plan_investment) }}</td>
                   <td class="num">{{ fmtShort(b.fact_investment) }}</td>
@@ -81,7 +81,7 @@
                 </tr>
                 <template v-if="openBrands.has(bk(b))">
                   <tr v-for="q in quartersOf(b)" :key="q.quarter" class="quarterRow">
-                    <td><span class="quarterName">{{ QUARTER[q.quarter] }} кв.<span v-if="touched.has(`${bk(b)}|${q.quarter}`)" class="dot" title="Изменено последней загрузкой"></span></span></td>
+                    <td><span class="quarterName">{{ tt('{p0} кв.', { p0: QUARTER[q.quarter] }) }}<span v-if="touched.has(`${bk(b)}|${q.quarter}`)" class="dot" :title="tt('Изменено последней загрузкой')"></span></span></td>
                     <td></td>
                     <template v-if="q.row">
                       <td class="num">{{ fmtShort(q.row.plan_investment) }}</td>
@@ -91,20 +91,20 @@
                       <td class="num">{{ execution(q.row) }}</td>
                       <td class="num">{{ roiOf(q.row) }}</td>
                     </template>
-                    <td v-else colspan="6" class="noData">нет данных</td>
+                    <td v-else colspan="6" class="noData">{{ tt('нет данных') }}</td>
                   </tr>
                   <!-- Год загружен по SKU (v0.8.10): SKU бренда за год; под оборотом — упаковки, выполнение — в упаковках. -->
                   <template v-if="skusOf(b).length">
-                    <tr class="skuHead"><td colspan="8">По SKU · {{ skusOf(b).length }}</td></tr>
+                    <tr class="skuHead"><td colspan="8">{{ tt('По SKU · {p0}', { p0: skusOf(b).length }) }}</td></tr>
                     <tr v-for="k in skusOf(b)" :key="k.sku_id" class="skuRow">
                       <td><span class="skuName">{{ k.sku }}<span v-if="k.code" class="muted"> · {{ k.code }}</span>
-                        <span v-if="k.quarters < 4" class="pill amber gap" :title="`Заполнены не все кварталы: ${k.quarters} из 4`">{{ k.quarters }} из 4 кв.</span></span></td>
+                        <span v-if="k.quarters < 4" class="pill amber gap" :title="tt('Заполнены не все кварталы: {quarters} из 4', { quarters: k.quarters })">{{ tt('{quarters} из 4 кв.', { quarters: k.quarters }) }}</span></span></td>
                       <td></td>
                       <td class="num">{{ fmtShort(k.plan_investment) }}</td>
                       <td class="num">{{ fmtShort(k.fact_investment) }}</td>
-                      <td class="num">{{ fmtShort(k.plan_turnover) }}<div v-if="k.plan_qty !== null" class="cellSub">{{ fmtQty(k.plan_qty) }} уп.</div></td>
-                      <td class="num">{{ fmtShort(k.fact_turnover) }}<div v-if="k.fact_qty !== null" class="cellSub">{{ fmtQty(k.fact_qty) }} уп.</div></td>
-                      <td class="num">{{ k.plan_qty && k.fact_qty !== null ? `${fmtPct(k.fact_qty / k.plan_qty * 100)} уп.` : execution(k) }}</td>
+                      <td class="num">{{ fmtShort(k.plan_turnover) }}<div v-if="k.plan_qty !== null" class="cellSub">{{ tt('{p0} уп.', { p0: fmtQty(k.plan_qty) }) }}</div></td>
+                      <td class="num">{{ fmtShort(k.fact_turnover) }}<div v-if="k.fact_qty !== null" class="cellSub">{{ tt('{p0} уп.', { p0: fmtQty(k.fact_qty) }) }}</div></td>
+                      <td class="num">{{ k.plan_qty && k.fact_qty !== null ? tt('{p0} уп.', { p0: fmtPct(k.fact_qty / k.plan_qty * 100) }) : execution(k) }}</td>
                       <td class="num">{{ roiOf(k) }}</td>
                     </tr>
                   </template>
@@ -112,7 +112,7 @@
               </template>
             </template>
           </template>
-          <tr v-if="data && !data.networks.length"><td colspan="8" class="muted">За {{ year }} год данных нет. Скачайте шаблон, заполните и загрузите.</td></tr>
+          <tr v-if="data && !data.networks.length"><td colspan="8" class="muted">{{ tt('За {year} год данных нет. Скачайте шаблон, заполните и загрузите.', { year: year }) }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -120,7 +120,7 @@
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { cur } from '../store';
 const thisYear = new Date().getFullYear();
 import { computed, onMounted, ref, watch } from 'vue';
@@ -143,7 +143,7 @@ interface Summary {
   skus?: ({ network_id: string; brand_id: string; sku_id: string; sku: string; code: string | null; plan_qty: number | null; fact_qty: number | null; quarters: number } & Sums)[];
   last_import: Report | null;
 }
-const METRIC: Record<Metric, string> = { plan_investment: 'План инвестиций', fact_investment: 'Факт инвестиций', plan_turnover: 'План оборота', fact_turnover: 'Факт оборота' };
+const METRIC: Record<Metric, string> = { plan_investment: tt('План инвестиций'), fact_investment: tt('Факт инвестиций'), plan_turnover: tt('План оборота'), fact_turnover: tt('Факт оборота') };
 const $q = useQuasar();
 const data = ref<Summary | null>(null);
 const year = ref(String(new Date().getFullYear() - 1));
@@ -164,7 +164,7 @@ const touched = computed(() => {
 });
 const touchedNets = computed(() => new Set([...touched.value].map((k) => k.split('|')[0]!)));
 const nfFull = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 2 });
-const fmtFull = (v: number | null) => (v === null ? 'пусто' : nfFull.format(v));
+const fmtFull = (v: number | null) => (v === null ? tt('пусто') : nfFull.format(v));
 const plural = (n: number, one: string, few: string, many: string) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 // В списке изменений: по записи на каждое изменённое значение и на каждую добавленную или удалённую строку.
 const changesLabel = computed(() => {
@@ -173,15 +173,15 @@ const changesLabel = computed(() => {
   const parts = [];
   if (values) parts.push(`${values} ${plural(values, 'значение', 'значения', 'значений')}`);
   if (rows) parts.push(`${rows} ${plural(rows, 'строка', 'строки', 'строк')}`);
-  return parts.join(' и ');
+  return parts.join(tt(' и '));
 });
-const reportTitle = computed(() => (report.value?.at ? 'Последняя загрузка' : 'Загрузка завершена'));
+const reportTitle = computed(() => (report.value?.at ? tt('Последняя загрузка') : tt('Загрузка завершена')));
 const reportText = computed(() => {
   const r = report.value!;
   const rows = `${r.rows} ${plural(r.rows, 'строка', 'строки', 'строк')}`;
-  if (!r.replaced) return `Загружено ${rows}. Раньше данных за ${r.year} год не было.`;
-  if (!r.changes_total) return `Загружено ${rows}. Данные не изменились — файл совпадает с загруженным ранее.`;
-  return `Загружено ${rows}: изменено строк — ${r.changed_rows}, добавлено — ${r.added}, удалено — ${r.removed}. Затронутые сети, бренды и кварталы отмечены точкой.`;
+  if (!r.replaced) return tt('Загружено {rows}. Раньше данных за {year} год не было.', { rows: rows, year: r.year });
+  if (!r.changes_total) return tt('Загружено {rows}. Данные не изменились — файл совпадает с загруженным ранее.', { rows: rows });
+  return tt('Загружено {rows}: изменено строк — {changed_rows}, добавлено — {added}, удалено — {removed}. Затронутые сети, бренды и кварталы отмечены точкой.', { rows: rows, changed_rows: r.changed_rows, added: r.added, removed: r.removed });
 });
 function toggle(id: string) { const s = new Set(open.value); if (!s.delete(id)) s.add(id); open.value = s; }
 const brandsOf = (id: string) => data.value?.brands.filter((b) => b.network_id === id) ?? [];
@@ -220,7 +220,7 @@ async function onFile(e: Event) {
     form.append('file', f);
     const r = await api.upload<Report>(`${base()}/prior-periods/import`, form);
     // Загрузка по SKU (ТЗ v0.3): строки брендов посчитаны суммой SKU.
-    $q.notify({ type: 'positive', message: r.data.sku_rows ? `Загружено строк SKU: ${r.data.sku_rows}; по брендам — ${r.data.rows}` : `Загружено строк: ${r.data.rows}` });
+    $q.notify({ type: 'positive', message: r.data.sku_rows ? tt('Загружено строк SKU: {sku_rows}; по брендам — {rows}', { sku_rows: r.data.sku_rows, rows: r.data.rows }) : tt('Загружено строк: {rows}', { rows: r.data.rows }) });
     await load();
     // Сразу после загрузки — список изменений открыт, затронутые сети развёрнуты.
     showChanges.value = r.data.changes_total > 0;
@@ -236,7 +236,7 @@ async function onFile(e: Event) {
 }
 watch(year, () => { issues.value = []; open.value = new Set(); openBrands.value = new Set(); showChanges.value = false; void load(); });
 onMounted(async () => {
-  announceTitle('Данные прошлого года');
+  announceTitle(tt('Данные прошлого года'));
   const first = await api.get<Summary>(`${base()}/prior-periods`);
   year.value = String(first.year);
   data.value = first;

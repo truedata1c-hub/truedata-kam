@@ -5,75 +5,74 @@
     <div class="q-card editorCard">
       <div class="dlgHead">
         <div>
-          <div class="dlgTitle">Новая версия предложения · {{ title }}</div>
-          <div class="dlgSub">{{ subtitle }} {{ draft?.base_number ? `Основа — версия ${draft.base_number}; после сохранения версию нельзя изменить.` : 'После сохранения версию нельзя изменить.' }}</div>
+          <div class="dlgTitle">{{ tt('Новая версия предложения · {title}', { title: title }) }}</div>
+          <div class="dlgSub">{{ subtitle }} {{ draft?.base_number ? tt('Основа — версия {base_number}; после сохранения версию нельзя изменить.', { base_number: draft.base_number }) : tt('После сохранения версию нельзя изменить.') }}</div>
         </div>
         <div class="spacer" />
-        <button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button>
+        <button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button>
       </div>
 
       <div v-if="!draft" class="dlgBody"><q-spinner size="24px" /></div>
       <div v-else class="dlgBody editorBody">
         <div class="kpiGrid" style="grid-template-columns: repeat(4, minmax(0, 1fr))">
-          <div class="kpi"><div class="kpiLabel">Инвестиции</div><div class="kpiValue">{{ fmtShort(totals.investment) }}</div><div class="kpiSub">{{ priorSub('investment') }}</div></div>
-          <div class="kpi"><div class="kpiLabel">Ожидаемый оборот</div><div class="kpiValue">{{ fmtShort(totals.turnover) }}</div><div class="kpiSub">{{ priorSub('turnover') }}</div></div>
-          <div class="kpi"><div class="kpiLabel">ROI (оборот на 1 {{ cur.sign }} инвестиций)</div><div class="kpiValue">{{ fmtRoi(roiOfMoney(totals.investment, totals.turnover)) }}</div><div class="kpiSub">{{ priorTotal?.fact_roi ? `факт ${draft.prior_label}: ${fmtRoi(priorTotal.fact_roi)}` : 'нет факта прошлого периода' }}</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('Инвестиции') }}</div><div class="kpiValue">{{ fmtShort(totals.investment) }}</div><div class="kpiSub">{{ priorSub('investment') }}</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div><div class="kpiValue">{{ fmtShort(totals.turnover) }}</div><div class="kpiSub">{{ priorSub('turnover') }}</div></div>
+          <div class="kpi"><div class="kpiLabel">{{ tt('ROI (оборот на 1 {sign} инвестиций)', { sign: cur.sign }) }}</div><div class="kpiValue">{{ fmtRoi(roiOfMoney(totals.investment, totals.turnover)) }}</div><div class="kpiSub">{{ priorTotal?.fact_roi ? tt('факт {prior_label}: {p0}', { prior_label: draft.prior_label, p0: fmtRoi(priorTotal.fact_roi) }) : tt('нет факта прошлого периода') }}</div></div>
           <div class="kpi">
-            <template v-if="isQty"><div class="kpiLabel">Упаковок</div><div class="kpiValue">{{ fmtInt(totalQty) }}</div><div class="kpiSub">{{ filledRows }} {{ plural(filledRows, 'SKU', 'SKU', 'SKU') }} в разбивке</div></template>
-            <template v-else><div class="kpiLabel">{{ bySku ? 'SKU в разбивке' : 'Брендов в разбивке' }}</div><div class="kpiValue">{{ filledRows }}</div><div class="kpiSub">строки без сумм не сохраняются</div></template>
+            <template v-if="isQty"><div class="kpiLabel">{{ tt('Упаковок') }}</div><div class="kpiValue">{{ fmtInt(totalQty) }}</div><div class="kpiSub">{{ tt('{filledRows} {p0} в разбивке', { filledRows: filledRows, p0: plural(filledRows, 'SKU', 'SKU', 'SKU') }) }}</div></template>
+            <template v-else><div class="kpiLabel">{{ bySku ? tt('SKU в разбивке') : tt('Брендов в разбивке') }}</div><div class="kpiValue">{{ filledRows }}</div><div class="kpiSub">{{ tt('строки без сумм не сохраняются') }}</div></template>
           </div>
         </div>
 
         <div class="toolbar" style="margin: 14px 0 10px">
-          <div v-if="!isPct" class="tdTabs" role="tablist" aria-label="Показатель">
+          <div v-if="!isPct" class="tdTabs" role="tablist" :aria-label="tt('Показатель')">
             <button role="tab" :class="{ active: metric === 'volume' }" @click="metric = 'volume'">{{ volumeLabel }}</button>
-            <button role="tab" :class="{ active: metric === 'investment' }" @click="metric = 'investment'">Инвестиции, {{ cur.sign }}</button>
+            <button role="tab" :class="{ active: metric === 'investment' }" @click="metric = 'investment'">{{ tt('Инвестиции, {sign}', { sign: cur.sign }) }}</button>
           </div>
-          <TdSelect v-model="addPick" :options="addOptions" :placeholder="bySku ? 'Добавить SKU' : 'Добавить бренд'" :aria-label="bySku ? 'Добавить SKU' : 'Добавить бренд'" style="width: 280px" @update:model-value="onAdd" />
+          <TdSelect v-model="addPick" :options="addOptions" :placeholder="bySku ? tt('Добавить SKU') : tt('Добавить бренд')" :aria-label="bySku ? tt('Добавить SKU') : tt('Добавить бренд')" style="width: 280px" @update:model-value="onAdd" />
           <div class="spacer" />
-          <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>Шаблон Excel</span></a>
-          <button class="tdBtn" :disabled="parsing" @click="fileInput?.click()"><q-spinner v-if="parsing" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>Загрузить из Excel</span></button>
+          <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>{{ tt('Шаблон Excel') }}</span></a>
+          <button class="tdBtn" :disabled="parsing" @click="fileInput?.click()"><q-spinner v-if="parsing" size="14px" /><Icon v-else id="upload-01" :size="15" /><span>{{ tt('Загрузить из Excel') }}</span></button>
           <input ref="fileInput" type="file" accept=".xlsx" hidden @change="onFile" />
           <template v-if="isQty">
-            <span class="note">Справочник цен</span>
-            <TdSelect v-model="priceListId" :options="priceListOptions" aria-label="Справочник цен" style="width: 240px" @update:model-value="onPriceList" />
-            <span v-if="draft.price_list && !draft.price_list.is_main" class="pill amber">не основной<q-tooltip max-width="300px">Согласующий увидит, что цены взяты не из основного справочника.</q-tooltip></span>
+            <span class="note">{{ tt('Справочник цен') }}</span>
+            <TdSelect v-model="priceListId" :options="priceListOptions" :aria-label="tt('Справочник цен')" style="width: 240px" @update:model-value="onPriceList" />
+            <span v-if="draft.price_list && !draft.price_list.is_main" class="pill amber">{{ tt('не основной') }}<q-tooltip max-width="300px">{{ tt('Согласующий увидит, что цены взяты не из основного справочника.') }}</q-tooltip></span>
           </template>
         </div>
         <div class="fieldHint" style="margin: -4px 0 8px">
-          <template v-if="isQty">Оборот = упаковки × цена справочника. </template>
-          <template v-if="isPct">Инвестиции = процент × оборот строки. </template>
-          Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку — значения разложатся вправо и вниз.
+          <template v-if="isQty">{{ tt('Оборот = упаковки × цена справочника.') }} </template>
+          <template v-if="isPct">{{ tt('Инвестиции = процент × оборот строки.') }} </template>
+          {{ tt('Можно вставить блок ячеек из Excel (Cmd+V) в любую ячейку — значения разложатся вправо и вниз.') }}
         </div>
         <div v-if="issues.length" class="banner error" style="margin-bottom: 10px">
           <Icon id="alert-triangle" :size="15" />
-          <div><b>В файле есть ошибки — значения из этих ячеек не загружены:</b>
-            <div v-for="(i, n) in issues.slice(0, 8)" :key="n">{{ i.row ? `строка ${i.row}${i.column ? `, столбец ${i.column}` : ''}: ` : '' }}{{ i.message }}</div>
-            <div v-if="issues.length > 8">…и ещё {{ issues.length - 8 }}</div></div>
+          <div><b>{{ tt('В файле есть ошибки — значения из этих ячеек не загружены:') }}</b>
+            <div v-for="(i, n) in issues.slice(0, 8)" :key="n">{{ i.row ? tt('строка {row}{p0}: ', { row: i.row, p0: i.column ? tt(', столбец {column}', { column: i.column }) : '' }) : '' }}{{ i.message }}</div>
+            <div v-if="issues.length > 8">{{ tt('…и ещё {p0}', { p0: issues.length - 8 }) }}</div></div>
         </div>
         <div v-if="priceListChanged" class="banner info" style="margin-bottom: 10px">
           <Icon id="info-circle" :size="15" />
-          <span>Справочник цен сменится на «{{ draft.price_list?.name }}» вместе с этой версией; смена попадёт в историю кампании. Оборот пересчитан по его ценам.</span>
+          <span>{{ tt('Справочник цен сменится на «{name}» вместе с этой версией; смена попадёт в историю кампании. Оборот пересчитан по его ценам.', { name: draft.price_list?.name }) }}</span>
         </div>
         <div v-if="noPriceRows.length" class="banner error" style="margin-bottom: 10px">
           <Icon id="alert-triangle" :size="15" />
-          <span><b>Нет цены в справочнике «{{ draft.price_list?.name }}»:</b> {{ noPriceRows.map((r) => r.name).join(', ') }}.
-            Без цены нельзя посчитать оборот — уберите строку или попросите администратора добавить цену.</span>
+          <span><b>{{ tt('Нет цены в справочнике «{name}»:', { name: draft.price_list?.name }) }}</b> {{ tt('{p0}. Без цены нельзя посчитать оборот — уберите строку или попросите администратора добавить цену.', { p0: noPriceRows.map((r) => r.name).join(', ') }) }}</span>
         </div>
 
         <div class="miniWrap gridWrap">
           <table class="miniTable grid">
             <thead>
               <tr>
-                <th class="sticky">{{ bySku ? 'Бренд / SKU' : 'Бренд' }}</th>
-                <th v-if="isQty" class="num">Цена, {{ cur.sign }}</th>
+                <th class="sticky">{{ bySku ? tt('Бренд / SKU') : tt('Бренд') }}</th>
+                <th v-if="isQty" class="num">{{ tt('Цена, {sign}', { sign: cur.sign }) }}</th>
                 <th v-for="p in draft.periods" :key="p.key" class="num">{{ p.label }}</th>
-                <th class="num">{{ isQty ? 'Упаковок' : 'Итого' }}</th>
-                <th v-if="isQty || isPct" class="num">Оборот, {{ cur.sign }}</th>
-                <th v-if="isPct" class="num">Инвестиции, %</th>
-                <th v-if="isPct" class="num">Инвестиции, {{ cur.sign }}</th>
-                <th class="num">Факт {{ draft.prior_label || 'прошлого' }}</th>
-                <th>Комментарий к бренду</th>
+                <th class="num">{{ isQty ? tt('Упаковок') : tt('Итого') }}</th>
+                <th v-if="isQty || isPct" class="num">{{ tt('Оборот, {sign}', { sign: cur.sign }) }}</th>
+                <th v-if="isPct" class="num">{{ tt('Инвестиции, %') }}</th>
+                <th v-if="isPct" class="num">{{ tt('Инвестиции, {sign}', { sign: cur.sign }) }}</th>
+                <th class="num">{{ tt('Факт {p0}', { p0: draft.prior_label || tt('прошлого') }) }}</th>
+                <th>{{ tt('Комментарий к бренду') }}</th>
                 <th />
               </tr>
             </thead>
@@ -91,7 +90,7 @@
                   <td v-if="isPct" class="num muted">{{ fmtPctVal(pctOfMoney(brandTotal(g.brand_id))) }}</td>
                   <td v-if="isPct" class="num"><b>{{ fmtNum(brandTotal(g.brand_id).investment) }}</b></td>
                   <td class="num muted">{{ fmtNum(priorOf(g.brand_id)) }}</td>
-                  <td class="noteIn"><input v-model="notes[g.brand_id]" maxlength="1000" placeholder="—" :aria-label="`Комментарий: ${g.name}`" /></td>
+                  <td class="noteIn"><input v-model="notes[g.brand_id]" maxlength="1000" placeholder="—" :aria-label="tt('Комментарий: {name}', { name: g.name })" /></td>
                   <td />
                 </tr>
                 <tr v-for="r in g.rows" :key="r.id" :class="{ childRow: bySku }">
@@ -102,7 +101,7 @@
                         <template v-for="(h, hi) in highlightsOf(r.brand_id)" :key="h.code"><span v-if="hi"> · </span><span class="hl" tabindex="0">{{ h.label }}<q-tooltip max-width="320px">{{ h.detail }}</q-tooltip></span></template>
                       </div></template>
                   </td>
-                  <td v-if="isQty" class="num" :class="{ errText: r.price === null }">{{ r.price === null ? 'нет цены' : fmtNum(r.price) }}</td>
+                  <td v-if="isQty" class="num" :class="{ errText: r.price === null }">{{ r.price === null ? tt('нет цены') : fmtNum(r.price) }}</td>
                   <td v-for="(p, ci) in draft.periods" :key="p.key" class="cellIn">
                     <input :value="cellText(r.id, p.key)" inputmode="decimal" :aria-label="`${r.name}, ${p.label}`" :data-cell="`${r.id}|${ci}`"
                            @input="(e) => setCell(r.id, p.key, regroupInput(e.target as HTMLInputElement, cellDecimals))" @blur="tidy(r.id, p.key)"
@@ -110,19 +109,19 @@
                   </td>
                   <td class="num"><b>{{ fmtCell(rowShown(r)) }}</b></td>
                   <td v-if="isQty || isPct" class="num">{{ fmtNum(rowTotal(r).turnover) }}</td>
-                  <td v-if="isPct" class="cellIn pctIn"><input :value="pct[r.id] ?? ''" inputmode="decimal" :aria-label="`${r.name}, инвестиции в процентах`"
+                  <td v-if="isPct" class="cellIn pctIn"><input :value="pct[r.id] ?? ''" inputmode="decimal" :aria-label="tt('{name}, инвестиции в процентах', { name: r.name })"
                          @input="(e) => (pct[r.id] = groupNumberText((e.target as HTMLInputElement).value, 4))" /></td>
                   <td v-if="isPct" class="num">{{ fmtNum(rowTotal(r).investment) }}</td>
                   <td class="num muted">{{ bySku ? skuPriorText(r.id) : fmtNum(priorOf(r.brand_id)) }}</td>
-                  <td :class="{ noteIn: !bySku }"><input v-if="!bySku" v-model="notes[r.brand_id]" maxlength="1000" placeholder="—" :aria-label="`Комментарий: ${r.name}`" /></td>
-                  <td class="actionCell"><button class="iconBtn" :aria-label="`Убрать ${r.name}`" @click="removeRow(r.id)"><Icon id="trash-01" :size="15" /></button></td>
+                  <td :class="{ noteIn: !bySku }"><input v-if="!bySku" v-model="notes[r.brand_id]" maxlength="1000" placeholder="—" :aria-label="tt('Комментарий: {name}', { name: r.name })" /></td>
+                  <td class="actionCell"><button class="iconBtn" :aria-label="tt('Убрать {name}', { name: r.name })" @click="removeRow(r.id)"><Icon id="trash-01" :size="15" /></button></td>
                 </tr>
               </template>
-              <tr v-if="!rows.length"><td :colspan="colCount" class="muted">{{ bySku ? 'Добавьте SKU кнопкой «Добавить SKU».' : 'Добавьте бренды кнопкой «Добавить бренд».' }}</td></tr>
+              <tr v-if="!rows.length"><td :colspan="colCount" class="muted">{{ bySku ? tt('Добавьте SKU кнопкой «Добавить SKU».') : tt('Добавьте бренды кнопкой «Добавить бренд».') }}</td></tr>
             </tbody>
             <tfoot v-if="rows.length">
               <tr>
-                <td class="sticky"><b>Итого</b></td>
+                <td class="sticky"><b>{{ tt('Итого') }}</b></td>
                 <td v-if="isQty" />
                 <td v-for="p in draft.periods" :key="p.key" class="num"><b>{{ fmtCell(colTotal(p.key)) }}</b></td>
                 <td class="num"><b>{{ fmtCell(isQty ? totalQty : metric === 'investment' && !isPct ? totals.investment : totals.turnover) }}</b></td>
@@ -139,64 +138,64 @@
         <div class="formGrid" style="margin-top: 16px">
           <!-- ТЗ v0.3: чьё предложение — признак версии; ответ сети тоже можно отправить на согласование -->
           <div class="full">
-            <label class="fieldLabel">Чьё предложение<span class="req" aria-hidden="true">*</span></label>
+            <label class="fieldLabel">{{ tt('Чьё предложение') }}<span class="req" aria-hidden="true">*</span></label>
             <div class="radioGroup">
-              <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>Наше предложение</span></label>
-              <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>Ответ сети<small>Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»</small></span></label>
+              <label class="radioLine"><input v-model="side" type="radio" value="OUR" /><span>{{ tt('Наше предложение') }}</span></label>
+              <label class="radioLine"><input v-model="side" type="radio" value="NETWORK" /><span>{{ tt('Ответ сети') }}<small>{{ tt('Цифры сети, которые вы вносите; согласующий увидит пометку «Согласуется ответ сети»') }}</small></span></label>
             </div>
           </div>
           <div class="full">
-            <label class="fieldLabel" for="pe-just">Обоснование<span class="req" aria-hidden="true">*</span></label>
-            <q-input for="pe-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" aria-label="Обоснование" aria-required="true" hide-bottom-space
-                     :error="err.field === 'justification'" placeholder="Почему такие условия и как они соотносятся с результатами прошлого периода" />
+            <label class="fieldLabel" for="pe-just">{{ tt('Обоснование') }}<span class="req" aria-hidden="true">*</span></label>
+            <q-input for="pe-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" :aria-label="tt('Обоснование')" aria-required="true" hide-bottom-space
+                     :error="err.field === 'justification'" :placeholder="tt('Почему такие условия и как они соотносятся с результатами прошлого периода')" />
             <div v-if="draft?.base_number && draft.justification" class="prevJust">
-              <span class="prevJustLabel">Обоснование версии {{ draft.base_number }}:</span> {{ draft.justification }}
+              <span class="prevJustLabel">{{ tt('Обоснование версии {base_number}:', { base_number: draft.base_number }) }}</span> {{ draft.justification }}
             </div>
-            <div class="fieldHint">Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.</div>
+            <div class="fieldHint">{{ tt('Согласующий увидит его рядом со сравнением с прошлым годом. После сохранения версию, вместе с обоснованием, изменить нельзя.') }}</div>
           </div>
           <div>
-            <label class="fieldLabel" for="pe-comment">Комментарий к изменениям <span class="muted">(необязательно)</span></label>
-            <q-input for="pe-comment" v-model="comment" outlined dense maxlength="2000" aria-label="Комментарий к изменениям" hide-bottom-space placeholder="Например, учли встречное предложение сети" />
-            <div class="fieldHint">Почему версия изменилась. Изменения сумм и ROI система посчитает сама.</div>
+            <label class="fieldLabel" for="pe-comment">{{ tt('Комментарий к изменениям') }} <span class="muted">{{ tt('(необязательно)') }}</span></label>
+            <q-input for="pe-comment" v-model="comment" outlined dense maxlength="2000" :aria-label="tt('Комментарий к изменениям')" hide-bottom-space :placeholder="tt('Например, учли встречное предложение сети')" />
+            <div class="fieldHint">{{ tt('Почему версия изменилась. Изменения сумм и ROI система посчитает сама.') }}</div>
           </div>
           <div>
-            <label class="fieldLabel">Документы версии</label>
+            <label class="fieldLabel">{{ tt('Документы версии') }}</label>
             <div v-if="docs.length" class="checkList" style="max-height: 140px">
               <label v-for="d in docs" :key="d.id"><input v-model="docIds" type="checkbox" :value="d.id" /><span style="flex: 1">{{ d.file_name }}</span><span class="sub">{{ DOC_KIND[d.kind] }}</span></label>
             </div>
-            <div v-else class="fieldHint">В кампании пока нет документов — их можно загрузить в карточке.</div>
+            <div v-else class="fieldHint">{{ tt('В кампании пока нет документов — их можно загрузить в карточке.') }}</div>
           </div>
         </div>
         <div v-if="err.message && err.code !== 'APPROVAL_RESET_CONFIRM'" class="formError" role="alert">{{ err.message }}</div>
       </div>
 
       <div class="dlgFoot">
-        <span class="note">Итог: {{ fmtRub(totals.investment) }} инвестиций · {{ fmtRub(totals.turnover) }} оборота<template v-if="isQty"> · {{ fmtInt(totalQty) }} уп.</template></span>
+        <span class="note">{{ tt('Итог: {p0} инвестиций · {p1} оборота', { p0: fmtRub(totals.investment), p1: fmtRub(totals.turnover) }) }}<template v-if="isQty"> {{ tt('· {p0} уп.', { p0: fmtInt(totalQty) }) }}</template></span>
         <div class="spacer" />
-        <button v-close-popup class="tdBtn">Отмена</button>
+        <button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
         <button class="tdBtn primary" :disabled="busy || !filledRows || !justification.trim() || noPriceRows.length > 0" :title="saveHint" @click="save()">
-          <q-spinner v-if="busy" size="14px" /><span>Сохранить версию {{ (draft?.base_number ?? 0) + 1 }}</span></button>
+          <q-spinner v-if="busy" size="14px" /><span>{{ tt('Сохранить версию {p0}', { p0: (draft?.base_number ?? 0) + 1 }) }}</span></button>
       </div>
     </div>
 
     <q-dialog v-if="resetAsk" :model-value="true" @hide="resetAsk = null">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Сбросить согласование?</div>
-          <div class="dlgSub">Изменения требуют повторного согласования версии {{ resetAsk.approved_number }}</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Сбросить согласование?') }}</div>
+          <div class="dlgSub">{{ tt('Изменения требуют повторного согласования версии {approved_number}', { approved_number: resetAsk.approved_number }) }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <p><b>Что изменится:</b> {{ resetAsk.changes }}.</p>
-          <p><b>Почему:</b> {{ resetAsk.issues.join('; ') }}.</p>
-          <p>Если сохранить версию, кампания вернётся на этап «Переговоры с сетью», а согласующие получат уведомление. Новую версию нужно будет отправить на согласование заново.</p>
+          <p><b>{{ tt('Что изменится:') }}</b> {{ resetAsk.changes }}.</p>
+          <p><b>{{ tt('Почему:') }}</b> {{ resetAsk.issues.join('; ') }}.</p>
+          <p>{{ tt('Если сохранить версию, кампания вернётся на этап «Переговоры с сетью», а согласующие получат уведомление. Новую версию нужно будет отправить на согласование заново.') }}</p>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Вернуться к правке</button><button class="tdBtn primary" :disabled="busy" @click="save(true)">Сохранить и сбросить согласование</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Вернуться к правке') }}</button><button class="tdBtn primary" :disabled="busy" @click="save(true)">{{ tt('Сохранить и сбросить согласование') }}</button></div>
       </div>
     </q-dialog>
   </q-dialog>
 </template>
 
 <script setup lang="ts">
-import { intlLocale } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { useBackToClose } from '../backClose';
 import { api } from '../api';
@@ -227,18 +226,18 @@ const docIds = ref<string[]>([]);
 const addPick = ref<string | null>(null);
 const metric = ref<'volume' | 'investment'>('volume');
 const priceListId = ref<string | null>(null);
-const priceListOptions = computed(() => (draft.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? `${l.name} (основной)` : l.name, value: l.id })));
+const priceListOptions = computed(() => (draft.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? tt('{name} (основной)', { name: l.name }) : l.name, value: l.id })));
 const priceListChanged = computed(() => isQty.value && !!draft.value?.price_list && draft.value.price_list.id !== draft.value.campaign_price_list_id);
 
 const profile = computed(() => draft.value?.profile ?? { rows: 'BRAND', volume: 'MONEY', invest: 'MONEY' } as const);
 const bySku = computed(() => profile.value.rows === 'SKU');
 const isQty = computed(() => profile.value.volume === 'QTY');
 const isPct = computed(() => profile.value.invest === 'PCT');
-const volumeLabel = computed(() => (isQty.value ? 'Упаковки' : `Ожидаемый оборот, ${cur.value.sign}`));
+const volumeLabel = computed(() => (isQty.value ? tt('Упаковки') : tt('Ожидаемый оборот, {sign}', { sign: cur.value.sign })));
 const subtitle = computed(() => [
-  bySku.value ? 'Разбивка по SKU и периодам' : 'Разбивка по брендам и периодам',
-  isQty.value ? 'объём в упаковках' : `оборот в ${cur.value.sign}`,
-  isPct.value ? 'инвестиции в % от оборота.' : `инвестиции в ${cur.value.sign}.`,
+  bySku.value ? tt('Разбивка по SKU и периодам') : tt('Разбивка по брендам и периодам'),
+  isQty.value ? tt('объём в упаковках') : tt('оборот в {sign}', { sign: cur.value.sign }),
+  isPct.value ? tt('инвестиции в % от оборота.') : tt('инвестиции в {sign}.', { sign: cur.value.sign }),
 ].join(', '));
 /** Что показывают ячейки периодов: упаковки, оборот или инвестиции (вкладка). */
 const editing = computed<'qty' | 'turnover' | 'investment'>(() => (metric.value === 'investment' && !isPct.value ? 'investment' : isQty.value ? 'qty' : 'turnover'));
@@ -248,7 +247,7 @@ const colCount = computed(() => (draft.value?.periods.length ?? 0) + 4 + (isQty.
 
 const key = (r: string, p: string) => `${r}|${p}`;
 const docs = computed(() => props.documents.filter((d) => !d.archived_at));
-const brandName = (id: string) => state.ref?.brands.find((b) => b.id === id)?.name ?? draft.value?.skus?.find((s) => s.brand_id === id)?.brand ?? 'Бренд';
+const brandName = (id: string) => state.ref?.brands.find((b) => b.id === id)?.name ?? draft.value?.skus?.find((s) => s.brand_id === id)?.brand ?? tt('Бренд');
 
 const num = (s: string | undefined) => { const n = parseNumberText((s ?? '').replace(/[₽₸€$]/g, '')); return s?.trim() ? n ?? NaN : 0; };
 const money = (v: number) => Math.round(v * 100) / 100;
@@ -283,7 +282,7 @@ const totalQty = computed(() => rows.value.reduce((a, r) => a + rowTotal(r).qty,
 const filled = (r: Row) => { const t = rowTotal(r); return t.qty > 0 || t.turnover > 0 || t.investment > 0; };
 const filledRows = computed(() => rows.value.filter(filled).length);
 const noPriceRows = computed(() => (isQty.value ? rows.value.filter((r) => r.price === null && rowTotal(r).qty > 0) : []));
-const saveHint = computed(() => (!justification.value.trim() ? 'Заполните обоснование' : noPriceRows.value.length ? 'Есть SKU без цены' : undefined));
+const saveHint = computed(() => (!justification.value.trim() ? tt('Заполните обоснование') : noPriceRows.value.length ? tt('Есть SKU без цены') : undefined));
 
 // Группы по брендам: бренды по алфавиту, внутри — SKU по алфавиту.
 const groups = computed(() => {
@@ -296,7 +295,7 @@ const prior = (b: string): PriorView | null => draft.value?.prior[b] ?? null;
 function skuPriorText(id: string) {
   const p = draft.value?.prior_sku?.[id];
   if (!p) return '—';
-  if (editing.value === 'qty') return p.fact_qty === null ? '—' : `${fmtInt(p.fact_qty)} уп.`;
+  if (editing.value === 'qty') return p.fact_qty === null ? '—' : tt('{p0} уп.', { p0: fmtInt(p.fact_qty) });
   return fmtNum(shownMoney.value === 'investment' ? p.fact_investment : p.fact_turnover);
 }
 const priorOf = (b: string) => { const p = prior(b); return p ? (shownMoney.value === 'investment' ? p.fact_investment : p.fact_turnover) : null; };
@@ -310,9 +309,9 @@ const priorTotal = computed<PriorView | null>(() => {
 function priorSub(m: 'investment' | 'turnover') {
   const p = priorTotal.value;
   const b = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
-  if (!b) return 'нет факта прошлого периода';
+  if (!b) return tt('нет факта прошлого периода');
   const d = ((totals.value[m] - b) / b) * 100;
-  return `${d > 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')} % к факту ${draft.value?.prior_label}`;
+  return tt('{p0}{p1} % к факту {prior_label}', { p0: d > 0 ? '+' : '', p1: d.toFixed(1).replace('.', ','), prior_label: draft.value?.prior_label });
 }
 const highlightsOf = (b: string) => explainHighlights(brandTotal(b), prior(b), draft.value!.thresholds, draft.value?.prior_label ?? '');
 
@@ -321,7 +320,7 @@ const addOptions = computed(() => {
   const has = new Set(rows.value.map((r) => r.id));
   if (bySku.value) {
     return (draft.value?.skus ?? []).filter((s) => !has.has(s.id))
-      .map((s) => ({ label: `${s.brand} · ${s.name}${isQty.value && s.price === null ? ' — нет цены' : ''}`, value: s.id }));
+      .map((s) => ({ label: `${s.brand} · ${s.name}${isQty.value && s.price === null ? tt(' — нет цены') : ''}`, value: s.id }));
   }
   return (state.ref?.brands ?? []).filter((b) => !has.has(b.id)).map((b) => ({ label: b.name, value: b.id }));
 });
@@ -429,13 +428,13 @@ async function save(confirmReset = false) {
   const cells: Record<string, unknown>[] = [];
   for (const r of rows.value) {
     const rowPct = num(pct[r.id]);
-    if (isPct.value && (Number.isNaN(rowPct) || rowPct < 0 || rowPct > 100)) { err.message = `${r.name}: процент инвестиций — от 0 до 100.`; return; }
+    if (isPct.value && (Number.isNaN(rowPct) || rowPct < 0 || rowPct > 100)) { err.message = tt('{name}: процент инвестиций — от 0 до 100.', { name: r.name }); return; }
     for (const p of draft.value!.periods) {
       const v = values[key(r.id, p.key)];
       const vol = num(v?.volume);
       const inv = isPct.value ? 0 : num(v?.investment);
-      if (Number.isNaN(vol) || Number.isNaN(inv)) { err.message = `${r.name}, ${p.label}: введите число.`; return; }
-      if (isQty.value && !Number.isInteger(vol)) { err.message = `${r.name}, ${p.label}: упаковки — целое число.`; return; }
+      if (Number.isNaN(vol) || Number.isNaN(inv)) { err.message = tt('{name}, {label}: введите число.', { name: r.name, label: p.label }); return; }
+      if (isQty.value && !Number.isInteger(vol)) { err.message = tt('{name}, {label}: упаковки — целое число.', { name: r.name, label: p.label }); return; }
       if (!vol && !inv) continue;
       cells.push({
         ...(bySku.value ? { sku_id: r.id } : { brand_id: r.id }), period_key: p.key,

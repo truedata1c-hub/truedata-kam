@@ -2,7 +2,7 @@
 
 import { computed, reactive } from 'vue';
 import { api } from './api';
-import { locale, setLocale } from './i18n';
+import { locale, setLocale, tt } from './i18n';
 
 export interface Company {
   id: string; code: string; name: string; display_name: string; roles: string[]; permissions: string[]; scopes: string[];
@@ -45,7 +45,7 @@ export const state = reactive({
   /** Куда смотреть после перехода из уведомления: место в карточке кампании, которое подсвечивается (seq — новый переход к тому же месту). */
   focus: null as { campaignId: string; target: string; seq: number } | null,
   /** Бренд адреса (§13.3.1): логотип и названия; до входа — из /brand. */
-  brand: { code: 'TRUEDATA', company: 'TrueData', product: 'PharmaCheck', title: 'PharmaCheck · Переговоры', logo: '/truedata-logo.png', mark: '/favicon.png' } as Brand,
+  brand: { code: 'TRUEDATA', company: 'TrueData', product: 'PharmaCheck', title: tt('PharmaCheck · Переговоры'), logo: '/truedata-logo.png', mark: '/favicon.png' } as Brand,
 });
 
 export const company = computed(() => state.me?.companies.find((c) => c.id === state.companyId) ?? null);
@@ -60,7 +60,7 @@ const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' } as const;
 /** Валюта и код юрлиц текущей компании (§13.3), название продукта — по бренду адреса. */
 export const cur = computed(() => ({
   sign: SIGNS[company.value?.currency ?? 'RUB'],
-  tax: company.value?.tax_id_label ?? 'ИНН',
+  tax: company.value?.tax_id_label ?? tt('ИНН'),
   product: state.brand.product,
 }));
 
@@ -175,7 +175,7 @@ export function openInPlatform(url: string, extra: Record<string, unknown> = {})
 
 /** Во встроенном режиме сообщаем платформе заголовок страницы для хлебных крошек. */
 export function announceTitle(title: string) {
-  document.title = title ? `${title} · Переговоры` : state.brand.title;
+  document.title = title ? tt('{title} · Переговоры', { title: title }) : state.brand.title;
   toParent({ type: 'kam:title', title });
 }
 

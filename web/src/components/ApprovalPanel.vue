@@ -1,22 +1,22 @@
 <template>
   <div v-if="view && (view.current || view.preview || view.rounds.length)" class="panel approvalPanel">
     <div class="panelHead">
-      <div class="panelTitle">{{ view.current ? 'Согласование' : view.preview && !awaitingNewVersion ? 'Маршрут согласования' : 'Согласование' }}</div>
+      <div class="panelTitle">{{ view.current ? tt('Согласование') : view.preview && !awaitingNewVersion ? tt('Маршрут согласования') : tt('Согласование') }}</div>
       <div class="spacer" />
-      <span v-if="view.current" class="pill amber">раунд {{ view.current.round }}</span>
+      <span v-if="view.current" class="pill amber">{{ tt('раунд {round}', { round: view.current.round }) }}</span>
       <span v-else-if="mainRound" class="pill" :class="ROUND[mainRound.status].tone">{{ ROUND[mainRound.status].label }}</span>
     </div>
     <div class="panelBody">
       <!-- Решение текущего пользователя -->
       <div v-if="view.my_decision && view.current" class="decideBox">
-        <div><b>Ваше решение</b> по шагу «{{ activeStep?.title }}»<span v-if="view.my_decision.for_user"> — за {{ view.my_decision.for_user }} (замещение)</span>.</div>
-        <div class="note">Версия {{ view.current.version }}: {{ fmtShort(view.current.investment) }} инвестиций, ROI {{ fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }}.</div>
-        <div v-if="networkTotals?.own" class="note">{{ networkTotals.mode === 'ADDS' ? `Вместе с ${baseNo}` : `После пересмотра ${baseNo}` }}: инвестиции {{ fmtShort(networkTotals.after.investment) }}, ROI {{ fmtRoi(networkTotals.after.roi) }} (было {{ fmtRoi(networkTotals.before.roi) }}).</div>
-        <div v-if="view.current.version_side === 'NETWORK'" class="note amberText"><b>Согласуется ответ сети</b> — цифры сети, внесённые КАМом.</div>
-        <div v-if="priceList && !priceList.is_main" class="note amberText">Цены — из справочника «{{ priceList.name }}», не основного.</div>
+        <div><b>{{ tt('Ваше решение') }}</b> {{ tt('по шагу «{title}»', { title: activeStep?.title }) }}<span v-if="view.my_decision.for_user"> {{ tt('— за {for_user} (замещение)', { for_user: view.my_decision.for_user }) }}</span>.</div>
+        <div class="note">{{ tt('Версия {version}: {p0} инвестиций, ROI {p1}.', { version: view.current.version, p0: fmtShort(view.current.investment), p1: fmtRoi(roiOfMoney(view.current.investment, view.current.turnover)) }) }}</div>
+        <div v-if="networkTotals?.own" class="note">{{ tt('{p0}: инвестиции {p1}, ROI {p2} (было {p3}).', { p0: networkTotals.mode === 'ADDS' ? tt('Вместе с {baseNo}', { baseNo: baseNo }) : tt('После пересмотра {baseNo}', { baseNo: baseNo }), p1: fmtShort(networkTotals.after.investment), p2: fmtRoi(networkTotals.after.roi), p3: fmtRoi(networkTotals.before.roi) }) }}</div>
+        <div v-if="view.current.version_side === 'NETWORK'" class="note amberText"><b>{{ tt('Согласуется ответ сети') }}</b> {{ tt('— цифры сети, внесённые КАМом.') }}</div>
+        <div v-if="priceList && !priceList.is_main" class="note amberText">{{ tt('Цены — из справочника «{name}», не основного.', { name: priceList.name }) }}</div>
         <div class="toolbar" style="margin-top: 8px">
-          <button class="tdBtn primary" @click="openDecision('APPROVE')"><Icon id="check" :size="15" /><span>Согласовать</span></button>
-          <button class="tdBtn danger" @click="openDecision('REJECT')"><Icon id="x-close" :size="15" /><span>Отклонить</span></button>
+          <button class="tdBtn primary" @click="openDecision('APPROVE')"><Icon id="check" :size="15" /><span>{{ tt('Согласовать') }}</span></button>
+          <button class="tdBtn danger" @click="openDecision('REJECT')"><Icon id="x-close" :size="15" /><span>{{ tt('Отклонить') }}</span></button>
         </div>
       </div>
 
@@ -24,34 +24,34 @@
       <div v-if="view.returned" class="banner" :class="view.i_am_sender ? 'warn' : 'info'" style="margin-bottom: 10px">
         <Icon :id="view.i_am_sender ? 'alert-triangle' : 'info-circle'" :size="15" />
         <div>
-          <div v-if="view.returned.by_me">Вы отклонили версию {{ view.returned.version }} {{ fmtTime(view.returned.at) }}.</div>
-          <div v-else>Версия {{ view.returned.version }} отклонена · {{ view.returned.by }}<template v-if="view.returned.for"> за {{ view.returned.for }}</template>, {{ fmtTime(view.returned.at) }}.</div>
+          <div v-if="view.returned.by_me">{{ tt('Вы отклонили версию {version} {p0}.', { version: view.returned.version, p0: fmtTime(view.returned.at) }) }}</div>
+          <div v-else>{{ tt('Версия {version} отклонена · {by}', { version: view.returned.version, by: view.returned.by }) }}<template v-if="view.returned.for"> {{ tt('за {for}', { for: view.returned.for }) }}</template>, {{ fmtTime(view.returned.at) }}.</div>
           <div v-if="view.returned.comment" class="comment" style="margin: 4px 0">«{{ view.returned.comment }}»</div>
-          <div v-if="view.i_am_sender">Учтите замечания в новой версии и отправьте её снова.</div>
-          <button v-if="awaitingNewVersion" class="tdBtn primary compact" style="margin-top: 8px" @click="emit('new-version')"><Icon id="plus" :size="14" /><span>Новая версия</span></button>
-          <div v-else>Ответственный КАМ<template v-if="view.returned.owner"> — {{ view.returned.owner }} —</template> получает уведомление и готовит новую версию.</div>
+          <div v-if="view.i_am_sender">{{ tt('Учтите замечания в новой версии и отправьте её снова.') }}</div>
+          <button v-if="awaitingNewVersion" class="tdBtn primary compact" style="margin-top: 8px" @click="emit('new-version')"><Icon id="plus" :size="14" /><span>{{ tt('Новая версия') }}</span></button>
+          <div v-else>{{ tt('Ответственный КАМ') }}<template v-if="view.returned.owner"> — {{ view.returned.owner }} —</template> {{ tt('получает уведомление и готовит новую версию.') }}</div>
         </div>
       </div>
 
       <!-- Идущий или последний раунд -->
       <template v-if="mainRound">
-        <div class="note" style="margin-bottom: 8px">Маршрут «{{ mainRound.template_name }}» · версия {{ mainRound.version }} · отправил {{ mainRound.submitted_by_name }} {{ fmtTime(mainRound.submitted_at) }}</div>
+        <div class="note" style="margin-bottom: 8px">{{ tt('Маршрут «{template_name}» · версия {version} · отправил {submitted_by_name} {p0}', { template_name: mainRound.template_name, version: mainRound.version, submitted_by_name: mainRound.submitted_by_name, p0: fmtTime(mainRound.submitted_at) }) }}</div>
         <div v-if="mainRound.submit_comment" class="comment" style="margin-bottom: 8px">{{ mainRound.submit_comment }}</div>
         <StepList :steps="mainRound.steps" />
-        <button v-if="view.can_withdraw" class="tdBtn" style="margin-top: 10px; width: 100%" @click="withdrawDlg = true">Отозвать с согласования</button>
-        <button v-if="view.can_revoke" class="tdBtn" style="margin-top: 10px; width: 100%" @click="revokeDlg = true">Отменить моё согласование</button>
+        <button v-if="view.can_withdraw" class="tdBtn" style="margin-top: 10px; width: 100%" @click="withdrawDlg = true">{{ tt('Отозвать с согласования') }}</button>
+        <button v-if="view.can_revoke" class="tdBtn" style="margin-top: 10px; width: 100%" @click="revokeDlg = true">{{ tt('Отменить моё согласование') }}</button>
       </template>
 
       <!-- Предпросмотр до отправки -->
       <template v-if="view.preview && !awaitingNewVersion">
-        <div v-if="mainRound" class="sectionLabel">Следующая отправка</div>
-        <div v-if="view.preview.template" class="note" style="margin-bottom: 8px">Маршрут «{{ view.preview.template.name }}»{{ view.preview.version ? ` для версии ${view.preview.version}` : '' }}.</div>
+        <div v-if="mainRound" class="sectionLabel">{{ tt('Следующая отправка') }}</div>
+        <div v-if="view.preview.template" class="note" style="margin-bottom: 8px">{{ tt('Маршрут «{name}»{p0}.', { name: view.preview.template.name, p0: view.preview.version ? tt(' для версии {version}', { version: view.preview.version }) : '' }) }}</div>
         <ol class="routeSteps">
           <li v-for="s in view.preview.steps" :key="s.position" :class="{ skipped: !s.included, broken: s.error }">
             <span class="dot">{{ s.position }}</span>
             <div>
-              <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">не требуется</span></div>
-              <div class="cellSub">{{ s.assignee_rule }}<template v-if="s.condition_text"> · если {{ s.condition_text }}</template></div>
+              <div class="stepTitle">{{ s.title }}<span v-if="!s.included" class="pill gray">{{ tt('не требуется') }}</span></div>
+              <div class="cellSub">{{ s.assignee_rule }}<template v-if="s.condition_text"> {{ tt('· если {condition_text}', { condition_text: s.condition_text }) }}</template></div>
               <div v-if="s.included && s.candidates.length" class="who">{{ s.candidates.map((x) => x.name).join(', ') }}<template v-if="!s.at_submit"> · {{ s.deadline_days }} {{ plural(s.deadline_days, 'раб. день', 'раб. дня', 'раб. дней') }}</template></div>
               <div v-if="s.assign_note" class="cellSub">{{ s.assign_note }}</div>
               <div v-if="s.skip_reason" class="cellSub">{{ s.skip_reason }}</div>
@@ -63,16 +63,16 @@
           <Icon id="alert-triangle" :size="15" /><div><div v-for="p in view.preview.problems" :key="p">{{ p }}</div></div>
         </div>
         <button class="tdBtn primary" style="margin-top: 10px; width: 100%" :disabled="view.preview.problems.length > 0" @click="submitDlg = true">
-          <span>Отправить на согласование</span><Icon id="arrow-right" :size="15" />
+          <span>{{ tt('Отправить на согласование') }}</span><Icon id="arrow-right" :size="15" />
         </button>
       </template>
 
       <!-- Прошлые раунды -->
       <div v-if="pastRounds.length" class="pastRounds">
-        <button class="tdBtn compact" @click="showPast = !showPast"><Icon :id="showPast ? 'chevron-up' : 'chevron-down'" :size="13" /> Предыдущие раунды · {{ pastRounds.length }}</button>
+        <button class="tdBtn compact" @click="showPast = !showPast"><Icon :id="showPast ? 'chevron-up' : 'chevron-down'" :size="13" /> {{ tt('Предыдущие раунды · {pastRounds}', { pastRounds: pastRounds.length }) }}</button>
         <div v-if="showPast">
           <div v-for="r in pastRounds" :key="r.id" class="pastRound">
-            <div class="pastHead"><b>Раунд {{ r.round }}</b><span class="pastMeta">версия {{ r.version }} · {{ fmtDate(r.submitted_at) }}</span><span class="pill" :class="ROUND[r.status].tone">{{ ROUND[r.status].label }}</span></div>
+            <div class="pastHead"><b>{{ tt('Раунд {round}', { round: r.round }) }}</b><span class="pastMeta">{{ tt('версия {version} · {p0}', { version: r.version, p0: fmtDate(r.submitted_at) }) }}</span><span class="pill" :class="ROUND[r.status].tone">{{ ROUND[r.status].label }}</span></div>
             <StepList :steps="r.steps" compact />
           </div>
         </div>
@@ -81,67 +81,68 @@
 
     <q-dialog v-if="submitDlg" :model-value="true" @hide="submitDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Отправить на согласование</div><div class="dlgSub">Маршрут «{{ view.preview?.template?.name }}» зафиксируется с согласующими. До первого решения отправку можно отозвать.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Отправить на согласование') }}</div><div class="dlgSub">{{ tt('Маршрут «{name}» зафиксируется с согласующими. До первого решения отправку можно отозвать.', { name: view.preview?.template?.name }) }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <label class="fieldLabel" for="ap-sc">Комментарий для согласующих</label>
-          <q-input for="ap-sc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space aria-label="Комментарий для согласующих" />
+          <label class="fieldLabel" for="ap-sc">{{ tt('Комментарий для согласующих') }}</label>
+          <q-input for="ap-sc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space :aria-label="tt('Комментарий для согласующих')" />
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="doSubmit">Отправить</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button><button class="tdBtn primary" :disabled="busy" @click="doSubmit">{{ tt('Отправить') }}</button></div>
       </div>
     </q-dialog>
 
     <q-dialog v-if="decision" :model-value="true" @hide="decision = null">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">{{ decision === 'APPROVE' ? 'Согласовать' : 'Отклонить' }}</div>
-          <div class="dlgSub">{{ decision === 'APPROVE' ? 'Кампания перейдёт к следующему шагу маршрута.' : 'Кампания вернётся КАМ в переговоры; повторная отправка — только с новой версией.' }}</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ decision === 'APPROVE' ? tt('Согласовать') : tt('Отклонить') }}</div>
+          <div class="dlgSub">{{ decision === 'APPROVE' ? tt('Кампания перейдёт к следующему шагу маршрута.') : tt('Кампания вернётся КАМ в переговоры; повторная отправка — только с новой версией.') }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <div v-if="view?.current?.version_side === 'NETWORK'" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span><b>Согласуется ответ сети:</b> утверждаются цифры сети из версии {{ view.current.version }}.</span></div>
-          <div v-if="priceList && !priceList.is_main" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span>Оборот посчитан по ценам справочника «{{ priceList.name }}» — он не основной.</span></div>
-          <label class="fieldLabel" for="ap-dc">Комментарий<span v-if="decision === 'REJECT'" class="req">*</span></label>
-          <q-input for="ap-dc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space autofocus aria-label="Комментарий к решению"
-            :placeholder="decision === 'REJECT' ? 'Что нужно изменить в предложении' : 'По желанию'" />
+          <div v-if="view?.current?.version_side === 'NETWORK'" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span><b>{{ tt('Согласуется ответ сети:') }}</b> {{ tt('утверждаются цифры сети из версии {version}.', { version: view.current.version }) }}</span></div>
+          <div v-if="priceList && !priceList.is_main" class="banner warn" style="margin-bottom: 10px"><Icon id="alert-triangle" :size="15" /><span>{{ tt('Оборот посчитан по ценам справочника «{name}» — он не основной.', { name: priceList.name }) }}</span></div>
+          <label class="fieldLabel" for="ap-dc">{{ tt('Комментарий') }}<span v-if="decision === 'REJECT'" class="req">*</span></label>
+          <q-input for="ap-dc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space autofocus :aria-label="tt('Комментарий к решению')"
+            :placeholder="decision === 'REJECT' ? tt('Что нужно изменить в предложении') : tt('По желанию')" />
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button>
-          <button class="tdBtn" :class="decision === 'APPROVE' ? 'primary' : 'dangerSolid'" :disabled="busy || (decision === 'REJECT' && !comment.trim())" @click="doDecide">{{ decision === 'APPROVE' ? 'Согласовать' : 'Отклонить' }}</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button>
+          <button class="tdBtn" :class="decision === 'APPROVE' ? 'primary' : 'dangerSolid'" :disabled="busy || (decision === 'REJECT' && !comment.trim())" @click="doDecide">{{ decision === 'APPROVE' ? tt('Согласовать') : tt('Отклонить') }}</button></div>
       </div>
     </q-dialog>
 
     <q-dialog v-if="withdrawDlg" :model-value="true" @hide="withdrawDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Отозвать с согласования</div><div class="dlgSub">Кампания вернётся в переговоры; ту же версию можно будет отправить снова.</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Отозвать с согласования') }}</div><div class="dlgSub">{{ tt('Кампания вернётся в переговоры; ту же версию можно будет отправить снова.') }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <label class="fieldLabel" for="ap-wc">Причина</label>
-          <q-input for="ap-wc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space aria-label="Причина отзыва" />
+          <label class="fieldLabel" for="ap-wc">{{ tt('Причина') }}</label>
+          <q-input for="ap-wc" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space :aria-label="tt('Причина отзыва')" />
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Отмена</button><button class="tdBtn primary" :disabled="busy" @click="doWithdraw">Отозвать</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Отмена') }}</button><button class="tdBtn primary" :disabled="busy" @click="doWithdraw">{{ tt('Отозвать') }}</button></div>
       </div>
     </q-dialog>
 
     <q-dialog v-if="revokeDlg && view?.can_revoke" :model-value="true" @hide="revokeDlg = false">
       <div class="q-card tdDialog narrow">
-        <div class="dlgHead"><div><div class="dlgTitle">Отменить моё согласование?</div>
-          <div class="dlgSub">Шаг «{{ view.can_revoke.step }}» снова будет ждать вашего решения</div></div>
-          <div class="spacer" /><button v-close-popup class="iconBtn" aria-label="Закрыть"><Icon id="x-close" :size="18" /></button></div>
+        <div class="dlgHead"><div><div class="dlgTitle">{{ tt('Отменить моё согласование?') }}</div>
+          <div class="dlgSub">{{ tt('Шаг «{step}» снова будет ждать вашего решения', { step: view.can_revoke.step }) }}</div></div>
+          <div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody">
-          <p>Шаг «{{ view.can_revoke.next }}» перестанет ждать решения, пока вы не примете решение заново: согласуете или отклоните с комментарием. Следующий согласующий и КАМ получат уведомление с причиной.</p>
-          <label class="fieldLabel" for="ap-rv">Причина<span class="req" aria-hidden="true">*</span></label>
-          <q-input for="ap-rv" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space aria-label="Причина отмены согласования"
-                   :error="err.field === 'comment'" placeholder="Например, нужно уточнить у КАМа ставку по Кардиовелу" />
+          <p>{{ tt('Шаг «{next}» перестанет ждать решения, пока вы не примете решение заново: согласуете или отклоните с комментарием. Следующий согласующий и КАМ получат уведомление с причиной.', { next: view.can_revoke.next }) }}</p>
+          <label class="fieldLabel" for="ap-rv">{{ tt('Причина') }}<span class="req" aria-hidden="true">*</span></label>
+          <q-input for="ap-rv" v-model="comment" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space :aria-label="tt('Причина отмены согласования')"
+                   :error="err.field === 'comment'" :placeholder="tt('Например, нужно уточнить у КАМа ставку по Кардиовелу')" />
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
         </div>
-        <div class="dlgFoot"><button v-close-popup class="tdBtn">Не отменять</button><button class="tdBtn primary" :disabled="busy || !comment.trim()" @click="doRevoke">Отменить согласование</button></div>
+        <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Не отменять') }}</button><button class="tdBtn primary" :disabled="busy || !comment.trim()" @click="doRevoke">{{ tt('Отменить согласование') }}</button></div>
       </div>
     </q-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
+import { tt } from '../i18n';
 import { computed, defineComponent, h, ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
@@ -165,8 +166,8 @@ const comment = ref('');
 const showPast = ref(false);
 
 const ROUND: Record<string, { label: string; tone: string }> = {
-  IN_PROGRESS: { label: 'на согласовании', tone: 'amber' }, APPROVED: { label: 'согласовано', tone: 'green' }, REJECTED: { label: 'отклонено', tone: 'red' },
-  WITHDRAWN: { label: 'отозвано', tone: 'gray' }, SUPERSEDED: { label: 'заменено новой версией', tone: 'gray' }, CANCELLED: { label: 'кампания отменена', tone: 'gray' },
+  IN_PROGRESS: { label: tt('на согласовании'), tone: 'amber' }, APPROVED: { label: tt('согласовано'), tone: 'green' }, REJECTED: { label: tt('отклонено'), tone: 'red' },
+  WITHDRAWN: { label: tt('отозвано'), tone: 'gray' }, SUPERSEDED: { label: tt('заменено новой версией'), tone: 'gray' }, CANCELLED: { label: tt('кампания отменена'), tone: 'gray' },
 };
 const activeStep = computed(() => props.view?.current?.steps.find((s) => s.status === 'ACTIVE'));
 // Главный раунд: идущий; без него — последний, если он не отклонён и не отозван перед новой отправкой.
@@ -180,9 +181,9 @@ const mainRound = computed(() => {
 const pastRounds = computed(() => (props.view?.rounds ?? []).filter((r) => r.id !== mainRound.value?.id));
 
 const STEP: Record<ApprovalStep['status'], { label: string; tone: string; icon: string }> = {
-  WAITING: { label: 'ждёт очереди', tone: 'gray', icon: 'clock' }, ACTIVE: { label: 'на решении', tone: 'amber', icon: 'clock' },
-  APPROVED: { label: 'согласовано', tone: 'green', icon: 'check' }, REJECTED: { label: 'отклонено', tone: 'red', icon: 'x-close' },
-  SKIPPED: { label: 'пропущен', tone: 'gray', icon: 'arrow-right' }, CANCELLED: { label: 'не понадобился', tone: 'gray', icon: 'x-close' },
+  WAITING: { label: tt('ждёт очереди'), tone: 'gray', icon: 'clock' }, ACTIVE: { label: tt('на решении'), tone: 'amber', icon: 'clock' },
+  APPROVED: { label: tt('согласовано'), tone: 'green', icon: 'check' }, REJECTED: { label: tt('отклонено'), tone: 'red', icon: 'x-close' },
+  SKIPPED: { label: tt('пропущен'), tone: 'gray', icon: 'arrow-right' }, CANCELLED: { label: tt('не понадобился'), tone: 'gray', icon: 'x-close' },
 };
 
 // Шаги раунда: статус, исполнители или кто решил, срок и комментарий.
@@ -192,15 +193,15 @@ const StepList = defineComponent({
     return () => h('ol', { class: ['routeSteps', { compact: p.compact }] }, p.steps.map((s) => {
       const st = STEP[s.status];
       const who = s.decided_by_name
-        ? `${s.decided_by_name}${s.decided_for_name ? ` за ${s.decided_for_name}` : ''} · ${fmtTime(s.decided_at!)}`
+        ? `${s.decided_by_name}${s.decided_for_name ? tt(' за {decided_for_name}', { decided_for_name: s.decided_for_name }) : ''} · ${fmtTime(s.decided_at!)}`
         : s.status === 'SKIPPED' || s.status === 'CANCELLED' ? '' : s.candidate_users.map((u) => u.name).join(', ');
       return h('li', { class: [s.status.toLowerCase()] }, [
         h('span', { class: 'dot' }, s.position),
         h('div', [
           h('div', { class: 'stepTitle' }, [s.title, h('span', { class: ['pill', st.tone] }, st.label)]),
           who ? h('div', { class: 'who' }, who) : null,
-          s.status === 'ACTIVE' && s.due_date ? h('div', { class: ['cellSub', { badText: s.overdue }] }, `Срок — ${fmtDate(s.due_date!)}${s.overdue ? ' · просрочено' : ''}`) : null,
-          s.status === 'ACTIVE' && s.deputies.length ? h('div', { class: 'cellSub warnText' }, s.deputies.map((d) => `${d.user} отсутствует до ${fmtDate(d.to)}, решает ${d.deputy}`).join('; ')) : null,
+          s.status === 'ACTIVE' && s.due_date ? h('div', { class: ['cellSub', { badText: s.overdue }] }, tt('Срок — {p0}{p1}', { p0: fmtDate(s.due_date!), p1: s.overdue ? tt(' · просрочено') : '' })) : null,
+          s.status === 'ACTIVE' && s.deputies.length ? h('div', { class: 'cellSub warnText' }, s.deputies.map((d) => tt('{user} отсутствует до {p0}, решает {deputy}', { user: d.user, p0: fmtDate(d.to), deputy: d.deputy })).join('; ')) : null,
           // У шага, засчитанного отправкой, вместо подсказки — запись «Согласовано при отправке» в решении.
           s.assign_note && !p.compact && !s.at_submit ? h('div', { class: 'cellSub' }, s.assign_note) : null,
           s.skip_reason && !p.compact ? h('div', { class: 'cellSub' }, s.skip_reason) : null,
@@ -219,19 +220,19 @@ async function done(message: string) {
 }
 async function doSubmit() {
   const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/submit`, { comment: comment.value }, props.etag));
-  if (r) await done(r.data.stage === 'APPROVED' ? 'Все шаги пропущены по условиям — согласовано' : 'Отправлено на согласование');
+  if (r) await done(r.data.stage === 'APPROVED' ? tt('Все шаги пропущены по условиям — согласовано') : tt('Отправлено на согласование'));
 }
 async function doDecide() {
   const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/decision`, { step_id: props.view?.my_decision?.step_id, decision: decision.value, comment: comment.value }, props.etag));
-  if (r) await done(decision.value === 'REJECT' ? 'Отклонено, кампания вернулась КАМ' : r.data.stage === 'APPROVED' ? 'Согласовано: все шаги пройдены' : 'Согласовано, кампания ушла на следующий шаг');
+  if (r) await done(decision.value === 'REJECT' ? tt('Отклонено, кампания вернулась КАМ') : r.data.stage === 'APPROVED' ? tt('Согласовано: все шаги пройдены') : tt('Согласовано, кампания ушла на следующий шаг'));
 }
 async function doRevoke() {
   const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/revoke`, { comment: comment.value }, props.etag));
-  if (r) await done('Согласование отменено: шаг снова ждёт вашего решения');
+  if (r) await done(tt('Согласование отменено: шаг снова ждёт вашего решения'));
 }
 async function doWithdraw() {
   const r = await run(() => api.post(`${base()}/campaigns/${props.campaignId}/approval/withdraw`, { comment: comment.value }, props.etag));
-  if (r) await done('Отправка отозвана');
+  if (r) await done(tt('Отправка отозвана'));
 }
 </script>
 
