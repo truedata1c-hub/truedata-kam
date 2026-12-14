@@ -54,6 +54,6 @@ export function cellText(c: PCell): string {
     const date = `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
     return d.getUTCHours() || d.getUTCMinutes() ? `${date} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}` : date;
   }
-  if (c.t === 'b') return c.v ? 'ИСТИНА' : 'ЛОЖЬ';
+  if (c.t === 'b') return numberIntlLocale() === 'en-GB' ? (c.v ? 'TRUE' : 'FALSE') : c.v ? 'ИСТИНА' : 'ЛОЖЬ';
   return String(c.v);
 }

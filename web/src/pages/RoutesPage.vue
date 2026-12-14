@@ -122,7 +122,7 @@ function appliesText(t: RouteTemplate): string {
   if (t.is_default) return own.length ? tt('Применяется: {p0}, а также ко всем кампаниям, которые не подошли под правила выбора.', { p0: own.join('; ') }) : tt('Применяется ко всем кампаниям, которые не подошли под правила выбора.');
   return own.length ? tt('Применяется: {p0}.', { p0: own.join('; ') }) : tt('Не применяется: нет правила выбора с этим шаблоном.');
 }
-const defaultInName = (t: RouteTemplate) => t.name.trim().toLowerCase() === 'по умолчанию';
+const defaultInName = (t: RouteTemplate) => ['по умолчанию', 'default'].includes(t.name.trim().toLowerCase());
 const pct = (v: number) => v.toLocaleString(intlLocale());
 function toleranceText(t: RouteTemplate): string {
   const inv = Number(t.tolerance_investment_pct) || 0;

@@ -231,7 +231,7 @@ type BrandCode = 'TRUEDATA' | 'OMNI';
 type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 interface CompanyRow {
   id: string; code: string; name: string; country: Country; currency: Currency; seller_entity: string | null; brand: BrandCode;
-  demo: boolean; login_mode: LoginMode; disabled: boolean; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
+  demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; disabled: boolean; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
   demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
   mdm_url: string | null; mdm_key_prefix: string | null; mdm_status: MdmStatus | null;
 }
@@ -239,7 +239,7 @@ interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: 
   geo?: { updated: boolean; renamed_networks: number; missing?: string[] };
   brands?: CatalogSync; issues?: string[]; totals?: { regions: number; brands: number; skus: number } }
 interface CatalogSync { updated: boolean; brands?: Record<'added' | 'renamed' | 'archived' | 'restored', number>; skus?: Record<'added' | 'changed' | 'archived' | 'restored', number> }
-interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; name: string; disabled?: boolean }
+interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; name: string; disabled?: boolean }
 interface PlatformEvent { id: string; action: string; recorded_at: string; actor_name: string; after: Record<string, unknown> | null }
 
 const BRAND_LABEL: Record<BrandCode, string> = { TRUEDATA: 'TrueData · PharmaCheck', OMNI: 'OMNI Digital · DataTrade' };
@@ -285,6 +285,8 @@ const CompanyFields = defineComponent({
         ]), tt('Юрлицо TrueData, от имени которого продаём.'), true),
         field(tt('Способ входа'), sel('login_mode', [{ value: 'PLATFORM', label: LOGIN_LABEL.PLATFORM }, { value: 'PLATFORM_AND_PASSWORD', label: LOGIN_LABEL.PLATFORM_AND_PASSWORD }], tt('Способ входа')),
           f.login_mode === 'PLATFORM' ? tt('Пароль модуля не открывает компанию; временные пароли не выдаются.') : tt('Для демо, внутренних проверок и клиентов без платформы.')),
+        field(tt('Язык модуля'), sel('locale', [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }], tt('Язык модуля')),
+          tt('Интерфейс, письма и файлы Excel. Администратор компании может сменить язык в настройках.')),
         field(tt('Демо'), h('label', { class: ['choice', { on: f.demo }] }, [
           h('input', { type: 'checkbox', checked: f.demo, onChange: (e: Event) => { f.demo = (e.target as HTMLInputElement).checked; } }),
           h('span', [h('b', tt('Демонстрационная компания')), h('small', tt('Доступны наполнение и сброс демо-данных.'))]),
@@ -317,7 +319,7 @@ async function load() {
 const creating = ref<(Form & { code: string; admin_email: string; admin_name: string; temporary_password: boolean }) | null>(null);
 function openNew() {
   resetErr();
-  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', admin_email: '', admin_name: '', temporary_password: false };
+  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', admin_email: '', admin_name: '', temporary_password: false };
 }
 const shownPassword = ref<{ email: string; password: string } | null>(null);
 async function create() {
@@ -337,7 +339,7 @@ const cardTabs = computed(() => [
   { key: 'main' as const, label: tt('Карточка') }, { key: 'admins' as const, label: tt('Администраторы') }, { key: 'mdm' as const, label: 'MDM' },
   ...(card.value?.demo ? [{ key: 'demo' as const, label: tt('Демо-данные') }] : []), { key: 'log' as const, label: tt('Журнал') },
 ]);
-const form = reactive<Form>({ name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', disabled: false });
+const form = reactive<Form>({ name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', disabled: false });
 const member = reactive({ email: '', display_name: '', admin: true, temporary_password: false });
 const keyEmails = reactive<Record<string, string>>({});
 const confirmCode = ref('');
@@ -348,7 +350,7 @@ async function openCard(c: CompanyRow) {
   resetErr();
   card.value = c;
   tab.value = 'main';
-  Object.assign(form, { name: c.name, country: c.country, currency: c.currency, seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, disabled: c.disabled });
+  Object.assign(form, { name: c.name, country: c.country, currency: c.currency, seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, locale: c.locale ?? 'ru', disabled: c.disabled });
   Object.assign(member, { email: '', display_name: '', admin: true, temporary_password: false });
   for (const k of KEY_ROLES) keyEmails[k.key] = '';
   confirmCode.value = '';

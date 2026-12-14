@@ -60,7 +60,7 @@ const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' } as const;
 /** Валюта и код юрлиц текущей компании (§13.3), название продукта — по бренду адреса. */
 export const cur = computed(() => ({
   sign: SIGNS[company.value?.currency ?? 'RUB'],
-  tax: company.value?.tax_id_label ?? tt('ИНН'),
+  tax: tt(company.value?.tax_id_label ?? 'ИНН'),
   product: state.brand.product,
 }));
 
@@ -73,6 +73,8 @@ export function reloadTo(url: string) {
 
 export async function loadBrand() {
   try { state.brand = await api.get<Brand>('/brand'); } catch { /* бренд по умолчанию */ }
+  // Название продукта приходит с сервера по-русски («DataTrade · Переговоры») — переводится здесь.
+  state.brand = { ...state.brand, title: tt(state.brand.title) };
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (icon) icon.href = state.brand.mark;
   document.title = state.brand.title;
