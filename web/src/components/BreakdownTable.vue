@@ -1,20 +1,19 @@
 <template>
   <!-- Вариант А (решение Сергея 15.12.2026): одна ячейка — одно число. Бренды свёрнуты, SKU раскрываются;
        сравнение (факт прошлого года или прошлая версия) — переключателем, отдельными колонками; факт периода — в подсказке. -->
+  <!-- Одна строка управления над таблицей (решение Сергея 15.12.2026): показатель — кнопками, уровень и сравнение —
+       списками; шапка блока остаётся за «Версия / Сравнение версий». -->
   <div class="tableTools bdTools">
+    <div class="tdTabs small" role="tablist" :aria-label="tt('Показатель')">
+      <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="emit('update:metric', m.key)">{{ m.label }}</button>
+    </div>
+    <div class="spacer" />
     <template v-if="hasSkus">
       <span class="toolLabel">{{ tt('Уровень') }}</span>
-      <div class="tdTabs small" role="tablist" :aria-label="tt('Уровень')">
-        <button role="tab" :class="{ active: !allOpen }" @click="setAll(false)">{{ tt('Бренды') }}</button>
-        <button role="tab" :class="{ active: allOpen }" @click="setAll(true)">SKU</button>
-      </div>
+      <TdSelect :model-value="allOpen ? 'SKU' : 'BRAND'" :options="levelOptions" :aria-label="tt('Уровень')" style="width: 120px" @update:model-value="(v: unknown) => setAll(v === 'SKU')" />
     </template>
-    <span class="toolLabel">{{ tt('Сравнение') }}</span>
-    <div class="tdTabs small" role="tablist" :aria-label="tt('Сравнение')">
-      <button role="tab" :class="{ active: cmp === 'prior' }" @click="cmp = 'prior'">{{ priorTitle }}</button>
-      <button v-if="version.number > 1" role="tab" :class="{ active: cmp === 'previous' }" @click="cmp = 'previous'">{{ tt('Версия {p0}', { p0: version.number - 1 }) }}</button>
-      <button role="tab" :class="{ active: cmp === 'none' }" @click="cmp = 'none'">{{ tt('Нет') }}</button>
-    </div>
+    <span class="toolLabel">{{ tt('Сравнить с') }}</span>
+    <TdSelect v-model="cmp" :options="cmpOptions" :aria-label="tt('Сравнить с')" style="width: 150px" />
   </div>
   <!-- Широкая таблица прокручивается вбок: «Бренд» закреплён, тень у правого края — признак, что справа есть ещё столбцы. -->
   <div class="bdOuter">
@@ -129,9 +128,11 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import type { Money, Period, PositionMoney, PriorSkuView, PriorView, Version, VersionBrand, VersionSku } from '../types';
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
 import Icon from './Icon.vue';
+import TdSelect from './TdSelect.vue';
 
 export type BreakdownMetric = 'investment' | 'turnover' | 'roi' | 'qty';
-const props = defineProps<{ version: Version; metric: BreakdownMetric }>();
+const props = defineProps<{ version: Version; metric: BreakdownMetric; metrics: { key: BreakdownMetric; label: string }[] }>();
+const emit = defineEmits<{ 'update:metric': [value: BreakdownMetric] }>();
 const nfMoney = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfInt = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
 const nfPct = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -152,6 +153,10 @@ function setAll(v: boolean) { open.clear(); if (v) for (const b of props.version
 // Сравнение: факт прошлого периода (по умолчанию — на нём держатся предупреждения), прошлая версия или ничего.
 const cmp = ref<'prior' | 'previous' | 'none'>('prior');
 watch(() => props.version.number, (n) => { if (n <= 1 && cmp.value === 'previous') cmp.value = 'prior'; });
+const levelOptions = [{ value: 'BRAND', label: tt('Бренды') }, { value: 'SKU', label: 'SKU' }];
+const cmpOptions = computed(() => [{ value: 'prior', label: priorTitle.value },
+  ...(props.version.number > 1 ? [{ value: 'previous', label: tt('Версия {p0}', { p0: props.version.number - 1 }) }] : []),
+  { value: 'none', label: tt('Ничего') }]);
 const showPct = computed(() => props.version.profile?.invest === 'PCT');
 
 const wrap = ref<HTMLElement | null>(null);
@@ -254,7 +259,8 @@ const worstTone = (h: string[]) => (h.some((x) => HIGHLIGHT[x]?.tone === 'red') 
 <style scoped>
 .bdTools { margin: 0 0 8px; }
 .toolLabel { font-size: 11px; color: var(--muted); }
-.toolLabel + .tdTabs { margin-right: 10px; }
+.bdTools .spacer { flex: 1; }
+.toolLabel:not(:first-child) { margin-left: 6px; }
 .bdOuter { position: relative; }
 .breakdown { overflow-x: auto; }
 .edgeShadow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 24px; pointer-events: none; border-radius: 0 8px 8px 0;

@@ -1497,4 +1497,6 @@ export const EN: Record<string, string> = {
   "Упаковки по брендам, SKU и {splitText}, шт. Оборот — упаковки × цена справочника.": "Packs by brand, SKU and {splitText}, units. Turnover = packs × price list price.",
   "Инвестиции и ожидаемый оборот по брендам{p0} и {splitText}, тыс. {sign}. Факт периода прошлого года — в подсказке к сумме.": "Investment and expected turnover by brand{p0} and {splitText}, thousand {sign}. Last year’s actual for the period is in the tooltip on each amount.",
   ", SKU (раскрываются по клику на бренд)": ", SKU (click a brand to expand)",
+  "Сравнить с": "Compare with",
+  "Ничего": "Nothing",
 };

@@ -78,9 +78,6 @@
           <button role="tab" :class="{ active: view === 'version' }" @click="view = 'version'">{{ tt('Версия') }}</button>
           <button role="tab" :class="{ active: view === 'compare' }" @click="view = 'compare'">{{ tt('Сравнение версий') }}</button>
         </div>
-        <div v-if="version && view === 'version'" class="tdTabs small" role="tablist" :aria-label="tt('Показатель')">
-          <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="metric = m.key">{{ m.label }}</button>
-        </div>
         <button v-if="has('NEW_VERSION')" class="tdBtn primary" @click="editorOpen = true"><Icon id="plus" :size="15" /><span>{{ tt('Новая версия') }}</span></button>
       </div>
       <div class="panelBody">
@@ -100,7 +97,7 @@
               {{ tt('Пороги маршрута считаются по цифрам этой кампании.') }}</span>
           </div>
           <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">{{ tt('Факт {prior_label} и колонка «К факту» — для {p0} вместе с этим дополнением.', { prior_label: version.prior_label, p0: campaignNo(version.compare_with.number) }) }}</div>
-          <BreakdownTable :version="version" :metric="metric" />
+          <BreakdownTable v-model:metric="metric" :version="version" :metrics="metrics" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
             <Icon id="alert-triangle" :size="15" /><span><b>{{ tt('Для согласующего:') }}</b> {{ tt('{p0} по кампании в целом.', { p0: version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }) }}</span>
           </div>
