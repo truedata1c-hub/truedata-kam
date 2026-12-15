@@ -253,6 +253,28 @@ async function priorSkuFor(q: Q, clientId: string, networkId: string, from: stri
   return out;
 }
 
+/** Прошлый год по SKU по кварталам (v0.9.3): факт периода под каждой ячейкой SKU при «Сравнить с: факт».
+ *  Ключ — `sku_id|ГГГГ-Qn` периода версии (квартал годом позже прошлогоднего). */
+async function priorSkuQuarters(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<Map<string, Map<string, PriorSkuView>>> {
+  const qs = quartersOf(yearBack(from), yearBack(to));
+  const out = new Map<string, Map<string, PriorSkuView>>();
+  if (!qs.length) return out;
+  const { rows } = await q.query<{ sku_id: string; brand_id: string; name: string; year: number; quarter: number; plan_qty: number | null; fact_qty: number | null } & PriorAgg>(
+    `select p.sku_id, p.brand_id, s.name, p.year, p.quarter, sum(p.plan_qty)::float8 plan_qty, sum(p.fact_qty)::float8 fact_qty,
+            sum(p.plan_investment)::float8 plan_investment, sum(p.fact_investment)::float8 fact_investment,
+            sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
+       from kam.prior_period_sku p join kam.sku s on s.client_id = p.client_id and s.id = p.sku_id
+      where p.client_id=$1 and p.network_id=$2 and (p.year, p.quarter) in (select * from unnest($3::int[], $4::int[]))
+      group by p.sku_id, p.brand_id, s.name, p.year, p.quarter`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
+  for (const r of rows) {
+    const key = `${r.year + 1}-Q${r.quarter}`;
+    if (!out.has(key)) out.set(key, new Map());
+    out.get(key)!.set(r.sku_id, { ...priorView(r)!, brand_id: r.brand_id, name: r.name, plan_qty: r.plan_qty, fact_qty: r.fact_qty,
+      execution_qty_pct: r.plan_qty && r.fact_qty !== null ? Math.round((r.fact_qty / r.plan_qty) * 1000) / 10 : null });
+  }
+  return out;
+}
+
 function missingSkus(priorSku: Map<string, PriorSkuView>, brandId: string, shown: Map<string, unknown>) {
   if (!shown.size) return null;
   const list = [...priorSku.entries()].filter(([id, p]) => p.brand_id === brandId && !shown.has(id)).map(([, p]) => p);
@@ -355,6 +377,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   const t = await thresholds(ctx.db, ctx.clientId);
   const limit = await brandLimit(ctx.db, ctx, c.owner_id);
   const quarterly = v.periods.every((p) => /-Q[1-4]$/.test(p.key)) && !addsTo;
+  const priorSkuQ = quarterly && priorSku.size ? await priorSkuQuarters(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, Map<string, PriorSkuView>>();
 
   // Строки брендов; при ограничении по брендам чужие бренды сворачиваются в одну строку «Прочие бренды».
   type SkuRow = { sku_id: string; name: string; code: string | null; price: number | null; cells: Record<string, { investment: number; turnover: number; qty: number | null; invest_pct: number | null }> };
@@ -411,11 +434,15 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
       skus: [...r.skus.values()].map((x) => {
         const si = money(Object.values(x.cells).reduce((a, c) => a + c.investment, 0)), st = money(Object.values(x.cells).reduce((a, c) => a + c.turnover, 0));
         return { ...x, prior: priorSku.get(x.sku_id) ?? null,
+          period_prior: quarterly ? Object.fromEntries(v.periods.map((p) => [p.key, priorSkuQ.get(p.key)?.get(x.sku_id) ?? null])) : null,
           total: { investment: si, turnover: st, roi: roi(si, st), qty: qtySum(Object.values(x.cells)), invest_pct: st ? Math.round(si / st * 10000) / 100 : null } };
       }),
       // SKU бренда с фактом прошлого года, которых нет в версии (v0.8.10): без этой строки факт бренда (сумма всех его SKU)
       // не сходится со строками SKU — как «Нет в предложении» для брендов.
-      missing_skus: missingSkus(priorSku, k, r.skus),
+      missing_skus: (() => {
+        const m = missingSkus(priorSku, k, r.skus);
+        return m && quarterly ? { ...m, period_prior: Object.fromEntries(v.periods.map((p) => [p.key, missingSkus(priorSkuQ.get(p.key) ?? new Map(), k, r.skus)?.prior ?? null])) } : m;
+      })(),
       previous: prevByKey.get(k) ?? null,
       prior: pv, period_prior: periodPrior,
       highlights: k === '__other' ? [] : highlightsFor(t, cmp ?? { investment: inv, turnover: turn }, pv),

@@ -59,7 +59,7 @@ export interface VersionBrand {
   /** Дополнение: базовая вместе с дополнением — с ней сравнивается прошлый год. */
   compare?: Money | null;
   /** SKU бренда с фактом прошлого года, которых нет в версии (v0.8.10). */
-  missing_skus?: { count: number; names: string[]; prior: PriorSkuView | null } | null;
+  missing_skus?: { count: number; names: string[]; prior: PriorSkuView | null; period_prior?: Record<string, PriorSkuView | null> | null } | null;
 }
 export type PriorSkuView = PriorView & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null };
 export type PositionMoney = Money & { qty?: number | null; invest_pct?: number | null };
@@ -67,6 +67,8 @@ export interface VersionSku {
   sku_id: string; name: string; code: string | null; price: number | null; cells: Record<string, PositionMoney>;
   total: Money & { roi: number | null; qty: number | null; invest_pct: number | null };
   prior?: PriorSkuView | null;
+  /** Факт прошлого года по кварталам (v0.9.3), ключ — период версии. */
+  period_prior?: Record<string, PriorSkuView | null> | null;
 }
 export interface Version {
   number: number; latest: number; created_at: string; author: string; periods: Period[]; justification: string; comment: string; side?: 'OUR' | 'NETWORK';

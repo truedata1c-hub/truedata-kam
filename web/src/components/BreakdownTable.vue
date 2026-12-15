@@ -1,6 +1,7 @@
 <template>
-  <!-- Вариант А (решение Сергея 15.12.2026): одна ячейка — одно число. Бренды свёрнуты, SKU раскрываются;
-       сравнение (факт прошлого года или прошлая версия) — переключателем, отдельными колонками; факт периода — в подсказке. -->
+  <!-- Вариант А (решение Сергея 15.12.2026): бренды свёрнуты, SKU раскрываются; сравнение — переключателем, итог факта —
+       отдельными колонками. При «Сравнить с: факт» под каждой ячейкой периода — факт того же квартала прошлого года
+       у бренда, SKU и строк «Нет в предложении» (v0.9.3, решение Сергея 15.12.2026); при «Не сравнивать» — одно число. -->
   <!-- Одна строка управления над таблицей (решение Сергея 15.12.2026): показатель — кнопками, уровень и сравнение —
        списками; шапка блока остаётся за «Версия / Сравнение версий». -->
   <div class="tableTools bdTools">
@@ -45,7 +46,7 @@
             </div>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">{{ brandCell(b, p.key) }}
-            <q-tooltip v-if="cmp === 'prior' && metric !== 'qty' && b.period_prior?.[p.key]">{{ tt('Факт {p0}: {p1}', { p0: priorPeriodLabel(p), p1: priorCell(b.period_prior[p.key]) }) }}</q-tooltip>
+            <div v-if="cmp === 'prior' && brandPeriodFact(b, p.key)" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: brandPeriodFact(b, p.key) }) }}</div>
           </td>
           <td class="num total">{{ brandTotal(b) }}</td>
           <td v-if="showPct" class="num">{{ pctText(b.total) }}</td>
@@ -62,7 +63,9 @@
                полное название, код и цена — в подсказке. -->
           <td class="sticky"><div class="skuLine one">{{ skuShort(k.name, b.name) }}</div>
             <q-tooltip max-width="360px">{{ skuTip(k) }}</q-tooltip></td>
-          <td v-for="p in version.periods" :key="p.key" class="num">{{ skuCell(k.cells[p.key]) }}</td>
+          <td v-for="p in version.periods" :key="p.key" class="num">{{ skuCell(k.cells[p.key]) }}
+            <div v-if="cmp === 'prior' && periodFact(k.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: periodFact(k.period_prior?.[p.key]) }) }}</div>
+          </td>
           <td class="num total">{{ skuCell(k.total) }}</td>
           <td v-if="showPct" class="num">{{ typeof k.total.invest_pct === 'number' ? fmtPctPlain(k.total.invest_pct) : pctText(k.total) }}</td>
           <template v-if="cmp === 'prior'">
@@ -77,7 +80,9 @@
             <div class="skuLine one">{{ tt('Нет в предложении') }} <span class="muted">· {{ b.missing_skus.count }} SKU</span></div>
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по SKU бренда, которых нет в этой версии: {p0}. Без этой строки факт бренда не сходился бы со строками SKU.', { p0: b.missing_skus.names.join(', ') }) }}</q-tooltip>
           </td>
-          <td v-for="p in version.periods" :key="p.key" class="num">—</td>
+          <td v-for="p in version.periods" :key="p.key" class="num">—
+            <div v-if="cmp === 'prior' && periodFact(b.missing_skus.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: periodFact(b.missing_skus.period_prior?.[p.key]) }) }}</div>
+          </td>
           <td class="num total">—</td>
           <td v-if="showPct" class="num">—</td>
           <template v-if="cmp === 'prior'">
@@ -93,7 +98,9 @@
             <div class="nameLine"><span>{{ tt('Нет в предложении') }}</span><span class="muted small">{{ version.prior_missing.count }} {{ plural(version.prior_missing.count, 'бренд', 'бренда', 'брендов') }}</span></div>
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по брендам сети, которых нет в этой версии: {p0}. Без этой строки итог факта не сходился бы со строками.', { p0: version.prior_missing.names.join(', ') }) }}</q-tooltip>
           </td>
-          <td v-for="p in version.periods" :key="p.key" class="num">—</td>
+          <td v-for="p in version.periods" :key="p.key" class="num">—
+            <div v-if="periodFact(version.prior_missing.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: periodFact(version.prior_missing.period_prior?.[p.key]) }) }}</div>
+          </td>
           <td class="num total">—</td>
           <td v-if="showPct" class="num">—</td>
           <td class="num">{{ metric === 'qty' ? '—' : version.prior_missing.prior ? priorText(version.prior_missing.prior) : '—' }}</td>
@@ -153,7 +160,7 @@ function setAll(v: boolean) { open.clear(); if (v) for (const b of props.version
 // «Версия N-1» не здесь: для сравнения версий есть вкладка «Сравнение версий» (ревью 15.12.2026).
 const cmp = ref<'prior' | 'none'>('prior');
 const levelOptions = [{ value: 'BRAND', label: tt('Бренды') }, { value: 'SKU', label: 'SKU' }];
-const cmpOptions = computed(() => [{ value: 'prior', label: priorTitle.value }, { value: 'none', label: tt('Ничего') }]);
+const cmpOptions = computed(() => [{ value: 'prior', label: priorTitle.value }, { value: 'none', label: tt('Не сравнивать') }]);
 /** Единица — в заголовке «Итого» (copy.md): деньги в тысячах валюты кампании, упаковки — штуки, ROI — без единицы. */
 const unit = computed(() => (props.metric === 'qty' ? tt('уп.') : props.metric === 'roi' ? '' : tt('тыс. {sign}', { sign: props.sign })));
 const showPct = computed(() => props.version.profile?.invest === 'PCT');
@@ -211,6 +218,18 @@ function skuShort(name: string, brand: string) {
   return n;
 }
 const skuTip = (k: VersionSku) => [k.name, k.code, k.price !== null ? tt('цена справочника {p0}', { p0: fmtMoney(k.price) }) : null].filter(Boolean).join(' · ');
+/** Факт квартала прошлого года для второй строки ячейки (v0.9.3): в единицах выбранного показателя; нет факта — нет строки. */
+function periodFact(p: PriorView | PriorSkuView | null | undefined): string | null {
+  if (!p) return null;
+  if (props.metric === 'qty') return 'fact_qty' in p && p.fact_qty !== null ? fmtQty(p.fact_qty) : null;
+  return (props.metric === 'roi' ? p.fact_roi : priorFact(p)) === null ? null : priorText(p);
+}
+/** У бренда в упаковках — сумма SKU бренда (и тех, что не вошли в версию), как итог факта бренда. */
+function brandPeriodFact(b: VersionBrand, key: string): string | null {
+  if (props.metric !== 'qty') return periodFact(b.period_prior?.[key]);
+  const q = qtySum([...(b.skus ?? []).map((k) => k.period_prior?.[key]?.fact_qty ?? null), b.missing_skus?.period_prior?.[key]?.fact_qty ?? null]);
+  return q === null ? null : fmtQty(q);
+}
 const priorPeriodLabel = (p: Period) => p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1));
 /** Факт бренда в упаковках — сумма фактов его SKU, включая SKU не из версии. */
 function brandPriorQty(b: VersionBrand): number | null {

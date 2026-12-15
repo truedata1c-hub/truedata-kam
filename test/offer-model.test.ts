@@ -268,3 +268,45 @@ test('v0.8.1: прошлый год по SKU — упаковки и деньг�
     await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
   }
 });
+
+test('v0.9.3: факт прошлого года по SKU по кварталам — у строк SKU и у «Нет в предложении»', async () => {
+  const brand = await id('brand', 'Кардиовел');
+  const a = (await call(`${C(env)}/skus`, { as: 'admin', body: { brand_id: brand, name: 'Кардиовел табл. 5 мг №28', code: 'KV-Q5' } })).json.id as string;
+  const b = (await call(`${C(env)}/skus`, { as: 'admin', body: { brand_id: brand, name: 'Кардиовел табл. 40 мг №28', code: 'KV-Q40' } })).json.id as string;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Прошлый год по SKU');
+  ws.addRow(['Сеть', 'Бренд', 'SKU', 'Код', 'Год', 'Квартал', 'План, уп.', 'Факт, уп.', 'План инвестиций, ₽', 'Факт инвестиций, ₽', 'План оборота, ₽', 'Факт оборота, ₽']);
+  ws.addRow(['Ригла', 'Кардиовел', '', 'KV-Q5', 2050, 1, 100, 80, 1000, 900, 20000, 16000]);
+  ws.addRow(['Ригла', 'Кардиовел', '', 'KV-Q5', 2050, 2, 100, 120, 1000, 1100, 20000, 24000]);
+  ws.addRow(['Ригла', 'Кардиовел', '', 'KV-Q40', 2050, 2, 10, 7, 300, 250, 5000, 3500]);
+  const mp = multipart({ year: '2050' }, { name: 'p.xlsx', content: Buffer.from(await wb.xlsx.writeBuffer()) });
+  const imp = await env.app.inject({ method: 'POST', url: `${C(env)}/prior-periods/import`, headers: { ...mp.headers, authorization: `Bearer ${env.tokens.admin}` }, payload: mp.payload });
+  assert.equal(imp.statusCode, 200, imp.body);
+  await writeSetting(env.db, env.demo, 'offer_profile', { rows: 'SKU', volume: 'MONEY', invest: 'MONEY' });
+  try {
+    const r = await call(`${C(env)}/campaigns`, { as: 'anna.smirnova', body: {
+      network_id: await id('network', 'Ригла'), type_id: await id('campaign_type', 'Годовые условия'),
+      title: `Кварталы SKU ${randomUUID()}`, period_from: '2051-01-01', period_to: '2051-06-30' } });
+    assert.equal(r.status, 201, r.body);
+    const cid = r.json.id as string;
+    const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'anna.smirnova' })).json;
+    assert.deepEqual(draft.periods.map((p: { key: string }) => p.key), ['2051-Q1', '2051-Q2']);
+    const v = await call(`${C(env)}/campaigns/${cid}/versions`, { as: 'anna.smirnova', ifMatch: await etag(cid, 'anna.smirnova'), body: {
+      justification: 'Проверка', cells: draft.periods.map((p: { key: string }) => ({ sku_id: a, period_key: p.key, investment: 1000, turnover: 20000 })) } });
+    assert.equal(v.status, 201, v.body);
+    const view = (await call(`${C(env)}/campaigns/${cid}/versions/current`, { as: 'anna.smirnova' })).json;
+    const row = view.brands.find((x: { brand_id: string }) => x.brand_id === brand);
+    const sku = row.skus.find((x: { sku_id: string }) => x.sku_id === a);
+    assert.equal(sku.period_prior['2051-Q1'].fact_qty, 80, 'I кв. 2050 под I кв. 2051');
+    assert.equal(sku.period_prior['2051-Q1'].fact_investment, 900);
+    assert.equal(sku.period_prior['2051-Q2'].fact_turnover, 24000);
+    assert.equal(sku.prior.fact_qty, 200, 'итог за период — как раньше');
+    // SKU с фактом, которого нет в версии: по кварталам — только там, где был факт.
+    assert.equal(row.missing_skus.period_prior['2051-Q1'], null);
+    assert.equal(row.missing_skus.period_prior['2051-Q2'].fact_qty, 7);
+    // Бренд по кварталам — сумма SKU (данные прошлого года по брендам — сумма загруженных SKU).
+    assert.equal(row.period_prior['2051-Q2'].fact_investment, 1350);
+  } finally {
+    await env.db.query(`update kam.client_setting set settings = settings - 'offer_profile' where client_id=$1`, [env.demo]);
+  }
+});
