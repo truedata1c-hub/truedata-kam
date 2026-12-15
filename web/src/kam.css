@@ -30,10 +30,12 @@ button.kpi:focus-visible { background: var(--hover); }
 .kpiGrid.compact .kpi { padding: 9px 12px 10px; min-width: 0; }
 .kpiGrid.compact .kpiValue { margin-top: 2px; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; white-space: nowrap; }
 .kpiNote { font-size: 11px; line-height: 15px; font-weight: 400; color: var(--muted); white-space: nowrap; }
-/* Карточка кампании (15.12.2026): четыре KPI версии в одну строку, сравнение с фактом рядом со значением и не прячется —
-   это главное, ради чего смотрят строку; при нехватке места уходит под значение. */
-.kpiGrid.compact.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.kpiGrid.compact.four .kpiNote { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Карточка кампании (решение Сергея 15.12.2026): три строки KPI — название, значение, сравнение — сохраняются,
+   плашка ниже за счёт отступов и межстрочных интервалов (около 66 px вместо 88). */
+.kpiGrid.tight { gap: 8px; }
+.kpiGrid.tight .kpi { padding: 8px 12px 9px; }
+.kpiGrid.tight .kpiValue { line-height: 22px; margin-top: 2px; }
+.kpiGrid.tight .kpiSub { margin-top: 1px; }
 /* Этапы портфеля: число кампаний на каждом этапе в виде пути, как этапы в карточке кампании (.steps).
    Намеренно без рамок и карточек, чтобы не путать с рядом показателей над ним. Клик — фильтр. */
 .stagePath { display: flex; align-items: center; gap: 2px; margin-top: 10px; min-width: 0; }
