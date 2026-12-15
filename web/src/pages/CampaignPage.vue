@@ -55,14 +55,14 @@
     </div>
 
     <!-- Предложение: текущая или выбранная версия -->
-    <div v-if="version" class="kpiGrid" style="margin-top: 12px">
-      <div class="kpi"><div class="kpiLabel">{{ tt('План инвестиций') }}</div><div class="kpiValue">{{ fmtShort(version.totals.investment) }}</div><div class="kpiSub">{{ vsPrior('investment') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}</div><div class="kpiSub">{{ vsPrior('turnover') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>{{ tt('Ожидаемый оборот на 1 {sign} инвестиций; это не окупаемость.', { sign: cur.sign }) }}</q-tooltip></div><div class="kpiValue">{{ fmtRoi(roiOfMoney(version.totals.investment, version.totals.turnover)) }}</div>
-        <div class="kpiSub">{{ version.totals.prior?.fact_roi ? tt('факт {prior_label}: {p0}', { prior_label: version.prior_label, p0: fmtRoi(version.totals.prior.fact_roi) }) : tt('нет факта прошлого периода') }}</div></div>
-      <div class="kpi"><div class="kpiLabel">{{ tt('Версия предложения') }}</div><div class="kpiValue">v{{ version.number }}<span v-if="version.number !== version.latest" class="muted" style="font-size: 12px; font-weight: 500">{{ ' ' }}{{ tt('· не текущая') }}</span></div>
-        <div class="kpiSub">{{ version.author }}, {{ fmtDate(version.created_at) }}</div></div>
-    </div>
+    <!-- KPI версии одной низкой строкой: значение и сравнение с фактом рядом (решение Сергея 15.12.2026 — плотнее рабочий экран,
+         как компактный ряд KPI портфеля; пояснение не прячется в подсказку). -->
+    <div v-if="version" class="kpiBox" style="margin-top: 10px"><div class="kpiGrid compact four">
+      <div class="kpi"><div class="kpiLabel">{{ tt('План инвестиций') }}</div><div class="kpiValue">{{ fmtShort(version.totals.investment) }}<span class="kpiNote">{{ vsPrior('investment') }}</span></div></div>
+      <div class="kpi"><div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div><div class="kpiValue">{{ fmtShort(version.totals.turnover) }}<span class="kpiNote">{{ vsPrior('turnover') }}</span></div></div>
+      <div class="kpi"><div class="kpiLabel">ROI<q-tooltip>{{ tt('Ожидаемый оборот на 1 {sign} инвестиций; это не окупаемость.', { sign: cur.sign }) }}</q-tooltip></div><div class="kpiValue">{{ fmtRoi(roiOfMoney(version.totals.investment, version.totals.turnover)) }}<span class="kpiNote">{{ version.totals.prior?.fact_roi ? tt('факт {prior_label}: {p0}', { prior_label: version.prior_label, p0: fmtRoi(version.totals.prior.fact_roi) }) : tt('нет факта прошлого периода') }}</span></div></div>
+      <div class="kpi"><div class="kpiLabel">{{ tt('Версия предложения') }}</div><div class="kpiValue">v{{ version.number }}<span class="kpiNote">{{ version.number !== version.latest ? tt('· не текущая') + ' · ' : '' }}{{ version.author }}, {{ fmtDate(version.created_at) }}</span></div></div>
+    </div></div>
 
     <!-- Предложение — на всю ширину карточки: широкая таблица с предупреждениями не помещается в левую колонку (решение 08.12.2026). -->
     <div class="panel offerPanel" data-focus="offer">

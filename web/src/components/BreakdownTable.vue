@@ -46,7 +46,7 @@
             </div>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">{{ brandCell(b, p.key) }}
-            <div v-if="cmp === 'prior' && brandPeriodFact(b, p.key)" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: brandPeriodFact(b, p.key) }) }}</div>
+            <div v-if="cmp === 'prior' && brandPeriodFact(b, p.key)" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })"><span class="factPfx">{{ tt('факт') }}</span>{{ brandPeriodFact(b, p.key) }}</div>
           </td>
           <td class="num total">{{ brandTotal(b) }}</td>
           <td v-if="showPct" class="num">{{ pctText(b.total) }}</td>
@@ -64,7 +64,7 @@
           <td class="sticky"><div class="skuLine one">{{ skuShort(k.name, b.name) }}</div>
             <q-tooltip max-width="360px">{{ skuTip(k) }}</q-tooltip></td>
           <td v-for="p in version.periods" :key="p.key" class="num">{{ skuCell(k.cells[p.key]) }}
-            <div v-if="cmp === 'prior' && periodFact(k.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: periodFact(k.period_prior?.[p.key]) }) }}</div>
+            <div v-if="cmp === 'prior' && periodFact(k.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })"><span class="factPfx">{{ tt('факт') }}</span>{{ periodFact(k.period_prior?.[p.key]) }}</div>
           </td>
           <td class="num total">{{ skuCell(k.total) }}</td>
           <td v-if="showPct" class="num">{{ typeof k.total.invest_pct === 'number' ? fmtPctPlain(k.total.invest_pct) : pctText(k.total) }}</td>
@@ -81,7 +81,7 @@
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по SKU бренда, которых нет в этой версии: {p0}. Без этой строки факт бренда не сходился бы со строками SKU.', { p0: b.missing_skus.names.join(', ') }) }}</q-tooltip>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">—
-            <div v-if="cmp === 'prior' && periodFact(b.missing_skus.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: periodFact(b.missing_skus.period_prior?.[p.key]) }) }}</div>
+            <div v-if="cmp === 'prior' && periodFact(b.missing_skus.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })"><span class="factPfx">{{ tt('факт') }}</span>{{ periodFact(b.missing_skus.period_prior?.[p.key]) }}</div>
           </td>
           <td class="num total">—</td>
           <td v-if="showPct" class="num">—</td>
@@ -99,7 +99,7 @@
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по брендам сети, которых нет в этой версии: {p0}. Без этой строки итог факта не сходился бы со строками.', { p0: version.prior_missing.names.join(', ') }) }}</q-tooltip>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">—
-            <div v-if="periodFact(version.prior_missing.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })">{{ tt('факт {p0}', { p0: periodFact(version.prior_missing.period_prior?.[p.key]) }) }}</div>
+            <div v-if="periodFact(version.prior_missing.period_prior?.[p.key])" class="cellSub" :title="tt('Факт {p0}', { p0: priorPeriodLabel(p) })"><span class="factPfx">{{ tt('факт') }}</span>{{ periodFact(version.prior_missing.period_prior?.[p.key]) }}</div>
           </td>
           <td class="num total">—</td>
           <td v-if="showPct" class="num">—</td>
@@ -295,6 +295,11 @@ function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | 
 .breakdown th.total { min-width: 88px; }
 .breakdown .num { text-align: right; font-variant-numeric: tabular-nums; }
 .breakdown .total { background: var(--subtle); }
+/* Слово «факт» перед числом второй строки — пока таблица широкая; на узкой (1280 и уже) остаётся серое число,
+   смысл задаёт «Сравнить с: Факт …» над таблицей, иначе колонки кварталов раздвигают таблицу и шапка переносится. */
+.bdOuter { container-type: inline-size; }
+.factPfx { margin-right: 0.3em; }
+@container (max-width: 1000px) { .factPfx { display: none; } }
 .breakdown .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 156px; max-width: 260px; white-space: normal; }
 .breakdown thead .sticky { background: var(--head); }
 /* Строка бренда — группа из темы (.groupRow); итог — белый с линией сверху, чтобы не сливался с группами. */

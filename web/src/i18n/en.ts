@@ -1467,7 +1467,7 @@ export const EN: Record<string, string> = {
   "устаревших (старше 3 суток) не отправлено: {expired}": "expired (older than 3 days), not sent: {expired}",
   "устарело, не отправлено": "expired, not sent",
   "утверждаются цифры сети из версии {version}.": "the chain's figures from version {version} are being approved.",
-  "факт {p0}": "actual {p0}",
+  "факт": "actual",
   "факт {prev}": "actual {prev}",
   "факт {prev} — по сетям, закреплённым за КАМом": "actual {prev} — for the chains assigned to the KAM",
   "факт {prior_label}: {p0}": "actual {prior_label}: {p0}",
