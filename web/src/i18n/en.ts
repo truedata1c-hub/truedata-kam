@@ -1488,11 +1488,11 @@ export const EN: Record<string, string> = {
   "Действует для новых кампаний. Администратор компании может сменить структуру в настройках.": "Applies to new campaigns. The company administrator can change the structure in settings.",
   "Уровень": "Level",
   "Факт {p0}: {p1}": "Actual {p0}: {p1}",
-  "Цена справочника: {p0}": "Price list price: {p0}",
   "Сравнить с": "Compare with",
   "Ничего": "None",
-  "Итого, {unit}": "Total, {unit}",
   "уп.": "packs",
   "тыс. {sign}": "thous. {sign}",
   "Ещё {n} {brands} с предупреждениями — в таблице.": "{n} more {brands} with warnings are in the table.",
+  "Итого {year}": "Total {year}",
+  "цена справочника {p0}": "price list price {p0}",
 };

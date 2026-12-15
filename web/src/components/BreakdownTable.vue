@@ -22,8 +22,8 @@
       <thead>
         <tr>
           <th class="sticky">{{ hasSkus ? tt('Бренд / SKU') : tt('Бренд') }}</th>
-          <th v-for="p in version.periods" :key="p.key" class="num">{{ p.label }}</th>
-          <th class="num total">{{ unit ? tt('Итого, {unit}', { unit }) : tt('Итого') }}</th>
+          <th v-for="p in version.periods" :key="p.key" class="num">{{ periodHead(p) }}</th>
+          <th class="num total">{{ totalHead }}</th>
           <th v-if="showPct" class="num">{{ tt('Инвестиции, %') }}</th>
           <template v-if="cmp === 'prior'">
             <th class="num">{{ priorTitle }}</th>
@@ -58,8 +58,10 @@
         <template v-if="isOpen(b)">
         <!-- ТЗ v0.3: строки SKU внутри бренда -->
         <tr v-for="k in b.skus ?? []" :key="k.sku_id" class="childRow">
-          <td class="sticky"><div class="skuLine"><div class="skuName">{{ k.name }}</div><div v-if="k.code" class="cellSub">{{ k.code }}</div></div>
-            <q-tooltip v-if="k.price !== null">{{ tt('Цена справочника: {p0}', { p0: fmtMoney(k.price) }) }}</q-tooltip></td>
+          <!-- SKU — одной строкой (решение Сергея 15.12.2026): без имени бренда, длинное — с многоточием;
+               полное название, код и цена — в подсказке. -->
+          <td class="sticky"><div class="skuLine one">{{ skuShort(k.name, b.name) }}</div>
+            <q-tooltip max-width="360px">{{ skuTip(k) }}</q-tooltip></td>
           <td v-for="p in version.periods" :key="p.key" class="num">{{ skuCell(k.cells[p.key]) }}</td>
           <td class="num total">{{ skuCell(k.total) }}</td>
           <td v-if="showPct" class="num">{{ typeof k.total.invest_pct === 'number' ? fmtPctPlain(k.total.invest_pct) : pctText(k.total) }}</td>
@@ -72,7 +74,7 @@
         <!-- SKU бренда с фактом прошлого года, которых нет в версии: факт бренда — сумма всех его SKU (v0.8.10). -->
         <tr v-if="b.missing_skus" class="childRow missing">
           <td class="sticky">
-            <div class="skuLine"><div>{{ tt('Нет в предложении') }}</div><div class="cellSub">{{ b.missing_skus.count }} SKU</div></div>
+            <div class="skuLine one">{{ tt('Нет в предложении') }} <span class="muted">· {{ b.missing_skus.count }} SKU</span></div>
             <q-tooltip max-width="320px">{{ tt('Факт прошлого года по SKU бренда, которых нет в этой версии: {p0}. Без этой строки факт бренда не сходился бы со строками SKU.', { p0: b.missing_skus.names.join(', ') }) }}</q-tooltip>
           </td>
           <td v-for="p in version.periods" :key="p.key" class="num">—</td>
@@ -192,6 +194,23 @@ const priorTitle = computed(() => tt('Факт {p0}', { p0: props.version.prior_
 const priorFact = (p: PriorView) => (props.metric === 'roi' ? p.fact_roi : props.metric === 'turnover' ? p.fact_turnover : p.fact_investment);
 const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p)));
 const priorCell = (p: PriorView | null) => (p ? priorText(p) : '—');
+/** Один год у всех периодов — в заголовках кварталов год не повторяется, он один раз в «Итого» (решение 15.12.2026). */
+const commonYear = computed(() => {
+  const years = new Set(props.version.periods.map((p) => p.label.match(/(\d{4})\s*$/)?.[1] ?? ''));
+  return years.size === 1 && !years.has('') ? [...years][0]! : null;
+});
+const periodHead = (p: Period) => (commonYear.value ? p.label.replace(/\s*\d{4}\s*$/, '') : p.label);
+const totalHead = computed(() => {
+  const head = commonYear.value ? tt('Итого {year}', { year: commonYear.value }) : tt('Итого');
+  return unit.value ? `${head}, ${unit.value}` : head;
+});
+/** Название SKU под брендом — без имени бренда в начале: бренд виден строкой выше. */
+function skuShort(name: string, brand: string) {
+  const n = name.trim();
+  if (brand && n.toLocaleLowerCase().startsWith(brand.toLocaleLowerCase() + ' ')) { const rest = n.slice(brand.length).trim(); return rest || n; }
+  return n;
+}
+const skuTip = (k: VersionSku) => [k.name, k.code, k.price !== null ? tt('цена справочника {p0}', { p0: fmtMoney(k.price) }) : null].filter(Boolean).join(' · ');
 const priorPeriodLabel = (p: Period) => p.label.replace(/\d{4}/, String(Number(p.key.slice(0, 4)) - 1));
 /** Факт бренда в упаковках — сумма фактов его SKU, включая SKU не из версии. */
 function brandPriorQty(b: VersionBrand): number | null {
@@ -253,10 +272,11 @@ function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | 
 .breakdown td { white-space: nowrap; }
 /* Заголовки с единицей переносятся, чтобы таблица помещалась на 1280 без прокрутки вбок. */
 .breakdown th { white-space: normal; vertical-align: bottom; line-height: 15px; }
-.breakdown th.num { min-width: 64px; }
+.breakdown th.num { min-width: 58px; }
+.breakdown th.total { min-width: 88px; }
 .breakdown .num { text-align: right; font-variant-numeric: tabular-nums; }
 .breakdown .total { background: var(--subtle); }
-.breakdown .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 170px; max-width: 260px; white-space: normal; }
+.breakdown .sticky { position: sticky; left: 0; background: #fff; z-index: 1; min-width: 156px; max-width: 260px; white-space: normal; }
 .breakdown thead .sticky { background: var(--head); }
 /* Строка бренда — группа из темы (.groupRow); итог — белый с линией сверху, чтобы не сливался с группами. */
 .breakdown tr.groupRow > td.sticky { background: var(--surface); }
@@ -271,9 +291,9 @@ function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | 
 .nameLine { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .nameLine .small { font-size: 11px; white-space: nowrap; }
 .skuLine { padding-left: 20px; }
+.skuLine.one { max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
 .chev { flex: none; color: var(--muted); }
 .brandName { font-weight: 600; color: var(--ink); }
-.skuName { color: var(--text); }
 .noteIcon { display: inline-flex; cursor: default; }
 .warn { color: var(--amber-text); font-weight: 500; }
 .bad { color: var(--red); font-weight: 500; }
