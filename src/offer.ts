@@ -36,7 +36,7 @@ const text = (v: unknown, field: string, max: number, label: string, opt = false
 export async function saveOfferProfile(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   const p = normalizeOfferProfile(b);
-  if (p.volume === 'QTY' && p.rows !== 'SKU') throw invalid('volume', tt('Объём в упаковках возможен только при строках по SKU: цены заданы для SKU, а не для бренда.'), 'QTY_NEEDS_SKU');
+  if (p.volume === 'QTY' && p.rows !== 'SKU') throw invalid('volume', tt('Оборот в упаковках возможен только при детализации по SKU: цены заданы для SKU, а не для бренда.'), 'QTY_NEEDS_SKU');
   if (p.volume === 'QTY') {
     const main = (await tx.query('select 1 from kam.price_list where client_id=$1 and is_main', [ctx.clientId])).rowCount;
     if (!main) throw invalid('volume', tt('Для объёма в упаковках нужен основной справочник цен. Загрузите справочник и отметьте его основным.'), 'NO_MAIN_PRICE_LIST');

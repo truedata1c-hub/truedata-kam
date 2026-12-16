@@ -6,15 +6,16 @@
 
     <div class="optGrid">
       <div>
-        <div class="fieldLabel">{{ tt('Строки предложения') }}</div>
+        <div class="fieldLabel">{{ tt('Детализация предложения') }}</div>
         <label class="radioLine"><input v-model="form.rows" type="radio" value="BRAND" @change="onRows" /><span>{{ tt('Бренды') }}<small>{{ tt('Одна строка на бренд — как сейчас') }}</small></span></label>
         <label class="radioLine"><input v-model="form.rows" type="radio" value="SKU" /><span>SKU<small>{{ tt('Строки по SKU внутри бренда. SKU ведутся в «Брендах и SKU»') }}</small></span></label>
       </div>
       <div>
-        <div class="fieldLabel">{{ tt('Объём') }}</div>
-        <label class="radioLine"><input v-model="form.volume" type="radio" value="MONEY" /><span>{{ tt('Оборот в {sign}', { sign: cur.sign }) }}<small>{{ tt('КАМ вводит ожидаемый оборот') }}</small></span></label>
+        <!-- Решение Сергея 16.12.2026: показатель один — оборот; настройка выбирает, в чём его вводят. -->
+        <div class="fieldLabel">{{ tt('Оборот считаем в') }}</div>
+        <label class="radioLine"><input v-model="form.volume" type="radio" value="MONEY" /><span>{{ tt('Деньгах, {sign}', { sign: cur.sign }) }}<small>{{ tt('КАМ вводит ожидаемый оборот') }}</small></span></label>
         <label class="radioLine" :class="{ off: form.rows !== 'SKU' }"><input v-model="form.volume" type="radio" value="QTY" :disabled="form.rows !== 'SKU'" />
-          <span>{{ tt('Упаковки') }}<small>{{ form.rows !== 'SKU' ? tt('Только при строках по SKU: цены заданы для SKU') : tt('Оборот = упаковки × цена справочника цен') }}</small></span></label>
+          <span>{{ tt('Упаковках') }}<small>{{ form.rows !== 'SKU' ? tt('Только при детализации по SKU: цены заданы для SKU') : tt('Оборот в деньгах = упаковки × цена справочника цен') }}</small></span></label>
       </div>
       <div>
         <div class="fieldLabel">{{ tt('Инвестиции') }}</div>

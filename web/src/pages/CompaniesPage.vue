@@ -312,11 +312,12 @@ const CompanyFields = defineComponent({
         ])),
         // Структура условий — сразу при создании (решение Сергея 14.12.2026): демо-данные и первые кампании идут в ней.
         h('div', { class: 'full sectionLabel' }, tt('Структура условий')),
-        field(tt('Строки предложения'), sel('offer_rows', [{ value: 'BRAND', label: tt('Бренды') }, { value: 'SKU', label: 'SKU' }], tt('Строки предложения'),
+        // Названия — решение Сергея 16.12.2026: «Детализация предложения»; «Оборот считаем в» — деньгах или упаковках.
+        field(tt('Детализация предложения'), sel('offer_rows', [{ value: 'BRAND', label: tt('Бренды') }, { value: 'SKU', label: 'SKU' }], tt('Детализация предложения'),
           (v) => { if (v !== 'SKU') f.offer_volume = 'MONEY'; }), tt('По SKU — строки по SKU внутри бренда; SKU и цены — в «Брендах и SKU» и «Справочниках цен».')),
-        field(tt('Объём'), sel('offer_volume', [{ value: 'MONEY', label: tt('Оборот в {sign}', { sign: SIGN[f.currency] }) },
-          ...(f.offer_rows === 'SKU' ? [{ value: 'QTY', label: tt('Упаковки') }] : [])], tt('Объём')),
-          f.offer_volume === 'QTY' ? tt('Оборот = упаковки × цена основного справочника. У демо-компании справочник заводит наполнение.') : tt('Упаковки — только при строках по SKU.')),
+        field(tt('Оборот считаем в'), sel('offer_volume', [{ value: 'MONEY', label: tt('Деньгах, {sign}', { sign: SIGN[f.currency] }) },
+          ...(f.offer_rows === 'SKU' ? [{ value: 'QTY', label: tt('Упаковках') }] : [])], tt('Оборот считаем в')),
+          f.offer_volume === 'QTY' ? tt('Оборот в деньгах = упаковки × цена основного справочника. У демо-компании справочник заводит наполнение.') : tt('Упаковки — только при детализации по SKU.')),
         field(tt('Инвестиции'), sel('offer_invest', [{ value: 'MONEY', label: tt('В {sign}', { sign: SIGN[f.currency] }) }, { value: 'PCT', label: tt('Процент от оборота') }], tt('Инвестиции'))),
         h('div', { class: 'fieldHint', style: 'align-self: end' }, tt('Действует для новых кампаний. Администратор компании может сменить структуру в настройках.')),
       ];

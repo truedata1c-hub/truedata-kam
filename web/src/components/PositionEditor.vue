@@ -233,7 +233,7 @@ const profile = computed(() => draft.value?.profile ?? { rows: 'BRAND', volume: 
 const bySku = computed(() => profile.value.rows === 'SKU');
 const isQty = computed(() => profile.value.volume === 'QTY');
 const isPct = computed(() => profile.value.invest === 'PCT');
-const volumeLabel = computed(() => (isQty.value ? tt('Упаковки') : tt('Ожидаемый оборот, {sign}', { sign: cur.value.sign })));
+const volumeLabel = computed(() => (isQty.value ? tt('Оборот, уп.') : tt('Ожидаемый оборот, {sign}', { sign: cur.value.sign })));
 const subtitle = computed(() => [
   bySku.value ? tt('Разбивка по SKU и периодам') : tt('Разбивка по брендам и периодам'),
   isQty.value ? tt('объём в упаковках') : tt('оборот в {sign}', { sign: cur.value.sign }),

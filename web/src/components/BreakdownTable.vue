@@ -6,7 +6,15 @@
        списками; шапка блока остаётся за «Версия / Сравнение версий». -->
   <div class="tableTools bdTools">
     <div class="tdTabs small" role="tablist" :aria-label="tt('Показатель')">
-      <button v-for="m in metrics" :key="m.key" role="tab" :class="{ active: metric === m.key }" @click="emit('update:metric', m.key)">{{ m.label }}</button>
+      <template v-for="m in metrics" :key="m.key">
+        <button role="tab" :class="{ active: isActive(m.key) }" @click="pick(m.key)">{{ m.label }}</button>
+        <!-- Оборот — один показатель в двух единицах (решение Сергея 16.12.2026): единица — сразу при «Обороте»,
+             в кампаниях с упаковками и пока выбран оборот. -->
+        <span v-if="m.key === 'turnover' && hasQty && isActive('turnover')" class="unitSeg" role="group" :aria-label="tt('Единица оборота')">
+          <button type="button" :class="{ on: metric === 'turnover' }" :aria-pressed="metric === 'turnover'" @click="setUnit('turnover')">{{ sign }}</button>
+          <button type="button" :class="{ on: metric === 'qty' }" :aria-pressed="metric === 'qty'" @click="setUnit('qty')">{{ tt('уп.') }}</button>
+        </span>
+      </template>
     </div>
     <div class="spacer" />
     <template v-if="hasSkus">
@@ -137,8 +145,14 @@ import TdSelect from './TdSelect.vue';
 import WarnPill from './WarnPill.vue';
 
 export type BreakdownMetric = 'investment' | 'turnover' | 'roi' | 'qty';
-const props = defineProps<{ version: Version; metric: BreakdownMetric; metrics: { key: BreakdownMetric; label: string }[]; sign: string }>();
+const props = defineProps<{ version: Version; metric: BreakdownMetric; metrics: { key: BreakdownMetric; label: string }[]; sign: string; hasQty?: boolean }>();
 const emit = defineEmits<{ 'update:metric': [value: BreakdownMetric] }>();
+// Единица оборота запоминается на время просмотра; в кампании с упаковками по умолчанию — упаковки, как их вводит КАМ.
+const volUnit = ref<'turnover' | 'qty'>(props.hasQty ? 'qty' : 'turnover');
+watch(() => props.hasQty, (q) => { volUnit.value = q ? 'qty' : 'turnover'; });
+const isActive = (k: BreakdownMetric) => props.metric === k || (k === 'turnover' && props.metric === 'qty');
+function pick(k: BreakdownMetric) { emit('update:metric', k === 'turnover' && props.hasQty ? volUnit.value : k); }
+function setUnit(u: 'turnover' | 'qty') { volUnit.value = u; emit('update:metric', u); }
 const nfMoney = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfInt = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
 const nfPct = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
@@ -284,6 +298,11 @@ function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | 
 <style scoped>
 .bdTools { margin: 0 0 8px; }
 .bdTools .spacer { flex: 1; }
+.bdTools .unitSeg { display: inline-flex; align-items: center; margin: 0 6px 0 2px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; height: 24px; }
+.bdTools .unitSeg button { border: 0; background: #fff; color: var(--muted); font: inherit; font-size: 12px; padding: 0 8px; height: 100%; cursor: pointer; }
+.bdTools .unitSeg button + button { border-left: 1px solid var(--line); }
+.bdTools .unitSeg button.on { background: var(--hover); color: var(--ink); font-weight: 500; }
+.bdTools .unitSeg button:focus-visible { outline: none; background: var(--hover); }
 .bdOuter { position: relative; }
 .breakdown { overflow-x: auto; }
 .edgeShadow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 24px; pointer-events: none; border-radius: 0 8px 8px 0;

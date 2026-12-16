@@ -99,11 +99,11 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
     out.locale = l;
   }
   if (b.offer_rows !== undefined) {
-    if (b.offer_rows !== 'BRAND' && b.offer_rows !== 'SKU') throw invalid('offer_rows', tt('Строки предложения: бренды или SKU.'));
+    if (b.offer_rows !== 'BRAND' && b.offer_rows !== 'SKU') throw invalid('offer_rows', tt('Детализация предложения: бренды или SKU.'));
     out.offer_rows = b.offer_rows;
   }
   if (b.offer_volume !== undefined) {
-    if (b.offer_volume !== 'MONEY' && b.offer_volume !== 'QTY') throw invalid('offer_volume', tt('Объём: оборот в деньгах или упаковки.'));
+    if (b.offer_volume !== 'MONEY' && b.offer_volume !== 'QTY') throw invalid('offer_volume', tt('Оборот считается в деньгах или в упаковках.'));
     out.offer_volume = b.offer_volume;
   }
   if (b.offer_invest !== undefined) {
@@ -126,7 +126,7 @@ const offerFlat = (p: OfferProfile) => ({ offer_rows: p.rows, offer_volume: p.vo
 async function saveOffer(tx: Tx, clientId: string, f: CompanyFields, current: OfferProfile): Promise<OfferProfile | null> {
   if (!OFFER_KEYS.some((k) => f[k] !== undefined)) return null;
   const next = normalizeOfferProfile({ rows: f.offer_rows ?? current.rows, volume: f.offer_volume ?? current.volume, invest: f.offer_invest ?? current.invest });
-  if (next.volume === 'QTY' && next.rows !== 'SKU') throw invalid('offer_volume', tt('Объём в упаковках возможен только при строках по SKU: цены заданы для SKU, а не для бренда.'), 'QTY_NEEDS_SKU');
+  if (next.volume === 'QTY' && next.rows !== 'SKU') throw invalid('offer_volume', tt('Оборот в упаковках возможен только при детализации по SKU: цены заданы для SKU, а не для бренда.'), 'QTY_NEEDS_SKU');
   await writeSetting(tx, clientId, 'offer_profile', next);
   return next;
 }

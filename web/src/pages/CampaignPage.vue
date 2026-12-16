@@ -98,7 +98,7 @@
               {{ tt('Пороги маршрута считаются по цифрам этой кампании.') }}</span>
           </div>
           <div v-if="version.compare_with" class="note" style="margin-bottom: 6px">{{ tt('Факт {prior_label} и колонка «К факту» — для {p0} вместе с этим дополнением.', { prior_label: version.prior_label, p0: campaignNo(version.compare_with.number) }) }}</div>
-          <BreakdownTable v-model:metric="metric" :version="version" :metrics="metrics" :sign="cur.sign" />
+          <BreakdownTable v-model:metric="metric" :version="version" :metrics="metrics" :has-qty="hasQty" :sign="cur.sign" />
           <div v-if="version.totals.highlights.length && version.totals.highlights[0] !== 'NO_PRIOR'" class="banner warn" style="margin-top: 10px">
             <Icon id="alert-triangle" :size="15" /><span><b>{{ tt('Для согласующего:') }}</b> {{ tt('{p0} по кампании в целом.', { p0: version.totals.highlights.map((h) => HIGHLIGHT[h]?.label).join(', ') }) }}<template v-if="warnedBrands">{{ ' ' }}{{ tt('Ещё {n} {brands} с предупреждениями — в таблице.', { n: warnedBrands, brands: plural(warnedBrands, 'бренд', 'бренда', 'брендов') }) }}</template></span>
           </div>
@@ -287,11 +287,12 @@ type Metric = BreakdownMetric;
 const metric = ref<Metric>('investment');
 /** Бренды с предупреждениями (кроме «нет факта») — для баннера под таблицей: он про кампанию, плашки в строках — про бренды. */
 const warnedBrands = computed(() => (version.value?.brands ?? []).filter((b) => b.highlights.some((h) => h !== 'NO_PRIOR')).length);
-// «Упаковки» — в кампаниях, где объём вводится упаковками (решение Сергея 15.12.2026).
+// Показатель «Оборот» один, единица — переключателем (₽ или упаковки) в кампаниях с упаковками (решение Сергея 16.12.2026).
+// Порядок — как считается версия: оборот → инвестиции → ROI.
 const metrics = computed<{ key: Metric; label: string }[]>(() => [
-  ...(version.value?.profile?.volume === 'QTY' ? [{ key: 'qty' as Metric, label: tt('Упаковки') }] : []),
-  { key: 'investment', label: tt('Инвестиции') }, { key: 'turnover', label: tt('Оборот') }, { key: 'roi', label: 'ROI' }]);
-watch(metrics, (m) => { if (!m.some((x) => x.key === metric.value)) metric.value = 'investment'; });
+  { key: 'turnover', label: tt('Оборот') }, { key: 'investment', label: tt('Инвестиции') }, { key: 'roi', label: 'ROI' }]);
+const hasQty = computed(() => version.value?.profile?.volume === 'QTY');
+watch(hasQty, (q) => { if (!q && metric.value === 'qty') metric.value = 'turnover'; });
 function vsPrior(m: 'investment' | 'turnover') {
   const p = version.value?.totals.prior;
   const base = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
