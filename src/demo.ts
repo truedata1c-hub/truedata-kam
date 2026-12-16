@@ -361,7 +361,16 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     let number = 0;
     let campaigns = 0;
     const made: { id: string; net: (typeof nets)[number]; type: string; from: string; to: string; stage: string; owner: string; times: Date[]; fresh: boolean }[] = [];
+    // Контрольные даты идущих переговоров — от дня наполнения: отдельный генератор, чтобы суммы демо не менялись.
+    const rc = rng(20261216);
+    // Как в модуле, просрочка — у переговоров и согласования; дата не позже конца периода условий.
+    const liveControl = (stage: string, natural: string, to: string) => {
+      if (!['FRESH', 'NEGOTIATION', 'APPROVAL'].includes(stage) || natural >= day(7)) return natural;
+      const d = rc() < 0.18 ? day(-Math.floor(3 + rc() * 10)) : day(7 + Math.floor(rc() * 15));
+      return d > to ? to : d;
+    };
     const insertCampaign = async (o: { net: (typeof nets)[number]; type: keyof typeof typeIds; title: string; from: string; to: string; control: string; stage: string; created: string; cancel?: string }) => {
+      o = { ...o, control: liveControl(o.stage, o.control, o.to) };
       const id = randomUUID();
       number += 1;
       campaigns += 1;
@@ -401,7 +410,9 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     const annual2027 = ['FRESH', 'NEGOTIATION', 'NEGOTIATION', 'NEGOTIATION', 'APPROVAL', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'];
     for (const net of nets) {
       const stage = pick(annual2027);
-      // Контрольная дата — 1 декабря; часть кампаний не успевает, у части дата уже прошла (просрочка).
+      // Контрольная дата: у идущих переговоров её пересчитывает liveControl от дня наполнения (v0.9.4) — через 1–3 недели,
+      // примерно у каждой шестой уже прошла. Раньше у всех стояло 01.12.2026, и демо, наполненное в середине декабря,
+      // показывало почти все кампании просроченными.
       const control = r() < 0.18 ? day(-Math.floor(3 + r() * 10)) : '2026-12-01';
       await insertCampaign({ net, type: 'annual', title: 'Годовые условия 2027', from: '2027-01-01', to: '2027-12-31', control, stage, created: day(-Math.floor(20 + r() * 45)) });
     }

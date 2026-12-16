@@ -702,3 +702,20 @@ test('структура условий задаётся при создании
   assert.equal(upd.status, 200, upd.body);
   assert.deepEqual([upd.json.offer_rows, upd.json.offer_volume, upd.json.offer_invest], ['SKU', 'QTY', 'MONEY']);
 });
+
+test('демо: контрольные даты идущих переговоров — от дня наполнения, просрочена меньшая часть (v0.9.4)', async () => {
+  const r = await call(`${P}/companies`, { as: ROOT, body: { code: 'CTL_DEMO', name: 'Даты', ...RU, demo: true, admin_email: 'ctl@truedata.test', admin_name: 'Админ' } });
+  assert.equal(r.status, 201, r.body);
+  const keys = { kam: 'ctl.kam@truedata.test', head: 'ctl.head@truedata.test', cfo: 'ctl.cfo@truedata.test', brand: 'ctl.brand@truedata.test', admin: 'ctl@truedata.test' };
+  // Наполнение после 01.12.2026: раньше почти все годовые кампании 2027 оказывались просроченными.
+  const fill = await call(`${P}/companies/${r.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys } });
+  assert.equal(fill.status, 200, fill.body);
+  const x = (await env.db.query<{ live: number; overdue: number; late: number }>(
+    `select count(*) filter (where stage in ('NEGOTIATION','APPROVAL'))::int live,
+            count(*) filter (where stage in ('NEGOTIATION','APPROVAL') and control_date < current_date)::int overdue,
+            count(*) filter (where control_date > period_to)::int late
+       from kam.campaign where client_id=$1`, [r.json.id])).rows[0]!;
+  assert.equal(x.late, 0);
+  assert.ok(x.live > 5);
+  assert.ok(x.overdue / x.live < 0.4, `просрочено ${x.overdue} из ${x.live}`);
+});
