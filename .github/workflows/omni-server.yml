@@ -58,10 +58,13 @@ jobs:
           for u in ${{ vars.VPS_USER || 'dev root ubuntu debian admin' }}; do
             if ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "$u@$VPS_HOST" true 2>/dev/null; then
               echo "Вход: $u"; echo "VPS_USER=$u" >> "$GITHUB_ENV"
-              if [[ "$u" != root ]] && ! ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$u@$VPS_HOST" sudo -n true 2>/dev/null; then
-                echo "У пользователя $u нет sudo без пароля — установке нужны права root"; exit 1
+              if [[ "$u" == root ]]; then echo "SUDO=" >> "$GITHUB_ENV"
+              elif ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$u@$VPS_HOST" sudo -n true 2>/dev/null; then echo "SUDO=sudo -n" >> "$GITHUB_ENV"
+              else
+                # Осмотр обходится без root; установке и администратору нужен sudo без пароля.
+                [[ "$STEP" == inspect ]] || { echo "У пользователя $u нет sudo без пароля — установке нужны права root"; exit 1; }
+                echo "::warning::У пользователя $u нет sudo без пароля — осмотр без прав root"; echo "SUDO=" >> "$GITHUB_ENV"
               fi
-              [[ "$u" == root ]] && echo "SUDO=" >> "$GITHUB_ENV" || echo "SUDO=sudo -n" >> "$GITHUB_ENV"
               exit 0
             fi
           done
