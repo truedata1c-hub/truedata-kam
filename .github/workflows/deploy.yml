@@ -1,5 +1,7 @@
 name: deploy
 # Выпуск на стенд: тег вида v0.1.0, ветка release/<версия> (например release/v0.1.1) или ручной запуск.
+# Две установки (deploy/OMNI.md): TrueData — окружение stand; OMNI Digital — окружение stand-omni, выпускается
+# той же версией после TrueData (отключается переменной репозитория KAM_OMNI_DEPLOY = off).
 on:
   push:
     tags: ['v*']
@@ -102,6 +104,71 @@ jobs:
             sleep 3
           done
           echo "Стенд не ответил по https://kam.demo.truedata.tech/healthz"
+          exit 1
+      - name: Удаление ключа
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
+
+  # Установка OMNI Digital на отдельном сервере вне России (deploy/OMNI.md). Тесты уже прошли в задаче deploy;
+  # образ собирается заново из кэша слоёв. Адрес проверяется на сервере из секрета (--resolve), а не через DNS.
+  deploy-omni:
+    needs: deploy
+    # Европейский сервер (решение 19.12.2026) выпускается каждой версией; отключить — переменная KAM_OMNI_DEPLOY = off.
+    if: vars.KAM_OMNI_DEPLOY != 'off'
+    runs-on: ubuntu-24.04
+    environment: stand-omni
+    timeout-minutes: 20
+    concurrency:
+      group: deploy-stand-omni
+      cancel-in-progress: false
+    env:
+      REF_VERSION: ${{ github.event.inputs.version || github.ref_name }}
+      TRANSPORT: ${{ github.event.inputs.transport || 'archive' }}
+      REGISTRY_IMAGE: ghcr.io/truedata1c-hub/truedata-kam
+      OMNI_HOST: ${{ vars.KAM_OMNI_HOST || 'kam.omni-digital.tech' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Версия
+        run: |
+          VERSION="${REF_VERSION#release/}"
+          [[ "$VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] || { echo "Некорректная версия: $VERSION"; exit 1; }
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@v3
+      - name: Сборка образа
+        run: |
+          docker buildx build --load --cache-from type=gha \
+            --build-arg APP_VERSION="$VERSION" -t "truedata-kam:$VERSION" .
+      - name: Ключ развёртывания
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          [[ -n "$VPS_SSH_KEY" && -n "$VPS_KNOWN_HOSTS" ]] || { echo "В окружении stand-omni нет секретов VPS_SSH_KEY и VPS_KNOWN_HOSTS"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+      - name: Выпуск на VPS OMNI Digital
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          [[ -n "$VPS_HOST" ]] || { echo "В окружении stand-omni нет секрета VPS_HOST"; exit 1; }
+          # Модуль стоит в домашнем каталоге пользователя разработки (~/code/kam, решение 19.12.2026), без root;
+          # образ передаётся архивом — входа в реестр GitHub на этом сервере нет.
+          U="${{ vars.VPS_USER || 'dev' }}"
+          docker save "truedata-kam:$VERSION" | gzip -1 > /tmp/image.tgz
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$U@$VPS_HOST" \
+            "KAM_APP_DIR=\$HOME/code/kam \$HOME/code/kam/bin/kam-deploy $VERSION" < /tmp/image.tgz
+      - name: Проверка на сервере OMNI Digital
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          # -k: до переключения DNS сертификат для адреса ещё не выпущен; проверяется ответ и версия, а не TLS.
+          for i in $(seq 1 20); do
+            body=$(curl -fsS -k --max-time 5 --resolve "$OMNI_HOST:443:$VPS_HOST" "https://$OMNI_HOST/healthz" || true)
+            if grep -qF "\"version\":\"$VERSION\"" <<<"$body"; then echo "$body"; exit 0; fi
+            sleep 3
+          done
+          echo "Сервер OMNI Digital не ответил версией $VERSION: ${body:-нет ответа}"
           exit 1
       - name: Удаление ключа
         if: always()

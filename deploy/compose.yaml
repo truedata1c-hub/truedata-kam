@@ -79,15 +79,15 @@ services:
     expose: ["8080"]
     labels:
       traefik.enable: "true"
-      traefik.docker.network: coolify
+      traefik.docker.network: ${PROXY_NETWORK:-coolify}
       traefik.http.routers.kam-app-http.rule: ${KAM_HOST_RULE:-Host(`${KAM_HOST:?set KAM_HOST}`)}
-      traefik.http.routers.kam-app-http.entrypoints: http
+      traefik.http.routers.kam-app-http.entrypoints: ${PROXY_HTTP:-http}
       traefik.http.routers.kam-app-http.middlewares: kam-app-https
       traefik.http.middlewares.kam-app-https.redirectscheme.scheme: https
       traefik.http.middlewares.kam-app-https.redirectscheme.permanent: "true"
       # Второй адрес бренда OMNI Digital (§13.3.1): KAM_HOST_RULE=Host(`kam.demo.truedata.tech`) || Host(`<адрес OMNI>`).
       traefik.http.routers.kam-app.rule: ${KAM_HOST_RULE:-Host(`${KAM_HOST}`)}
-      traefik.http.routers.kam-app.entrypoints: https
+      traefik.http.routers.kam-app.entrypoints: ${PROXY_HTTPS:-https}
       traefik.http.routers.kam-app.tls: "true"
       traefik.http.routers.kam-app.tls.certresolver: letsencrypt
       traefik.http.routers.kam-app.service: kam-app
@@ -107,7 +107,7 @@ services:
       PGUSER: kam
       PGDATABASE: kam
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      TZ: Europe/Moscow
+      TZ: ${APP_TIMEZONE:-Europe/Moscow}
       BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
       BACKUP_AT: ${BACKUP_AT:-03:15}
     entrypoint: ["/bin/bash", "-c"]
@@ -151,5 +151,8 @@ services:
 
 networks:
   internal:
+  # Сеть обратного прокси: Coolify на сервере TrueData; на европейском сервере OMNI — сеть Traefik разработки
+  # (PROXY_NETWORK=traefik, входы PROXY_HTTP=web и PROXY_HTTPS=websecure, решение 19.12.2026).
   coolify:
     external: true
+    name: ${PROXY_NETWORK:-coolify}

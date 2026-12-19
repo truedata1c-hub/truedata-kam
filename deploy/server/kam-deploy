@@ -11,7 +11,9 @@
 # при неудаче возврат прежней версии.
 set -euo pipefail
 
-APP_DIR=/opt/truedata/kam
+# KAM_APP_DIR — установка в домашнем каталоге (install.sh с KAM_HOME_DIR): запускается пользователем напрямую.
+# Под ключом выпусков (forced command) переменные окружения клиент не передаёт — каталог всегда /opt/truedata/kam.
+APP_DIR=${KAM_APP_DIR:-/opt/truedata/kam}
 MIN_FREE_MB=1500
 KEEP_IMAGES=3
 

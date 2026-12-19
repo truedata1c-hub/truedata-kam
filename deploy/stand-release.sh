@@ -25,7 +25,8 @@ docker build -q --build-arg APP_VERSION="$VERSION" -t "truedata-kam:$VERSION" "$
 
 cd "$APP_DIR"
 dc() { docker compose --env-file .env -f compose.yaml "$@"; }
-if [[ "$(dc exec -T db psql -U kam -d kam -tAc "select count(*) from kam.client where code='DEMO'")" == 0 ]]; then
+# Демо-набор DEMO — компания бренда TrueData; в установке OMNI Digital (KAM_OMNI_HOST задан) он не открылся бы.
+if ! grep -qE '^KAM_OMNI_HOST=.+' .env && [[ "$(dc exec -T db psql -U kam -d kam -tAc "select count(*) from kam.client where code='DEMO'")" == 0 ]]; then
   echo "[stand-release] загрузка демо-набора"
   pass=$(grep -E '^KAM_DEMO_PASSWORD=' .env | cut -d= -f2-)
   dc exec -T -e KAM_PASSWORD="$pass" api node dist/src/cli.js seed-demo
