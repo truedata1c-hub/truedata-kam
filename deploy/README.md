@@ -42,3 +42,5 @@ docker compose --env-file .env exec -e KAM_PASSWORD='<пароль демо-по
 В `/opt/truedata/kam/.env` добавить открытый ключ платформы в `SSO_PUBLIC_KEY` (несколько ключей — подряд в одном значении), при необходимости поменять `SSO_ISSUER` и `FRAME_ANCESTORS`, затем `docker compose --env-file .env up -d`. Формат токена — в корневом README.
 
 Обновления, резервные копии и восстановление — в [`docs/OPERATIONS.md`](../docs/OPERATIONS.md).
+
+Отдельная установка бренда OMNI Digital на сервере вне России — [`deploy/OMNI.md`](OMNI.md).

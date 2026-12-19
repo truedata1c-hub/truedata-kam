@@ -7,6 +7,11 @@
 # Создаёт пользователя kam-deploy, которому разрешена ровно одна команда — kam-deploy;
 # каталог данных на диске MDM (/srv/truedata-mdm/kam), /opt/truedata/kam и .env со случайным паролем базы,
 # ключами демо-платформы и паролем страницы /demo-platform. Повторный запуск безопасен: .env не меняется.
+#
+# Отдельная установка бренда OMNI Digital (deploy/OMNI.md) — те же команды с переменными окружения:
+#   KAM_BRAND=omni KAM_HOST=kam.demo.omni-digital.tech FRAME_ANCESTORS=https://<адрес DataTrade> \
+#   APP_TIMEZONE=Asia/Almaty ./install.sh "ssh-ed25519 AAAA..."
+# Переменные учитываются только при создании .env.
 set -euo pipefail
 
 PUBKEY="${1:-}"
@@ -14,12 +19,18 @@ APP_DIR=/opt/truedata/kam
 # Данные — на диске данных MDM, если он есть; иначе на системном диске.
 if [[ -f /srv/truedata-mdm/.mdm-data-disk ]]; then DATA_DIR=/srv/truedata-mdm/kam; else DATA_DIR=/srv/truedata-kam; fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
+BRAND="${KAM_BRAND:-truedata}"
+HOST="${KAM_HOST:-kam.demo.truedata.tech}"
+ANCESTORS="${FRAME_ANCESTORS:-https://app.truedata.tech}"
+TZ_NAME="${APP_TIMEZONE:-Europe/Moscow}"
 
 die() { echo "ОСТАНОВКА: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "запустите от root"
+[[ "$BRAND" == truedata || "$BRAND" == omni ]] || die "KAM_BRAND: truedata или omni"
+[[ "$HOST" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]] || die "KAM_HOST: адрес вида kam.demo.omni-digital.tech"
 [[ -z "$PUBKEY" || "$PUBKEY" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ .*)?$ ]] || die "передайте публичный ключ ssh-ed25519 одной строкой в кавычках"
 command -v docker >/dev/null || die "docker не установлен"
-docker network inspect coolify >/dev/null 2>&1 || die "нет docker-сети coolify (Traefik)"
+docker network inspect coolify >/dev/null 2>&1 || die "нет docker-сети coolify (Traefik). На сервере без Coolify сначала поднимите Traefik: deploy/traefik (см. deploy/OMNI.md)"
 
 install -d -m 0755 "$DATA_DIR"
 install -d -m 0700 -o 999 -g 999 "$DATA_DIR/pgdata"
@@ -39,10 +50,17 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
   users_pass=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-14)
   {
     echo "POSTGRES_PASSWORD=$(openssl rand -hex 32)"
-    echo "KAM_HOST=kam.demo.truedata.tech"
+    echo "KAM_HOST=$HOST"
     echo "KAM_DATA_DIR=$DATA_DIR"
     echo "KAM_IMAGE="
-    echo "FRAME_ANCESTORS=https://app.truedata.tech"
+    echo "FRAME_ANCESTORS=$ANCESTORS"
+    echo "APP_TIMEZONE=$TZ_NAME"
+    echo "APP_URL=https://$HOST"
+    if [[ "$BRAND" == omni ]]; then
+      # Все адреса этой установки — бренда OMNI Digital: логотип, название и ссылки в письмах.
+      echo "KAM_OMNI_HOST=$HOST"
+      echo "APP_URL_OMNI=https://$HOST"
+    fi
     echo "SSO_ISSUER=truedata-platform"
     echo "SSO_AUDIENCE=pharmacheck-kam"
     # На демо-стенде модуль принимает токены демо-платформы; при подключении настоящей платформы

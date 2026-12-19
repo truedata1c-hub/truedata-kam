@@ -1,0 +1,31 @@
+# Traefik для сервера без Coolify (установка OMNI Digital, deploy/OMNI.md).
+# Даёт модулю то же, что Traefik Coolify на сервере TrueData: docker-сеть coolify, входы http (:80) и https (:443)
+# и выпуск сертификатов Let's Encrypt под именем letsencrypt — поэтому deploy/compose.yaml не меняется.
+#
+#   cd /opt/truedata/traefik && ACME_EMAIL=<почта для уведомлений Let's Encrypt> docker compose up -d
+name: traefik
+services:
+  traefik:
+    image: traefik:v3.3
+    restart: unless-stopped
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --providers.docker.network=coolify
+      - --entrypoints.http.address=:80
+      - --entrypoints.https.address=:443
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?set ACME_EMAIL}
+      - --certificatesresolvers.letsencrypt.acme.storage=/acme/acme.json
+      - --certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=http
+      - --log.level=WARN
+    ports: ["80:80", "443:443"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./acme:/acme
+    networks: [coolify]
+    security_opt: [no-new-privileges:true]
+    logging: { driver: json-file, options: { max-size: 5m, max-file: "3" } }
+
+networks:
+  coolify:
+    name: coolify
