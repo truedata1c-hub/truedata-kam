@@ -120,8 +120,11 @@ jobs:
           dc() { docker compose --env-file .env -f compose.yaml "$@"; }
           umask 077
           P=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)
-          dc exec -T -e KAM_PASSWORD="$P" api node dist/src/cli.js create-user "$ADMIN_EMAIL" "Администратор" >/dev/null
-          dc exec -T api node dist/src/cli.js platform-admin "$ADMIN_EMAIL" on >/dev/null
+          # stdin команд в контейнере — /dev/null: иначе docker exec дочитывает этот скрипт и шаг обрывается молча.
+          # Пользователь уже есть (прежний запуск) — новый временный пароль.
+          dc exec -T -e KAM_PASSWORD="$P" api node dist/src/cli.js create-user "$ADMIN_EMAIL" "Administrator" </dev/null >/dev/null 2>&1 \
+            || dc exec -T -e KAM_PASSWORD="$P" api node dist/src/cli.js set-password "$ADMIN_EMAIL" </dev/null >/dev/null
+          dc exec -T api node dist/src/cli.js platform-admin "$ADMIN_EMAIL" on </dev/null >/dev/null
           printf '%s\n%s\n' "$ADMIN_EMAIL" "$P" > first-admin.txt
           echo "Администратор $ADMIN_EMAIL создан. Пароль — в ~/code/kam/first-admin.txt."
           EOF
