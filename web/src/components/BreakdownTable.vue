@@ -140,6 +140,7 @@ import { intlLocale, tt } from '../i18n';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import type { Money, Period, PositionMoney, PriorSkuView, PriorView, Version, VersionBrand, VersionSku } from '../types';
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
+import { money } from '../store';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
 import WarnPill from './WarnPill.vue';
@@ -213,7 +214,8 @@ const pctText = (m: Money) => (m.turnover > 0 ? fmtPctPlain((m.investment / m.tu
 type Row = { total: Money; prior: PriorView | null; compare?: Money | null; qty?: number | null; priorQty?: number | null };
 const priorTitle = computed(() => tt('Факт {p0}', { p0: props.version.prior_label || tt('прошлого периода') }));
 const priorFact = (p: PriorView) => (props.metric === 'roi' ? p.fact_roi : props.metric === 'turnover' ? p.fact_turnover : p.fact_investment);
-const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p)));
+// Факт прошлого года — по бюджетному курсу прошлого года (v0.10.0).
+const priorText = (p: PriorView) => (props.metric === 'roi' ? fmtRoi(p.fact_roi) : fmtThousands(priorFact(p), money.year ? money.year - 1 : null));
 const priorCell = (p: PriorView | null) => (p ? priorText(p) : '—');
 /** Один год у всех периодов — в заголовках кварталов год не повторяется, он один раз в «Итого» (решение 15.12.2026). */
 const commonYear = computed(() => {

@@ -38,12 +38,12 @@
       </button>
       <div class="kpi">
         <div class="kpiLabel">{{ tt('План инвестиций') }}</div>
-        <div class="kpiValue">{{ fmtShort(kpi.investment) }}<span class="kpiNote">{{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампания', 'кампании', 'кампаний') }}</span></div>
+        <div class="kpiValue">{{ fmtShortYears(kpi.investment, kpi.by_year?.map((y) => ({ year: y.year, value: y.investment }))) }}<span class="kpiNote">{{ kpi.with_versions }} {{ plural(kpi.with_versions, 'кампания', 'кампании', 'кампаний') }}</span></div>
         <q-tooltip>{{ tt('Полные суммы текущих версий {with_versions} {p0}: каждая кампания целиком, включая месяцы других лет. В «Аналитике» — только часть, приходящаяся на выбранный год.', { with_versions: kpi.with_versions, p0: plural(kpi.with_versions, 'кампании', 'кампаний', 'кампаний') }) }}</q-tooltip>
       </div>
       <div class="kpi">
         <div class="kpiLabel">{{ tt('Ожидаемый оборот') }}</div>
-        <div class="kpiValue">{{ fmtShort(kpi.turnover) }}<span class="kpiNote">ROI {{ fmtRoi(kpi.roi) }}</span></div>
+        <div class="kpiValue">{{ fmtShortYears(kpi.turnover, kpi.by_year?.map((y) => ({ year: y.year, value: y.turnover }))) }}<span class="kpiNote">ROI {{ fmtRoi(kpi.roi) }}</span></div>
         <q-tooltip>{{ tt('ROI {p0} — оборот на 1 {sign} инвестиций', { p0: fmtRoi(kpi.roi), sign: cur.sign }) }}</q-tooltip>
       </div>
     </div>
@@ -125,8 +125,8 @@
       <template #body-cell-money="p">
         <q-td :props="p" class="text-right">
           <template v-if="p.row.version">
-            <div style="font-weight: 500">{{ fmtShort(p.row.investment) }}</div>
-            <div class="cellSub" :title="tt('Оборот {p0}, ROI {p1}, версия {version}', { p0: fmtShort(p.row.turnover), p1: fmtRoi(p.row.roi), version: p.row.version })"><span class="nowrap">{{ fmtShort(p.row.turnover) }}</span> · <span class="nowrap">ROI {{ fmtRoi(p.row.roi) }}</span></div>
+            <div style="font-weight: 500">{{ fmtShort(p.row.investment, yearOf(p.row.period_from)) }}</div>
+            <div class="cellSub" :title="tt('Оборот {p0}, ROI {p1}, версия {version}', { p0: fmtShort(p.row.turnover, yearOf(p.row.period_from)), p1: fmtRoi(p.row.roi), version: p.row.version })"><span class="nowrap">{{ fmtShort(p.row.turnover, yearOf(p.row.period_from)) }}</span> · <span class="nowrap">ROI {{ fmtRoi(p.row.roi) }}</span></div>
           </template>
           <span v-else class="muted">{{ tt('нет версии') }}</span>
         </q-td>
@@ -157,7 +157,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
 import { base, company, coveringOf, go, state, announceTitle } from '../store';
-import { STAGES, STAGE_LABEL, STAGE_TONE, campaignNo, fmtDate, fmtRoi, fmtShort, plural } from '../format';
+import { STAGES, STAGE_LABEL, STAGE_TONE, campaignNo, fmtDate, fmtRoi, fmtShort, fmtShortYears, plural, yearOf } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
 import NewCampaignDialog from '../components/NewCampaignDialog.vue';
@@ -169,7 +169,7 @@ interface Row {
   network_name: string; network_regions: string[]; type_name: string; owner_id: string | null; owner_name: string;
 }
 interface Facets { type: Record<string, number>; network: Record<string, number>; brand: Record<string, number>; owner: Record<string, number> }
-interface Kpi { investment: number; turnover: number; roi: number | null; with_versions: number; active: number; overdue: number; awaiting_decision: number; approved: number; by_stage: Record<string, number>; not_started: number }
+interface Kpi { investment: number; turnover: number; roi: number | null; with_versions: number; active: number; overdue: number; awaiting_decision: number; approved: number; by_stage: Record<string, number>; not_started: number; by_year?: { year: number; investment: number; turnover: number }[] }
 
 const $q = useQuasar();
 const thisYear = new Date().getFullYear();

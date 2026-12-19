@@ -22,7 +22,7 @@
         <div class="kpiTile">
           <div class="kLabel">{{ tt('План инвестиций') }}</div>
           <div class="kValue">{{ fmtShort(d.kpi.investment) }}</div>
-          <div class="kSub" :class="tone(d.kpi.growth_pct, 15)">{{ d.kpi.growth_pct === null ? tt('нет факта прошлого года') : tt('{p0} % к факту {prev} ({p1})', { p0: sign(d.kpi.growth_pct), prev: prev, p1: fmtShort(d.kpi.prior_fact_investment) }) }}</div>
+          <div class="kSub" :class="tone(d.kpi.growth_pct, 15)">{{ d.kpi.growth_pct === null ? tt('нет факта прошлого года') : tt('{p0} % к факту {prev} ({p1})', { p0: sign(d.kpi.growth_pct), prev: prev, p1: fmtShort(d.kpi.prior_fact_investment, Number(prev)) }) }}</div>
         </div>
         <div class="kpiTile">
           <div class="kLabel">{{ tt('Ожидаемый оборот · ROI') }}</div>
@@ -105,9 +105,9 @@
               <tbody>
                 <tr v-for="b in d.by_brand" :key="b.brand_id ?? 'other'" :class="{ otherRow: !b.brand_id }">
                   <td style="font-weight: 500">{{ b.name }}</td>
-                  <td><BarCell :value="b.investment" :prior="b.prior_fact_investment" :max="maxBrand" :label="tt('{name}: план {p0}, факт {prev} {p1}', { name: b.name, p0: fmtShort(b.investment), prev: prev, p1: fmtShort(b.prior_fact_investment) })" /></td>
+                  <td><BarCell :value="b.investment" :prior="b.prior_fact_investment" :max="maxBrand" :label="tt('{name}: план {p0}, факт {prev} {p1}', { name: b.name, p0: fmtShort(b.investment), prev: prev, p1: fmtShort(b.prior_fact_investment, Number(prev)) })" /></td>
                   <td class="num">{{ fmtShort(b.investment) }}</td>
-                  <td class="num">{{ fmtShort(b.prior_fact_investment) }}</td>
+                  <td class="num">{{ fmtShort(b.prior_fact_investment, Number(prev)) }}</td>
                   <td class="num" :class="tone(b.growth_pct, 15)">{{ b.growth_pct === null ? '—' : `${sign(b.growth_pct)} %` }}</td>
                   <td class="num" :class="{ warnText: b.roi !== null && b.prior_roi !== null && b.roi < b.prior_roi }">{{ fmtRoi(b.roi) }}</td>
                   <td class="num">{{ fmtRoi(b.prior_roi) }}</td>
@@ -128,7 +128,7 @@
             <div v-for="qq in d.by_quarter" :key="qq.quarter" class="qCard">
               <div class="qLabel">{{ qq.label }}</div>
               <div class="qValue">{{ fmtShort(qq.investment) }}</div>
-              <BarCell :value="qq.investment" :prior="qq.prior_fact_investment" :max="maxQuarter" :label="tt('{label}: план {p0}, факт {prev} {p1}, ROI {p2}', { label: qq.label, p0: fmtShort(qq.investment), prev: prev, p1: fmtShort(qq.prior_fact_investment), p2: fmtRoi(qq.roi) })" />
+              <BarCell :value="qq.investment" :prior="qq.prior_fact_investment" :max="maxQuarter" :label="tt('{label}: план {p0}, факт {prev} {p1}, ROI {p2}', { label: qq.label, p0: fmtShort(qq.investment), prev: prev, p1: fmtShort(qq.prior_fact_investment, Number(prev)), p2: fmtRoi(qq.roi) })" />
               <div class="cellSub">{{ tt('ROI {p0} · факт {p1}', { p0: fmtRoi(qq.roi), p1: fmtRoi(qq.prior_roi) }) }}</div>
             </div>
           </div>
@@ -146,7 +146,7 @@
               <tbody>
                 <tr v-for="o in d.by_owner" :key="o.owner_id ?? 'none'" :class="{ clickRow: o.owner_id }" @click="o.owner_id && openOwner(o.owner_id)">
                   <td style="font-weight: 500">{{ o.name }}</td><td class="num">{{ o.campaigns }}</td><td class="num">{{ o.approved }}</td>
-                  <td class="num">{{ fmtShort(o.investment) }}</td><td class="num">{{ fmtShort(o.prior_fact_investment) }}</td>
+                  <td class="num">{{ fmtShort(o.investment) }}</td><td class="num">{{ fmtShort(o.prior_fact_investment, Number(prev)) }}</td>
                   <td class="num" :class="tone(o.growth_pct, 15)">{{ o.growth_pct === null ? '—' : `${sign(o.growth_pct)} %` }}</td>
                   <td class="num" :class="{ warnText: o.roi !== null && o.prior_roi !== null && o.roi < o.prior_roi }">{{ fmtRoi(o.roi) }}</td>
                   <td class="num">{{ fmtRoi(o.prior_roi) }}</td><td class="num" :class="{ redText: o.overdue }">{{ o.overdue || '—' }}</td>
@@ -166,7 +166,7 @@
               <tbody>
                 <tr v-for="n in d.by_network" :key="n.network_id" class="clickRow" @click="openNetwork(n.network_id)">
                   <td style="font-weight: 500">{{ n.name }}</td><td class="num">{{ n.campaigns }}</td>
-                  <td class="num">{{ fmtShort(n.investment) }}</td><td class="num">{{ fmtShort(n.prior_fact_investment) }}</td>
+                  <td class="num">{{ fmtShort(n.investment) }}</td><td class="num">{{ fmtShort(n.prior_fact_investment, Number(prev)) }}</td>
                   <td class="num" :class="tone(n.growth_pct, 15)">{{ n.growth_pct === null ? '—' : `${sign(n.growth_pct)} %` }}</td>
                   <td class="num" :class="{ warnText: n.roi !== null && n.prior_roi !== null && n.roi < n.prior_roi }">{{ fmtRoi(n.roi) }}</td>
                   <td class="num">{{ fmtRoi(n.prior_roi) }}</td><td class="num" :class="{ redText: n.overdue }">{{ n.overdue || '—' }}</td>
@@ -236,10 +236,10 @@
 
 <script setup lang="ts">
 import { intlLocale, tt } from '../i18n';
-import { computed, defineComponent, h, onMounted, ref, watch } from 'vue';
+import { computed, defineComponent, h, onMounted, onUnmounted, ref, watch } from 'vue';
 import { QTooltip } from 'quasar';
 import { api } from '../api';
-import { base, go, state, announceTitle } from '../store';
+import { base, go, state, announceTitle, money } from '../store';
 import { STAGE_LABEL, fmtRoi, fmtShort, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
@@ -306,6 +306,9 @@ async function load() {
 }
 watch([year, type, group, network, owner, status], load);
 onMounted(() => { announceTitle(tt('Аналитика')); void load(); });
+// Евро по бюджетному курсу (v0.10.0): суммы года — по курсу выбранного года, факт прошлого — по курсу прошлого года.
+watch(year, (y) => { money.year = Number(y); }, { immediate: true });
+onUnmounted(() => { money.year = null; });
 </script>
 
 <style scoped>

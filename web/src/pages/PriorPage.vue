@@ -126,7 +126,9 @@ const thisYear = new Date().getFullYear();
 import { computed, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
-import { base, announceTitle } from '../store';
+import { base, announceTitle, useLocalMoney } from '../store';
+// Загрузка факта — данные в валюте компании, как в файле (v0.10.0): евро здесь не применяется.
+useLocalMoney();
 import { fmtPct, fmtRoi, fmtShort, fmtTime } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';

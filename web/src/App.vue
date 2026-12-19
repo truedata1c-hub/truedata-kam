@@ -18,6 +18,7 @@
         </button>
       </div>
       <div class="spacer" />
+      <CurrencyToggle v-if="company" />
       <TdSelect v-if="state.me.companies.length > 1" :model-value="state.companyId" :options="companyOptions" :aria-label="tt('Компания')" @update:model-value="(v: unknown) => switchCompany(v as string)" />
       <NotificationBell v-if="company" />
     </div>
@@ -103,6 +104,7 @@
         <div class="row items-center no-wrap" style="gap: 10px">
           <TdSelect v-if="state.me.companies.length > 1" :model-value="state.companyId" :options="companyOptions" :aria-label="tt('Компания')" @update:model-value="(v: unknown) => switchCompany(v as string)" />
           <span v-else-if="company" class="note">{{ company.name }}</span>
+          <CurrencyToggle v-if="company" />
           <NotificationBell v-if="company" />
           <button class="avatar" :aria-label="tt('Профиль: {profileName}', { profileName: profileName })">
             {{ initials(profileName) }}
@@ -160,6 +162,7 @@ import PasswordDialog from './components/PasswordDialog.vue';
 import Icon from './components/Icon.vue';
 import TdSelect from './components/TdSelect.vue';
 import NotificationBell from './components/NotificationBell.vue';
+import CurrencyToggle from './components/CurrencyToggle.vue';
 
 const $q = useQuasar();
 const booting = ref(true);

@@ -1,6 +1,6 @@
 // Состояние приложения: пользователь, выбранный клиент, маршрут (по hash), справочники, встроенный режим.
 
-import { computed, reactive } from 'vue';
+import { computed, onMounted, onUnmounted, reactive } from 'vue';
 import { api } from './api';
 import { locale, setLocale, tt } from './i18n';
 
@@ -23,6 +23,8 @@ export interface Reference {
   /** Регионы страны компании — справочник для аптечных сетей (названия как в MDM). */
   regions: string[];
   time_zone: string;
+  /** Бюджетный курс евро по годам: единиц валюты компании за 1 € (v0.10.0). */
+  eur_rates?: Record<string, number>;
   networks: RefNetwork[]; groups: { id: string; name: string }[];
   types: { id: string; name: string; period_split: string; control_days: number; link_mode?: string }[];
   brands: { id: string; name: string }[]; owners: { id: string; name: string }[];
@@ -57,9 +59,44 @@ export const coveredBy = () => company.value?.covered_by ?? [];
 export const coveringOf = (userId: string | null | undefined) => (userId ? company.value?.covering?.find((x) => x.user_id === userId) ?? null : null);
 export const base = () => `/clients/${state.companyId}`;
 const SIGNS = { RUB: '₽', KZT: '₸', UAH: '₴', EUR: '€', USD: '$' } as const;
+
+/**
+ * Показ сумм в евро по бюджетному курсу (v0.10.0, решение Сергея 19.12.2026, вариант «Б»). Условия ведутся в валюте
+ * компании; переключатель в шапке показывает суммы и итоги в евро — по курсу года (года начала периода условий
+ * кампании, выбранного года аналитики). Редакторы и настройки всегда в валюте компании (hold). Выбор — на устройстве.
+ */
+export const money = reactive({ eur: false, hold: 0, year: null as number | null });
+const eurKey = () => `kam.eur.${state.companyId}`;
+export const eurAvailable = computed(() => company.value?.currency !== 'EUR' && Object.keys(state.ref?.eur_rates ?? {}).length > 0);
+export function setEur(on: boolean) {
+  money.eur = on;
+  try { localStorage.setItem(eurKey(), on ? '1' : '0'); } catch { /* хранилище недоступно — выбор до перезагрузки */ }
+}
+export function restoreEur() {
+  try { money.eur = localStorage.getItem(eurKey()) === '1'; } catch { money.eur = false; }
+}
+/** Редакторы и настройки сумм — всегда в валюте компании: на время их показа евро не применяется. */
+export function useLocalMoney() {
+  onMounted(() => { money.hold++; });
+  onUnmounted(() => { money.hold = Math.max(0, money.hold - 1); });
+}
+/** Курс года или null, если показ в евро выключен, не задан курс или суммы и так в евро. */
+export function eurRate(year?: number | null): number | null {
+  if (!money.eur || money.hold > 0 || !eurAvailable.value) return null;
+  const y = year ?? money.year;
+  return y ? state.ref?.eur_rates?.[String(y)] ?? null : null;
+}
+/** Сумма для показа: в евро по курсу года, иначе в валюте компании. */
+export function shown(v: number, year?: number | null): { v: number; sign: string } {
+  const r = eurRate(year);
+  return r ? { v: v / r, sign: '€' } : { v, sign: SIGNS[company.value?.currency ?? 'RUB'] };
+}
+
 /** Валюта и код юрлиц текущей компании (§13.3), название продукта — по бренду адреса. */
 export const cur = computed(() => ({
-  sign: SIGNS[company.value?.currency ?? 'RUB'],
+  sign: eurRate() ? '€' : SIGNS[company.value?.currency ?? 'RUB'],
+  /** Знак валюты компании — для ввода сумм. */
+  local: SIGNS[company.value?.currency ?? 'RUB'],
   tax: tt(company.value?.tax_id_label ?? 'ИНН'),
   product: state.brand.product,
 }));
@@ -104,7 +141,7 @@ export async function refreshMe() {
   applyLocale(company.value?.locale);
 }
 export async function loadRef() {
-  if (state.companyId) state.ref = await api.get<Reference>(`${base()}/reference`);
+  if (state.companyId) { state.ref = await api.get<Reference>(`${base()}/reference`); restoreEur(); }
 }
 export function selectCompany(id: string) {
   state.companyId = id;

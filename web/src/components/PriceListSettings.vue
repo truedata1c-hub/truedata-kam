@@ -72,6 +72,9 @@ import { useCommand } from '../command';
 import { confirmAction } from '../confirm';
 import { plural } from '../format';
 import Icon from './Icon.vue';
+import { useLocalMoney } from '../store';
+// Ввод сумм — в валюте компании, даже если суммы показываются в евро (v0.10.0).
+useLocalMoney();
 
 interface PriceList { id: string; name: string; is_main: boolean; archived: boolean; items: number; campaigns: number }
 interface Item { sku_id: string; code: string | null; name: string; brand: string; price: number }

@@ -828,4 +828,10 @@ export const EN: Record<string, string> = {
   "Аллергофри таблетки 10 мг №10": "Allergofree tablets 10 mg No. 10",
   "Аллергофри капли 10 мг/мл 20 мл": "Allergofree drops 10 mg/ml 20 ml",
   "Пульмодил аэрозоль 100 мкг/доза 200 доз": "Pulmodil aerosol 100 mcg/dose 200 doses",
+  // v0.10.0: бюджетный курс евро.
+  "Компания ведёт суммы в евро — бюджетный курс не нужен.": "The company keeps amounts in euros, so no budget rate is needed.",
+  "Укажите курсы по годам.": "Enter the rates by year.",
+  "Год курса: четыре цифры, от 2000 до 2100.": "Rate year: four digits, from 2000 to 2100.",
+  "Курс на {year}: число больше нуля — сколько единиц валюты компании за 1 €.": "Rate for {year}: a number above zero, the company's currency units per €1.",
+  "Не больше 30 лет.": "No more than 30 years.",
 };

@@ -29,6 +29,24 @@
     <OfferProfileSettings v-else-if="tab === 'offer'" />
     <MailSettings v-else-if="tab === 'mail'" />
     <BackupStatus v-else-if="tab === 'backup'" />
+    <div v-else-if="tab === 'eur'" class="panel settingsPanel">
+      <div class="panelTitle">{{ tt('Бюджетный курс евро') }}</div>
+      <div class="note" style="margin: 4px 0 12px">{{ tt('Условия с сетями ведутся в {sign}. Чтобы смотреть суммы и итоги в евро, задайте курс по годам: сумма кампании пересчитывается по курсу года начала периода условий, аналитика — по курсу выбранного года. Переключатель «{sign} | €» — в шапке модуля.', { sign: cur.local }) }}</div>
+      <table class="rateTable">
+        <thead><tr><th>{{ tt('Год') }}</th><th>{{ tt('{sign} за 1 €', { sign: cur.local }) }}</th><th /></tr></thead>
+        <tbody>
+          <tr v-for="(r, i) in rates" :key="i">
+            <td><q-input v-model.number="r.year" outlined dense hide-bottom-space maxlength="4" inputmode="numeric" :aria-label="tt('Год')" :error="err.field === `rates.${r.year}`" style="width: 90px" /></td>
+            <td><NumInput v-model="r.rate" :decimals="4" :aria-label="tt('Курс на {year}', { year: r.year ?? '' })" :error="err.field === `rates.${r.year}`" style="width: 140px" /></td>
+            <td><button class="tdBtn compact danger" type="button" :aria-label="tt('Удалить')" @click="rates.splice(i, 1)"><Icon id="trash-01" :size="14" /></button></td>
+          </tr>
+          <tr v-if="!rates.length"><td colspan="3" class="muted">{{ tt('Курс не задан — суммы показываются только в {sign}.', { sign: cur.local }) }}</td></tr>
+        </tbody>
+      </table>
+      <div class="addRow"><button class="tdBtn compact" type="button" @click="addRate"><Icon id="plus" :size="14" />{{ tt('Добавить год') }}</button></div>
+      <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+      <div class="toolbar" style="margin-top: 14px"><button class="tdBtn primary" :disabled="busy" @click="saveRates">{{ tt('Сохранить') }}</button></div>
+    </div>
     <div v-else-if="tab === 'language'" class="panel settingsPanel">
       <div class="panelTitle">{{ tt('Язык модуля') }}</div>
       <div class="note" style="margin: 4px 0 12px">{{ tt('Язык интерфейса, писем и файлов Excel для всех сотрудников компании. Названия сетей, брендов и комментарии не переводятся.') }}</div>
@@ -51,7 +69,8 @@ import { computed, onMounted, ref } from 'vue';
 import type { Thresholds } from '../types';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { base, announceTitle, refreshMe } from '../store';
+import { base, announceTitle, refreshMe, company, loadRef } from '../store';
+import Icon from '../components/Icon.vue';
 import { useCommand } from '../command';
 import MailSettings from '../components/MailSettings.vue';
 import NumInput from '../components/NumInput.vue';
@@ -60,12 +79,25 @@ import OfferProfileSettings from '../components/OfferProfileSettings.vue';
 
 // ТЗ v0.3: модель предложения, SKU и справочники цен — настройки компании для администратора, без переписывания ядра.
 // «Настройки» — только поведение модуля; SKU и справочники цен — данные, они в меню рядом с брендами (решение Сергея 11.12.2026).
-const TABS = [{ key: 'highlights', label: tt('Сравнение с прошлым годом') }, { key: 'offer', label: tt('Структура условий') }, { key: 'mail', label: tt('Почта') }, { key: 'backup', label: tt('Резервные копии') }, { key: 'language', label: tt('Язык') }] as const;
+const ALL_TABS = [{ key: 'highlights', label: tt('Сравнение с прошлым годом') }, { key: 'offer', label: tt('Структура условий') }, { key: 'eur', label: tt('Курс евро') }, { key: 'mail', label: tt('Почта') }, { key: 'backup', label: tt('Резервные копии') }, { key: 'language', label: tt('Язык') }] as const;
+// Курс евро — только у компаний, которые ведут суммы не в евро (v0.10.0).
+const TABS = computed(() => ALL_TABS.filter((t) => t.key !== 'eur' || company.value?.currency !== 'EUR'));
 // Язык — по названию на самом языке, чтобы его нашёл тот, кто не читает текущий.
 const LANGS = [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }] as const;
 const lang = ref<'ru' | 'en'>('ru');
 const savedLang = ref<'ru' | 'en'>('ru');
-const tab = ref<(typeof TABS)[number]['key']>('highlights');
+const tab = ref<(typeof ALL_TABS)[number]['key']>('highlights');
+const rates = ref<{ year: number | null; rate: number | null }[]>([]);
+function addRate() {
+  const last = Math.max(new Date().getFullYear(), ...rates.value.map((r) => r.year ?? 0));
+  rates.value.push({ year: rates.value.length ? last + 1 : last, rate: null });
+}
+async function saveRates() {
+  const body = Object.fromEntries(rates.value.filter((r) => r.year).map((r) => [String(r.year), r.rate]));
+  if (!(await run(() => api.put(`${base()}/settings/eur-rates`, { rates: body })))) return;
+  $q.notify({ type: 'positive', message: tt('Сохранено') });
+  await loadRef();
+}
 
 type T = Thresholds;
 type OnKey = 'investment_growth_on' | 'execution_below_on' | 'roi_below_prior';
@@ -89,8 +121,9 @@ async function saveLang() {
 }
 onMounted(async () => {
   announceTitle(tt('Настройки'));
-  const r = await api.get<{ thresholds: T; locale: 'ru' | 'en' }>(`${base()}/settings`);
+  const r = await api.get<{ thresholds: T; locale: 'ru' | 'en'; eur_rates?: Record<string, number> }>(`${base()}/settings`);
   form.value = r.thresholds;
+  rates.value = Object.entries(r.eur_rates ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([y, v]) => ({ year: Number(y), rate: v }));
   lang.value = savedLang.value = r.locale ?? 'ru';
 });
 </script>
@@ -98,6 +131,10 @@ onMounted(async () => {
 <style scoped>
 .settingsPanel { padding: 16px; }
 .ruleList { display: grid; gap: 8px; }
+.rateTable { border-collapse: collapse; font-size: 12px; }
+.rateTable th { text-align: left; color: var(--muted); font-weight: 500; padding: 0 12px 6px 0; }
+.rateTable td { padding: 3px 12px 3px 0; }
+.rateTable .num { text-align: right; }
 .ruleRow { display: flex; align-items: center; gap: 10px; min-height: 30px; font-size: 12px; color: var(--text); flex-wrap: wrap; }
 .ruleRow input[type=checkbox] { margin: 0; }
 .ruleRow label { cursor: pointer; }

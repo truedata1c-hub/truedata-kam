@@ -447,6 +447,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get(`${C}/settings`, async (req) => settings.getSettings(await ctxOf(req)));
   app.put(`${C}/settings/thresholds`, command((tx, ctx, req) => settings.saveThresholds(tx, ctx, body(req))));
   app.put(`${C}/settings/locale`, command((tx, ctx, req) => settings.saveLocale(tx, ctx, body(req))));
+  app.put(`${C}/settings/eur-rates`, command((tx, ctx, req) => settings.saveEurRates(tx, ctx, body(req))));
   // ТЗ v0.3: модель предложения — профиль, SKU, справочники цен.
   app.get(`${C}/offer-setup`, async (req) => offer.offerSetup(await ctxOf(req)));
   app.put(`${C}/settings/offer-profile`, command((tx, ctx, req) => offer.saveOfferProfile(tx, ctx, body(req))));

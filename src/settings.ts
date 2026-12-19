@@ -89,7 +89,7 @@ export async function localeOf(q: Q, clientId: string): Promise<Locale> {
 
 export async function getSettings(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
-  return { thresholds: await thresholds(ctx.db, ctx.clientId), locale: await localeOf(ctx.db, ctx.clientId) };
+  return { thresholds: await thresholds(ctx.db, ctx.clientId), locale: await localeOf(ctx.db, ctx.clientId), eur_rates: await eurRates(ctx.db, ctx.clientId) };
 }
 
 /** Язык меняет администратор компании; сотрудники видят его после обновления страницы. */
@@ -104,6 +104,42 @@ export async function saveLocale(tx: Tx, ctx: Ctx, b: Record<string, unknown>): 
   forgetClientLocale(ctx.clientId);
   await audit(tx, ctx, { entityType: 'settings', action: 'UPDATE', before: { locale: before }, after: { locale: b.locale } });
   return { status: 200, body: { locale: b.locale } };
+}
+
+/**
+ * Бюджетный курс евро по годам (v0.10.0, решение Сергея 19.12.2026, вариант «Б»): условия с сетями ведутся в валюте
+ * компании, а суммы и итоги можно смотреть ещё и в евро — для головного офиса. Курс — единиц валюты компании за 1 €;
+ * сумма кампании пересчитывается по курсу года начала периода условий, аналитика — по курсу выбранного года.
+ * Курс задаёт администратор компании; суммы в базе не меняются.
+ */
+export type EurRates = Record<string, number>;
+
+export async function eurRates(q: Q, clientId: string): Promise<EurRates> {
+  const v = (await readSettings(q, clientId)).eur_rates;
+  const out: EurRates = {};
+  if (v && typeof v === 'object') for (const [y, r] of Object.entries(v)) if (/^\d{4}$/.test(y) && Number(r) > 0) out[y] = Number(r);
+  return out;
+}
+
+export async function saveEurRates(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
+  requirePermission(ctx, 'ADMIN');
+  const cur = (await tx.query<{ currency: string }>('select currency from kam.client where id=$1', [ctx.clientId])).rows[0]?.currency;
+  if (cur === 'EUR') throw invalid('rates', tt('Компания ведёт суммы в евро — бюджетный курс не нужен.'));
+  const given = b.rates;
+  if (!given || typeof given !== 'object' || Array.isArray(given)) throw invalid('rates', tt('Укажите курсы по годам.'));
+  const rates: EurRates = {};
+  for (const [y, raw] of Object.entries(given as Record<string, unknown>)) {
+    if (!/^\d{4}$/.test(y) || Number(y) < 2000 || Number(y) > 2100) throw invalid(`rates.${y}`, tt('Год курса: четыре цифры, от 2000 до 2100.'));
+    if (raw === null || raw === '') continue;
+    const v = Number(raw);
+    if (!Number.isFinite(v) || v <= 0 || v > 1_000_000) throw invalid(`rates.${y}`, tt('Курс на {year}: число больше нуля — сколько единиц валюты компании за 1 €.', { year: y }));
+    rates[y] = Math.round(v * 10000) / 10000;
+  }
+  if (Object.keys(rates).length > 30) throw invalid('rates', tt('Не больше 30 лет.'));
+  const before = await eurRates(tx, ctx.clientId);
+  await writeSetting(tx, ctx.clientId, 'eur_rates', rates);
+  await audit(tx, ctx, { entityType: 'settings', action: 'UPDATE', before: { eur_rates: before }, after: { eur_rates: rates } });
+  return { status: 200, body: { rates } };
 }
 
 export async function saveThresholds(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {

@@ -42,6 +42,9 @@ import { base, cur, go } from '../store';
 import { useCommand } from '../command';
 import type { OfferProfile, PriceListRef } from '../types';
 import Icon from './Icon.vue';
+import { useLocalMoney } from '../store';
+// Ввод сумм — в валюте компании, даже если суммы показываются в евро (v0.10.0).
+useLocalMoney();
 
 const $q = useQuasar();
 const form = ref<OfferProfile | null>(null);

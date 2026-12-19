@@ -205,6 +205,9 @@ import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText,
 import type { Doc, Draft, Money, PriorView } from '../types';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
+import { useLocalMoney } from '../store';
+// Ввод сумм — в валюте компании, даже если суммы показываются в евро (v0.10.0).
+useLocalMoney();
 
 const props = defineProps<{ campaignId: string; etag: string; title: string; documents: Doc[] }>();
 const emit = defineEmits<{ close: []; saved: [number: number, info: { stage: string; tolerance: { within: boolean; reason: string } | null }] }>();

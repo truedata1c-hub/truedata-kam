@@ -162,6 +162,16 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
       where ${where.join(' and ')}`, params);
   const investment = Math.round(sums!.investment * 100) / 100;
   const turnover = Math.round(sums!.turnover * 100) / 100;
+  // Итоги по годам начала периода условий — для показа в евро по бюджетному курсу года (v0.10.0).
+  const { rows: byYear } = await ctx.db.query<{ year: number; investment: number; turnover: number }>(
+    `select extract(year from c.period_from)::int "year",
+            coalesce(sum(v.total_investment), 0)::float8 investment, coalesce(sum(v.total_turnover), 0)::float8 turnover
+       from kam.campaign_with_owner c
+       join lateral (select total_investment, total_turnover from kam.offer_version ov
+                      where ov.client_id = c.client_id and ov.campaign_id = c.id order by number desc limit 1) v on true
+       join kam.network n on n.client_id = c.client_id and n.id = c.network_id
+      where ${where.join(' and ')} and c.stage <> 'CANCELLED'
+      group by 1 order by 1`, params);
   return {
     items: rows.map((r) => ({ ...r, roi: roiOf(r.investment, r.turnover) })),
     kpi: {
@@ -171,6 +181,7 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
       approved: AGREED_STAGES.reduce((sum, stage) => sum + byStage[stage], 0),
       by_stage: byStage,
       not_started: notStarted,
+      by_year: byYear,
     },
     facets: await portfolioFacets(ctx, q),
   };

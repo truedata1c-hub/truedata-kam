@@ -1520,4 +1520,14 @@ export const EN: Record<string, string> = {
   "По нему считаются «сегодня», сроки шагов и просрочки.": "Used for \"today\", step deadlines and overdue items.",
   "ЄДРПОУ": "EDRPOU",
   "Украинский набор: 24 сети с ЄДРПОУ по регионам Украины, факт прошлого года и около 80 кампаний на всех этапах. Тексты — на языке компании.": "Ukrainian set: 24 chains with EDRPOU codes across Ukrainian regions, last year's actuals and about 80 campaigns at every stage. Texts are in the company's language.",
+  // v0.10.0: бюджетный курс евро.
+  "Показывать суммы": "Show amounts",
+  "Суммы в евро — по бюджетному курсу года условий ({list}). Ввод сумм — в валюте компании.": "Euro amounts use the budget rate of the terms year ({list}). Amounts are entered in the company's currency.",
+  "Бюджетный курс евро": "Budget euro rate",
+  "Условия с сетями ведутся в {sign}. Чтобы смотреть суммы и итоги в евро, задайте курс по годам: сумма кампании пересчитывается по курсу года начала периода условий, аналитика — по курсу выбранного года. Переключатель «{sign} | €» — в шапке модуля.": "Terms with chains are kept in {sign}. To view amounts and totals in euros, set a rate for each year: a campaign's amounts use the rate of the year its terms period starts, analytics uses the rate of the selected year. The \"{sign} | €\" switch is in the module header.",
+  "{sign} за 1 €": "{sign} per €1",
+  "Курс на {year}": "Rate for {year}",
+  "Курс не задан — суммы показываются только в {sign}.": "No rate set: amounts are shown in {sign} only.",
+  "Добавить год": "Add year",
+  "Курс евро": "Euro rate",
 };

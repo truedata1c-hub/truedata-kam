@@ -1,4 +1,4 @@
-import { cur } from './store';
+import { shown } from './store';
 import { intlLocale, locale, tt } from './i18n';
 import { EN } from './i18n/en';
 import { groupNumberText } from './numText';
@@ -56,16 +56,39 @@ const nf0 = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
 const nf1 = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const nf2 = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Копейки — только если они есть: 24 950 000 ₽, но 200 000,50 ₽.
-export const fmtRub = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${(Math.round(v * 100) % 100 === 0 ? nf0 : nf2).format(v)} ${cur.value.sign}`);
-export const fmtShort = (v: number | null | undefined) => {
+// В евро (v0.10.0) — по бюджетному курсу года: year — год суммы, по умолчанию год страницы (money.year).
+export const fmtRub = (v: number | null | undefined, year?: number | null) => {
   if (v === null || v === undefined) return '—';
-  const a = Math.abs(v);
-  if (a >= 1e9) return tt('{p0} млрд {sign}', { p0: nf1.format(v / 1e9), sign: cur.value.sign });
-  if (a >= 1e6) return tt('{p0} млн {sign}', { p0: nf1.format(v / 1e6), sign: cur.value.sign });
-  if (a >= 1e3) return tt('{p0} тыс. {sign}', { p0: nf0.format(v / 1e3), sign: cur.value.sign });
-  return `${nf0.format(v)} ${cur.value.sign}`;
+  const s = shown(v, year);
+  return `${(Math.round(s.v * 100) % 100 === 0 ? nf0 : nf2).format(s.v)} ${s.sign}`;
 };
-export const fmtThousands = (v: number | null | undefined) => (v === null || v === undefined ? '—' : nf0.format(v / 1000));
+export const fmtShort = (v: number | null | undefined, year?: number | null) => {
+  if (v === null || v === undefined) return '—';
+  const { v: x, sign } = shown(v, year);
+  const a = Math.abs(x);
+  if (a >= 1e9) return tt('{p0} млрд {sign}', { p0: nf1.format(x / 1e9), sign });
+  if (a >= 1e6) return tt('{p0} млн {sign}', { p0: nf1.format(x / 1e6), sign });
+  if (a >= 1e3) return tt('{p0} тыс. {sign}', { p0: nf0.format(x / 1e3), sign });
+  return `${nf0.format(x)} ${sign}`;
+};
+export const fmtThousands = (v: number | null | undefined, year?: number | null) => (v === null || v === undefined ? '—' : nf0.format(shown(v, year).v / 1000));
+/**
+ * Итог по нескольким годам (портфель): в евро — сумма по курсу каждого года; если показ в евро выключен или курса
+ * какого-то года нет — итог в валюте компании.
+ */
+export const fmtShortYears = (total: number, byYear: { year: number; value: number }[] | undefined) => {
+  if (!byYear?.length || byYear.some((y) => shown(1, y.year).sign !== '€')) return fmtShort(total, 0);
+  return fmtShortEur(byYear.reduce((a, y) => a + shown(y.value, y.year).v, 0));
+};
+const fmtShortEur = (x: number) => {
+  const a = Math.abs(x);
+  if (a >= 1e9) return tt('{p0} млрд {sign}', { p0: nf1.format(x / 1e9), sign: '€' });
+  if (a >= 1e6) return tt('{p0} млн {sign}', { p0: nf1.format(x / 1e6), sign: '€' });
+  if (a >= 1e3) return tt('{p0} тыс. {sign}', { p0: nf0.format(x / 1e3), sign: '€' });
+  return `${nf0.format(x)} €`;
+};
+/** Год суммы по дате начала периода условий. */
+export const yearOf = (iso: string | null | undefined) => (iso ? Number(iso.slice(0, 4)) : null);
 export const fmtRoi = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${nf1.format(v).replace('-', '−')}×`);
 /** ROI суммы: без оборота не считается (оборот не введён) — прочерк, а не «0,0×». */
 export const roiOfMoney = (investment: number, turnover: number) => (investment > 0 && turnover > 0 ? turnover / investment : null);

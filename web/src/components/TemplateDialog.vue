@@ -125,6 +125,9 @@ import Icon from './Icon.vue';
 import NumInput from './NumInput.vue';
 import TdSelect from './TdSelect.vue';
 import type { Condition, RouteStepView, RouteTemplate, StepDef } from '../types';
+import { useLocalMoney } from '../store';
+// Ввод сумм — в валюте компании, даже если суммы показываются в евро (v0.10.0).
+useLocalMoney();
 
 const props = defineProps<{ template: RouteTemplate | null; roles: { id: string; name: string; permissions: string[]; archived: boolean }[]; users: { id: string; display_name: string; active: boolean; disabled: boolean }[] }>();
 const emit = defineEmits<{ close: []; saved: [] }>();

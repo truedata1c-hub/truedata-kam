@@ -149,3 +149,24 @@ for (const country of ['UA', 'KZ'] as const) {
     }
   });
 }
+
+test('v0.10.0: бюджетный курс евро — задаёт администратор, портфель отдаёт итоги по годам', async () => {
+  const ua = (await call(`${P}/companies`, { as: ROOT })).json.items.find((c: { code: string }) => c.code === 'SHOW_UA_EN');
+  env.tokens.showua = await sso('SHOW_UA_EN', 'show_ua_en@sopharma.test', 'p-showua');
+  const bad = await call(`${C(env, ua.id)}/settings/eur-rates`, { as: 'showua', host: HOST, method: 'PUT', body: { rates: { 2027: -1 } } });
+  assert.equal(bad.json.error.field, 'rates.2027');
+  const ok = await call(`${C(env, ua.id)}/settings/eur-rates`, { as: 'showua', host: HOST, method: 'PUT', body: { rates: { 2026: 48.5, 2027: '51.25', 2028: '' } } });
+  assert.equal(ok.status, 200, ok.body);
+  assert.deepEqual(ok.json.rates, { 2026: 48.5, 2027: 51.25 });
+  const ref = (await call(`${C(env, ua.id)}/reference`, { as: 'showua', host: HOST })).json;
+  assert.deepEqual(ref.eur_rates, { 2026: 48.5, 2027: 51.25 });
+  const pf = (await call(`${C(env, ua.id)}/campaigns`, { as: 'showua', host: HOST, query: { stage: 'ALL' } })).json;
+  const years = pf.kpi.by_year as { year: number; investment: number }[];
+  assert.ok(years.some((y) => y.year === 2027) && years.some((y) => y.year === 2026));
+  const sum = years.reduce((a, y) => a + y.investment, 0);
+  assert.ok(Math.abs(sum - pf.kpi.investment) < 1, `${sum} ≈ ${pf.kpi.investment}`);
+  // Компания в евро курс не задаёт.
+  const eur = await call(`${P}/companies`, { as: ROOT, body: { code: 'EURO_CO', name: 'Euro Co', country: 'UA', currency: 'EUR', ...OMNI, admin_email: 'eur.admin@sopharma.test', admin_name: 'Eur Admin' } });
+  env.tokens.eur = await sso('EURO_CO', 'eur.admin@sopharma.test', 'p-eur');
+  assert.equal((await call(`${C(env, eur.json.id)}/settings/eur-rates`, { as: 'eur', host: HOST, method: 'PUT', body: { rates: { 2027: 1 } } })).json.error.field, 'rates');
+});
