@@ -105,10 +105,13 @@ jobs:
             systemctl enable --now docker
           fi
           command -v openssl >/dev/null || { apt-get update -q && apt-get install -yq openssl; }
-          if ! docker network inspect coolify >/dev/null 2>&1; then
-            # Свой Traefik — только если 80/443 свободны; иначе модуль подключается к прокси разработки (deploy/OMNI.md).
+          # Прокси: Traefik разработки (сеть traefik, входы web/websecure, выпуск letsencrypt) — модуль подключается к нему;
+          # если на сервере прокси нет и 80/443 свободны — свой Traefik (deploy/traefik, сеть coolify).
+          if docker network inspect traefik >/dev/null 2>&1 && docker ps --filter publish=443 --format '{{.Image}}' | grep -q '^traefik'; then
+            export PROXY_NETWORK=traefik PROXY_HTTP=web PROXY_HTTPS=websecure
+          elif ! docker network inspect coolify >/dev/null 2>&1; then
             if ss -ltn '( sport = :80 or sport = :443 )' | grep -q LISTEN; then
-              echo "ОСТАНОВКА: порты 80/443 заняты, а docker-сети coolify нет:"; ss -ltnp '( sport = :80 or sport = :443 )'; exit 1
+              echo "ОСТАНОВКА: порты 80/443 заняты не Traefik:"; ss -ltnp '( sport = :80 or sport = :443 )'; exit 1
             fi
             install -d /opt/truedata/traefik
             install -m 0644 /root/kam-src/deploy/traefik/compose.yaml /opt/truedata/traefik/compose.yaml

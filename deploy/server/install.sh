@@ -23,6 +23,9 @@ BRAND="${KAM_BRAND:-truedata}"
 HOST="${KAM_HOST:-kam.demo.truedata.tech}"
 ANCESTORS="${FRAME_ANCESTORS:-https://app.truedata.tech}"
 TZ_NAME="${APP_TIMEZONE:-Europe/Moscow}"
+# Обратный прокси: по умолчанию Traefik Coolify (сеть coolify, входы http/https); на сервере с другим Traefik —
+# его сеть и входы (европейский сервер OMNI: PROXY_NETWORK=traefik PROXY_HTTP=web PROXY_HTTPS=websecure).
+PROXY_NET="${PROXY_NETWORK:-coolify}"
 
 die() { echo "ОСТАНОВКА: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "запустите от root"
@@ -30,7 +33,7 @@ die() { echo "ОСТАНОВКА: $*" >&2; exit 1; }
 [[ "$HOST" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]] || die "KAM_HOST: адрес вида kam.omni-digital.tech"
 [[ -z "$PUBKEY" || "$PUBKEY" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ .*)?$ ]] || die "передайте публичный ключ ssh-ed25519 одной строкой в кавычках"
 command -v docker >/dev/null || die "docker не установлен"
-docker network inspect coolify >/dev/null 2>&1 || die "нет docker-сети coolify (Traefik). На сервере без Coolify сначала поднимите Traefik: deploy/traefik (см. deploy/OMNI.md)"
+docker network inspect "$PROXY_NET" >/dev/null 2>&1 || die "нет docker-сети $PROXY_NET (Traefik). На сервере без Traefik сначала поднимите его: deploy/traefik (см. deploy/OMNI.md)"
 
 install -d -m 0755 "$DATA_DIR"
 install -d -m 0700 -o 999 -g 999 "$DATA_DIR/pgdata"
@@ -60,6 +63,11 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
       # Все адреса этой установки — бренда OMNI Digital: логотип, название и ссылки в письмах.
       echo "KAM_OMNI_HOST=$HOST"
       echo "APP_URL_OMNI=https://$HOST"
+    fi
+    if [[ "$PROXY_NET" != coolify ]]; then
+      echo "PROXY_NETWORK=$PROXY_NET"
+      echo "PROXY_HTTP=${PROXY_HTTP:-http}"
+      echo "PROXY_HTTPS=${PROXY_HTTPS:-https}"
     fi
     echo "SSO_ISSUER=truedata-platform"
     echo "SSO_AUDIENCE=pharmacheck-kam"
