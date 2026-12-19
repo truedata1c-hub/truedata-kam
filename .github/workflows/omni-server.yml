@@ -7,7 +7,7 @@ name: omni-server
 #   ops/omni-run/admin-<почта>      — первый администратор TrueData; временный пароль — в файле на сервере,
 #                                     в журнал GitHub он не попадает.
 # Секреты — окружение stand-omni: VPS_HOST, VPS_SSH_KEY (ключ администратора сервера и пользователя выпусков), VPS_KNOWN_HOSTS.
-# Вход — root или пользователь с sudo без пароля (переменная VPS_USER; без неё перебираются root, ubuntu, debian, admin).
+# Вход — root или пользователь с sudo без пароля (переменная VPS_USER; без неё перебираются dev (пользователь разработки), root, ubuntu, debian, admin).
 on:
   push:
     branches: ['ops/omni-run/**']
@@ -53,16 +53,19 @@ jobs:
           echo "VPS_HOST=$VPS_HOST" >> "$GITHUB_ENV"
           # Открытая часть того же ключа — для пользователя выпусков kam-deploy (install.sh).
           echo "PUBKEY=$(ssh-keygen -y -f ~/.ssh/deploy_key | cut -d' ' -f1-2) kam-deploy-omni" >> "$GITHUB_ENV"
-          # Пользователь для входа: VPS_USER из переменных или первый, кого пускает сервер (root, ubuntu, debian, admin).
+          # Пользователь для входа: VPS_USER из переменных или первый, кого пускает сервер (dev, root, ubuntu, debian, admin).
           # Не root — команды идут через sudo без пароля.
-          for u in ${{ vars.VPS_USER || 'root ubuntu debian admin' }}; do
+          for u in ${{ vars.VPS_USER || 'dev root ubuntu debian admin' }}; do
             if ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "$u@$VPS_HOST" true 2>/dev/null; then
               echo "Вход: $u"; echo "VPS_USER=$u" >> "$GITHUB_ENV"
+              if [[ "$u" != root ]] && ! ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$u@$VPS_HOST" sudo -n true 2>/dev/null; then
+                echo "У пользователя $u нет sudo без пароля — установке нужны права root"; exit 1
+              fi
               [[ "$u" == root ]] && echo "SUDO=" >> "$GITHUB_ENV" || echo "SUDO=sudo -n" >> "$GITHUB_ENV"
               exit 0
             fi
           done
-          echo "Сервер не принял ключ ни для одного пользователя: ${{ vars.VPS_USER || 'root ubuntu debian admin' }}"; exit 1
+          echo "Сервер не принял ключ ни для одного пользователя: ${{ vars.VPS_USER || 'dev root ubuntu debian admin' }}"; exit 1
 
       - name: Осмотр сервера
         if: env.STEP == 'inspect'
