@@ -135,7 +135,6 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v3
       - name: Сборка образа
-        if: env.TRANSPORT != 'registry'
         run: |
           docker buildx build --load --cache-from type=gha \
             --build-arg APP_VERSION="$VERSION" -t "truedata-kam:$VERSION" .
@@ -153,13 +152,12 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
           [[ -n "$VPS_HOST" ]] || { echo "В окружении stand-omni нет секрета VPS_HOST"; exit 1; }
-          SSH=(ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "kam-deploy@$VPS_HOST")
-          if [[ "$TRANSPORT" == registry ]]; then
-            "${SSH[@]}" "pull $VERSION" < /dev/null
-          else
-            docker save "truedata-kam:$VERSION" | gzip -1 > /tmp/image.tgz
-            "${SSH[@]}" "$VERSION" < /tmp/image.tgz
-          fi
+          # Модуль стоит в домашнем каталоге пользователя разработки (~/code/kam, решение 19.12.2026), без root;
+          # образ передаётся архивом — входа в реестр GitHub на этом сервере нет.
+          U="${{ vars.VPS_USER || 'dev' }}"
+          docker save "truedata-kam:$VERSION" | gzip -1 > /tmp/image.tgz
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=8 "$U@$VPS_HOST" \
+            "KAM_APP_DIR=\$HOME/code/kam \$HOME/code/kam/bin/kam-deploy $VERSION" < /tmp/image.tgz
       - name: Проверка на сервере OMNI Digital
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}

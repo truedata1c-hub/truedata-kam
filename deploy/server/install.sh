@@ -12,12 +12,22 @@
 #   KAM_BRAND=omni KAM_HOST=kam.omni-digital.tech FRAME_ANCESTORS=https://app.omni-digital.tech \
 #   APP_TIMEZONE=Asia/Almaty ./install.sh "ssh-ed25519 AAAA..."
 # Переменные учитываются только при создании .env.
+#
+# Без root, в домашнем каталоге (европейский сервер разработки, решение 19.12.2026: «пусть деплоит в папке code»):
+#   KAM_HOME_DIR=$HOME/code/kam KAM_BRAND=omni ... ./install.sh
+# Настройки и запускатель — в KAM_HOME_DIR, данные — в KAM_HOME_DIR/data; системного пользователя и ключа выпусков нет:
+# выпуск запускается командой KAM_APP_DIR=$KAM_HOME_DIR $KAM_HOME_DIR/bin/kam-deploy <версия>.
 set -euo pipefail
 
 PUBKEY="${1:-}"
-APP_DIR=/opt/truedata/kam
-# Данные — на диске данных MDM, если он есть; иначе на системном диске.
-if [[ -f /srv/truedata-mdm/.mdm-data-disk ]]; then DATA_DIR=/srv/truedata-mdm/kam; else DATA_DIR=/srv/truedata-kam; fi
+HOME_DIR="${KAM_HOME_DIR:-}"
+if [[ -n "$HOME_DIR" ]]; then
+  APP_DIR="$HOME_DIR"; DATA_DIR="$HOME_DIR/data"
+else
+  APP_DIR=/opt/truedata/kam
+  # Данные — на диске данных MDM, если он есть; иначе на системном диске.
+  if [[ -f /srv/truedata-mdm/.mdm-data-disk ]]; then DATA_DIR=/srv/truedata-mdm/kam; else DATA_DIR=/srv/truedata-kam; fi
+fi
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BRAND="${KAM_BRAND:-truedata}"
 HOST="${KAM_HOST:-kam.demo.truedata.tech}"
@@ -28,22 +38,31 @@ TZ_NAME="${APP_TIMEZONE:-Europe/Moscow}"
 PROXY_NET="${PROXY_NETWORK:-coolify}"
 
 die() { echo "ОСТАНОВКА: $*" >&2; exit 1; }
-[[ $EUID -eq 0 ]] || die "запустите от root"
+[[ -n "$HOME_DIR" || $EUID -eq 0 ]] || die "запустите от root (или задайте KAM_HOME_DIR для установки в домашний каталог)"
+[[ -z "$HOME_DIR" || "$HOME_DIR" == /* ]] || die "KAM_HOME_DIR: абсолютный путь"
 [[ "$BRAND" == truedata || "$BRAND" == omni ]] || die "KAM_BRAND: truedata или omni"
 [[ "$HOST" =~ ^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$ ]] || die "KAM_HOST: адрес вида kam.omni-digital.tech"
 [[ -z "$PUBKEY" || "$PUBKEY" =~ ^ssh-ed25519\ [A-Za-z0-9+/=]+(\ .*)?$ ]] || die "передайте публичный ключ ssh-ed25519 одной строкой в кавычках"
 command -v docker >/dev/null || die "docker не установлен"
 docker network inspect "$PROXY_NET" >/dev/null 2>&1 || die "нет docker-сети $PROXY_NET (Traefik). На сервере без Traefik сначала поднимите его: deploy/traefik (см. deploy/OMNI.md)"
 
-install -d -m 0755 "$DATA_DIR"
-install -d -m 0700 -o 999 -g 999 "$DATA_DIR/pgdata"
-install -d -m 0750 -o 1000 -g 1000 "$DATA_DIR/files" "$DATA_DIR/backups"
+if [[ -n "$HOME_DIR" ]]; then
+  # Владелец — пользователь установки (uid 1000 у сервера разработки совпадает с процессами файлов и копий);
+  # каталог базы PostgreSQL при первом запуске забирает себе сам контейнер базы.
+  install -d -m 0750 "$APP_DIR" "$APP_DIR/bin" "$DATA_DIR" "$DATA_DIR/files" "$DATA_DIR/backups"
+  install -d -m 0700 "$DATA_DIR/pgdata"
+  install -m 0755 "$HERE/kam-deploy" "$APP_DIR/bin/kam-deploy"
+else
+  install -d -m 0755 "$DATA_DIR"
+  install -d -m 0700 -o 999 -g 999 "$DATA_DIR/pgdata"
+  install -d -m 0750 -o 1000 -g 1000 "$DATA_DIR/files" "$DATA_DIR/backups"
 
-id kam-deploy >/dev/null 2>&1 || useradd --system --create-home --shell /bin/bash kam-deploy
-usermod -aG docker kam-deploy
-install -m 0755 "$HERE/kam-deploy" /usr/local/bin/kam-deploy
+  id kam-deploy >/dev/null 2>&1 || useradd --system --create-home --shell /bin/bash kam-deploy
+  usermod -aG docker kam-deploy
+  install -m 0755 "$HERE/kam-deploy" /usr/local/bin/kam-deploy
 
-install -d -m 0750 -o kam-deploy -g kam-deploy "$APP_DIR"
+  install -d -m 0750 -o kam-deploy -g kam-deploy "$APP_DIR"
+fi
 if [[ ! -f "$APP_DIR/.env" ]]; then
   umask 077
   tmp=$(mktemp -d)
@@ -80,9 +99,14 @@ if [[ ! -f "$APP_DIR/.env" ]]; then
     echo "KAM_DEMO_PASSWORD=$users_pass"
   } > "$APP_DIR/.env"
   rm -rf "$tmp"
-  chown kam-deploy:kam-deploy "$APP_DIR/.env"
+  [[ -n "$HOME_DIR" ]] || chown kam-deploy:kam-deploy "$APP_DIR/.env"
   chmod 0600 "$APP_DIR/.env"
   echo "создан $APP_DIR/.env"
+fi
+if [[ -n "$HOME_DIR" ]]; then
+  [[ -f "$APP_DIR/compose.yaml" ]] || install -m 0640 "$HERE/../compose.yaml" "$APP_DIR/compose.yaml"
+  echo "Подготовка завершена: данные в $DATA_DIR, настройки в $APP_DIR/.env, выпуск — $APP_DIR/bin/kam-deploy"
+  exit 0
 fi
 [[ -f "$APP_DIR/compose.yaml" ]] || install -m 0640 -o kam-deploy -g kam-deploy "$HERE/../compose.yaml" "$APP_DIR/compose.yaml"
 
