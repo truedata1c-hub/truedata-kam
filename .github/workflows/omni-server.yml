@@ -82,6 +82,14 @@ jobs:
           echo "== контейнеры"; docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}' 2>&1
           echo "== сети docker"; docker network ls --format '{{.Name}}' 2>&1
           echo "== каталоги"; ls -la /opt /srv 2>&1
+          # Прокси разработки: как подключать модули — сеть, входы, выпуск сертификатов.
+          t=$(docker ps --filter publish=443 --format '{{.Names}}' | head -1)
+          if [[ -n "$t" ]]; then
+            echo "== прокси $t"; docker inspect "$t" --format 'image={{.Config.Image}}{{"\n"}}cmd={{json .Config.Cmd}}{{"\n"}}args={{json .Args}}{{"\n"}}networks={{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}{{"\n"}}mounts={{range .Mounts}}{{.Source}}->{{.Destination}} {{end}}{{"\n"}}project={{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+            for f in /etc/traefik/traefik.yml /etc/traefik/traefik.yaml /etc/traefik/traefik.toml; do docker exec "$t" sh -c "[ -f $f ] && echo '-- '$f && cat $f" 2>/dev/null; done
+            echo "== маршруты других контейнеров (метки traefik)"
+            for c in $(docker ps -q); do docker inspect "$c" --format '{{.Name}} {{range $k,$v := .Config.Labels}}{{if or (eq $k "traefik.docker.network") (eq $k "traefik.enable")}}{{$k}}={{$v}} {{end}}{{end}}' ; docker inspect "$c" --format '{{range $k,$v := .Config.Labels}}{{$k}}={{$v}}{{"\n"}}{{end}}' | grep -E 'routers\.[^.]+\.(entrypoints|tls\.certresolver|rule)=' | head -6; done
+          fi
           EOF
 
       - name: Установка
