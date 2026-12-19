@@ -170,3 +170,19 @@ test('v0.10.0: бюджетный курс евро — задаёт админ�
   env.tokens.eur = await sso('EURO_CO', 'eur.admin@sopharma.test', 'p-eur');
   assert.equal((await call(`${C(env, eur.json.id)}/settings/eur-rates`, { as: 'eur', host: HOST, method: 'PUT', body: { rates: { 2027: 1 } } })).json.error.field, 'rates');
 });
+
+test('v0.10.0: копия регионов Украины из MDM — украинское основное название, английское у английской компании', async () => {
+  const { syncRegions } = await import('../src/mdm.js');
+  const { withTx } = await import('../src/db.js');
+  const ua = (await call(`${P}/companies`, { as: ROOT })).json.items.find((c: { code: string }) => c.code === 'SOPHARMA_UA');
+  const items = REGIONS.UA.map(([code, name, en], i) => ({ id: `m${i}`, official_code: code, name_ru: name, name_uk: name, name_en: en, level: 1 }));
+  // Без английского названия в MDM — встроенное по коду.
+  items[0]!.name_en = null as unknown as string;
+  await withTx(env.db, (tx) => syncRegions(tx, ua.id, { revision: 'ua-rev-0000000001', complete: true, items }));
+  const ref = (await call(`${C(env, ua.id)}/reference`, { as: 'ua', host: HOST })).json;
+  assert.equal(ref.regions.length, 27);
+  assert.ok(ref.regions.includes('Autonomous Republic of Crimea') && ref.regions.includes('Kyiv City'));
+  const net = (await env.db.query<{ regions: string[]; region_codes: string[] }>("select regions, region_codes from kam.network where client_id=$1 and name='Test Chain'", [ua.id])).rows[0]!;
+  assert.deepEqual(net.regions, ['Kyiv City', 'Lviv Oblast']);
+  assert.equal(net.region_codes.length, 2);
+});
