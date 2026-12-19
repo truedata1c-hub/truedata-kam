@@ -7,7 +7,7 @@
 import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Db, Tx } from './db.js';
+import { clientDb, type Db, type Tx } from './db.js';
 import { withTx } from './db.js';
 import { ApiError, invalid, notFound, required } from './errors.js';
 import { loadAccess, type Ctx } from './access.js';
@@ -111,8 +111,10 @@ export async function integrationCtx(db: Db, sso: SsoConfig | null, req: Fastify
   if (!member) throw notFound();
   if (!isUuid(campaignId)) throw notFound();
   const principal = { userId: user.id, email: user.email, displayName: user.display_name, clientIds: new Set([client.id]), mustChangePassword: false, via: 'SSO' as const, platformAdmin: false, impersonator: null };
-  const ctx: Ctx = { db, principal, clientId: client.id, requestId: req.id, access: await loadAccess(db, principal, client.id) };
-  await assertHandoff(db, ctx, campaignId, o.stage ?? true);
+  // Запросы компании — через пул её часового пояса (v0.10.0).
+  const cdb = await clientDb(db, client.id);
+  const ctx: Ctx = { db: cdb, principal, clientId: client.id, requestId: req.id, access: await loadAccess(cdb, principal, client.id) };
+  await assertHandoff(cdb, ctx, campaignId, o.stage ?? true);
   return ctx;
 }
 

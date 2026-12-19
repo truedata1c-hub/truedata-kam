@@ -234,10 +234,10 @@
 <script setup lang="ts">
 import { intlLocale, tt } from '../i18n';
 import { cur } from '../store';
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, inject, nextTick, onMounted, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
-import { base, coveredBy, coveringOf, go, announceTitle, refreshPending, openInPlatform, state, money } from '../store';
+import { base, coveredBy, coveringOf, go, announceTitle, refreshPending, openInPlatform, state, useMoneyYear } from '../store';
 import { useCommand } from '../command';
 import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from '../components/Icon.vue';
@@ -259,8 +259,7 @@ const $q = useQuasar();
 const setCrumb = inject<(t: string) => void>('setCrumb', () => undefined);
 const c = ref<Campaign | null>(null);
 // Евро по бюджетному курсу (v0.10.0): суммы кампании — по курсу года начала периода условий.
-watch(() => c.value?.period_from, (d) => { money.year = d ? Number(d.slice(0, 4)) : null; }, { immediate: true });
-onUnmounted(() => { money.year = null; });
+useMoneyYear(() => (c.value?.period_from ? Number(c.value.period_from.slice(0, 4)) : null));
 const etag = ref('');
 const loading = ref(true);
 const error = ref('');

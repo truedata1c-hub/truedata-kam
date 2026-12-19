@@ -35,7 +35,9 @@ export async function reference(ctx: Ctx) {
         and exists (select 1 from kam.user_business_role ur join kam.business_role r on r.client_id = ur.client_id and r.id = ur.role_id
                      where ur.client_id = ka.client_id and ur.user_id = ka.user_id and not r.archived and 'CAMPAIGN_EDIT' = any(r.permissions))
       group by u.id, u.display_name order by (u.id = $3) desc, u.display_name`, [ctx.clientId, candidates, ctx.principal.userId]) : { rows: [] };
-  const regions = (await companyRegions(ctx.db, ctx.clientId)).map((r) => r.name).sort((a, b) => a.replace(/^г\.\s?/, '').localeCompare(b.replace(/^г\.\s?/, ''), 'ru'));
+  // По алфавиту без типа города: «г.» (Россия, Казахстан) и «м.» (Украина).
+  const bare = (x: string) => x.replace(/^[гм]\.\s?/, '');
+  const regions = (await companyRegions(ctx.db, ctx.clientId)).map((r) => r.name).sort((a, b) => bare(a).localeCompare(bare(b), 'ru'));
   return { networks, groups, types, brands, owners, assignable, regions, time_zone: zoneOf(ctx.db), eur_rates: await eurRates(ctx.db, ctx.clientId) };
 }
 

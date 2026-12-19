@@ -71,7 +71,7 @@ export const TAX_ID: Record<Country, { label: string; valid: (v: string) => bool
   RU: { get label() { return tt('ИНН'); }, valid: innValid, get hint() { return tt('ИНН должен содержать 10 или 12 цифр с верным контрольным числом.'); } },
   KZ: { get label() { return tt('БИН'); }, valid: binValid, get hint() { return tt('БИН должен содержать 12 цифр с верным контрольным разрядом.'); } },
   // Юрлица — ЄДРПОУ, аптеки-ФОП — РНОКПП (решение Сергея 19.12.2026).
-  UA: { get label() { return tt('ЄДРПОУ'); }, valid: (v) => edrpouValid(v) || rnokppValid(v),
+  UA: { get label() { return tt('ЄДРПОУ / РНОКПП'); }, valid: (v) => edrpouValid(v) || rnokppValid(v),
     get hint() { return tt('Код ЄДРПОУ — 8 цифр, РНОКПП предпринимателя (ФОП) — 10 цифр, с верной контрольной цифрой.'); } },
 };
 
@@ -328,6 +328,8 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
     [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled, next.locale, next.time_zone]);
   // Регионы сетей — на языке компании (v0.10.0): после смены языка переводятся по коду.
   if (next.locale !== cur.locale) await relabelNetworkRegions(tx, clientId, regionsBefore);
+  // Бюджетный курс евро задан в единицах прежней валюты — при смене валюты он недействителен (v0.10.0).
+  if (next.currency !== cur.currency) await tx.query("update kam.client_setting set settings = settings - 'eur_rates' where client_id=$1", [clientId]);
   forgetClientLocale(clientId);
   forgetClientZone(clientId);
   // Отключение компании прекращает её сессии сразу: компания исключается из доступных при каждом запросе (§13.3).
@@ -405,7 +407,8 @@ export async function shiftDemoCommand(tx: Tx, p: Principal, requestId: string, 
   const c = await lockCompany(tx, clientId);
   requireDemo(c);
   let days: number;
-  try { days = await shiftDemoDates(tx, clientId); } catch (e) {
+  const tz = (await tx.query<{ tz: string }>('select time_zone tz from kam.client where id=$1', [clientId])).rows[0]?.tz;
+  try { days = await shiftDemoDates(tx, clientId, todayIso(new Date(), tz)); } catch (e) {
     if ((e as Error).message === 'NO_DEMO_DATA') throw new ApiError(422, 'NO_DEMO_DATA', tt('В компании нет демо-данных: сначала наполните её.'));
     throw e;
   }

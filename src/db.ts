@@ -36,7 +36,9 @@ export function poolFor(base: Db, tz: string): Db {
   if (!m) { m = new Map(); BY_ZONE.set(base, m); }
   let p = m.get(tz);
   if (!p) {
-    p = createPool((base as unknown as { options: { connectionString: string } }).options.connectionString, tz, 5);
+    // Размер пула пояса — как у основного (10) или KAM_ZONE_POOL_MAX: все компании пояса делят его в процессе.
+    const max = Number(process.env.KAM_ZONE_POOL_MAX) > 0 ? Number(process.env.KAM_ZONE_POOL_MAX) : 10;
+    p = createPool((base as unknown as { options: { connectionString: string } }).options.connectionString, tz, max);
     m.set(tz, p);
   }
   return p;

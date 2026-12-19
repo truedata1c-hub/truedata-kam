@@ -236,10 +236,10 @@
 
 <script setup lang="ts">
 import { intlLocale, tt } from '../i18n';
-import { computed, defineComponent, h, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineComponent, h, onMounted, ref, watch } from 'vue';
 import { QTooltip } from 'quasar';
 import { api } from '../api';
-import { base, go, state, announceTitle, money } from '../store';
+import { base, go, state, announceTitle, useMoneyYear } from '../store';
 import { STAGE_LABEL, fmtRoi, fmtShort, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
@@ -307,8 +307,7 @@ async function load() {
 watch([year, type, group, network, owner, status], load);
 onMounted(() => { announceTitle(tt('Аналитика')); void load(); });
 // Евро по бюджетному курсу (v0.10.0): суммы года — по курсу выбранного года, факт прошлого — по курсу прошлого года.
-watch(year, (y) => { money.year = Number(y); }, { immediate: true });
-onUnmounted(() => { money.year = null; });
+useMoneyYear(() => Number(year.value));
 </script>
 
 <style scoped>

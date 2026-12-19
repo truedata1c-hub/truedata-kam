@@ -51,6 +51,9 @@ import { DOC_KIND, fmtRub, fmtTime } from '../format';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
 import type { Doc, VersionSummary } from '../types';
+import { useLocalMoney } from '../store';
+// Фиксируется документ в валюте компании — суммы окна не пересчитываются в евро (v0.10.0).
+useLocalMoney();
 
 const props = defineProps<{ action: 'CONFIRM' | 'FINALIZE'; campaignId: string; etag: string; documents: Doc[]; version?: VersionSummary | null; approvedNumber?: number | null }>();
 const emit = defineEmits<{ close: []; done: [stage: string]; uploaded: [] }>();

@@ -369,7 +369,10 @@ export async function seedDemo(db: Db, opts: { password: string; domain?: string
 
 /** Наполняет компанию демо-данными (§13.5). Роли, типы и бренды берутся по названию, если уже есть. Кампаний быть не должно. */
 export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {}): Promise<{ users: number; campaigns: number }> {
-  // Демо — на языке компании (v0.10.0): названия, переписка, документы и файлы Excel.
+  // Демо — на языке компании (v0.10.0): названия, переписка, документы и файлы Excel; current_date в SQL наполнения —
+  // по часовому поясу компании (наполнение идёт из платформы, в транзакции основного пула).
+  const tz = (await tx.query<{ tz: string }>('select time_zone tz from kam.client where id=$1', [clientId])).rows[0]?.tz;
+  if (tz) await tx.query("select set_config('TimeZone', $1, true)", [tz]);
   return withLocale(await localeOf(tx, clientId), () => fillDemoIn(tx, clientId, opts));
 }
 

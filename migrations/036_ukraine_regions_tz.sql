@@ -77,6 +77,29 @@ create or replace function kam.company_regions(p_client uuid) returns table(code
    where not exists (select 1 from kam.region r where r.client_id = p_client)
 $$;
 
+-- Перевод регионов сетей на язык компании по основному названию (копия MDM или встроенный список страны): у компаний
+-- с английским языком (появился в 035) сети хранили русские названия, а справочник теперь отдаёт английские. Без
+-- перевода триггер стёр бы коды регионов при первом сохранении сети. Регион вне справочника остаётся как есть.
+create function kam.network_regions_to_locale(p_client uuid) returns int language sql as $$
+  with upd as (
+    update kam.network n set regions = (
+      select array_agg(distinct_name order by pos) from (
+        select coalesce(cr.name, x.v) distinct_name, min(x.pos) pos
+          from unnest(n.regions) with ordinality x(v, pos)
+          left join lateral (
+            select r.code from kam.region r where r.client_id = n.client_id and r.name = x.v
+            union all
+            select b.code from kam.region_builtin b join kam.client c on c.id = n.client_id and b.country = c.country
+             where b.name = x.v and not exists (select 1 from kam.region r2 where r2.client_id = n.client_id)
+            limit 1) k on true
+          left join kam.company_regions(n.client_id) cr on cr.code = k.code
+         group by 1) t)
+     where n.client_id = p_client and cardinality(n.regions) > 0
+    returning 1)
+  select count(*)::int from upd
+$$;
+select kam.network_regions_to_locale(id) from kam.client where locale = 'en';
+
 -- Часовой пояс компании: «сегодня», сроки шагов, просрочки и контрольные даты считаются по нему. До v0.10.0 пояс
 -- был один на установку (APP_TIMEZONE) — на одном сервере компании Казахстана и Украины расходились на 3 часа.
 alter table kam.client add column time_zone text;

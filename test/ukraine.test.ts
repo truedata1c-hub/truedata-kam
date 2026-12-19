@@ -186,3 +186,15 @@ test('v0.10.0: копия регионов Украины из MDM — укра�
   assert.deepEqual(net.regions, ['Kyiv City', 'Lviv Oblast']);
   assert.equal(net.region_codes.length, 2);
 });
+
+test('v0.10.0 (ревью P1): регионы сетей английской компании, сохранённые по-русски до 036, переводятся по коду', async () => {
+  const kz = (await call(`${P}/companies`, { as: ROOT })).json.items.find((c: { code: string }) => c.code === 'SOPHARMA_KZ');
+  // Как до v0.10.0: сеть с русскими названиями регионов (вставка в обход справочника, триггер кодов не находит).
+  const id = (await env.db.query<{ id: string }>(
+    "insert into kam.network(client_id, id, name, regions) values ($1, gen_random_uuid(), 'Legacy', array['Акмолинская область','г.Алматы','Свой регион']) returning id", [kz.id])).rows[0]!.id;
+  assert.equal((await env.db.query<{ n: number }>('select cardinality(region_codes) n from kam.network where id=$1', [id])).rows[0]!.n, 0);
+  await env.db.query('select kam.network_regions_to_locale($1)', [kz.id]);
+  const n = (await env.db.query<{ regions: string[]; region_codes: string[] }>('select regions, region_codes from kam.network where id=$1', [id])).rows[0]!;
+  assert.deepEqual(n.regions, ['Akmola Region', 'Almaty', 'Свой регион'], 'регион вне справочника остаётся как есть');
+  assert.deepEqual(n.region_codes, ['110000000', '750000000']);
+});

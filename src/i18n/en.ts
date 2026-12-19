@@ -834,4 +834,5 @@ export const EN: Record<string, string> = {
   "Год курса: четыре цифры, от 2000 до 2100.": "Rate year: four digits, from 2000 to 2100.",
   "Курс на {year}: число больше нуля — сколько единиц валюты компании за 1 €.": "Rate for {year}: a number above zero, the company's currency units per €1.",
   "Не больше 30 лет.": "No more than 30 years.",
+  "ЄДРПОУ / РНОКПП": "EDRPOU / RNOKPP",
 };

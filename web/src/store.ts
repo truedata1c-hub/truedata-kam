@@ -1,6 +1,6 @@
 // Состояние приложения: пользователь, выбранный клиент, маршрут (по hash), справочники, встроенный режим.
 
-import { computed, onMounted, onUnmounted, reactive } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, watch } from 'vue';
 import { api } from './api';
 import { locale, setLocale, tt } from './i18n';
 
@@ -65,7 +65,7 @@ const SIGNS = { RUB: '₽', KZT: '₸', UAH: '₴', EUR: '€', USD: '$' } as co
  * компании; переключатель в шапке показывает суммы и итоги в евро — по курсу года (года начала периода условий
  * кампании, выбранного года аналитики). Редакторы и настройки всегда в валюте компании (hold). Выбор — на устройстве.
  */
-export const money = reactive({ eur: false, hold: 0, year: null as number | null });
+export const money = reactive({ eur: false, hold: 0, year: null as number | null, owner: 0 });
 const eurKey = () => `kam.eur.${state.companyId}`;
 export const eurAvailable = computed(() => company.value?.currency !== 'EUR' && Object.keys(state.ref?.eur_rates ?? {}).length > 0);
 export function setEur(on: boolean) {
@@ -74,6 +74,16 @@ export function setEur(on: boolean) {
 }
 export function restoreEur() {
   try { money.eur = localStorage.getItem(eurKey()) === '1'; } catch { money.eur = false; }
+}
+/**
+ * Год курса для страницы (кампания, аналитика). Новая страница выставляет год раньше, чем прежняя закрывается, поэтому
+ * при закрытии сбрасывается только свой год — иначе переход «кампания → аналитика» затирал бы год аналитики.
+ */
+let moneySeq = 0;
+export function useMoneyYear(get: () => number | null) {
+  const id = ++moneySeq;
+  watch(get, (y) => { money.year = y; money.owner = id; }, { immediate: true });
+  onUnmounted(() => { if (money.owner === id) { money.year = null; money.owner = 0; } });
 }
 /** Редакторы и настройки сумм — всегда в валюте компании: на время их показа евро не применяется. */
 export function useLocalMoney() {

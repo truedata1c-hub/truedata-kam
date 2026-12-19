@@ -4,7 +4,7 @@ import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { clientDb, type Db, type Tx } from './db.js';
+import { clientDb, forgetClientZone, type Db, type Tx } from './db.js';
 import { ApiError, fromPg, notFound } from './errors.js';
 import { adminSessionValid, changePassword, createImpersonationSession, login, logout, principalFromToken, SESSION_TTL_HOURS, type Principal } from './auth.js';
 import { type Ctx, loadAccess, requirePermission } from './access.js';
@@ -225,14 +225,16 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       : [];
     const list = [];
     for (const c of clients) {
-      const a = await loadAccess(opts.db, p, c.id);
+      // «Сегодня» для доступа и замещений — по часовому поясу компании (v0.10.0).
+      const cdb = await clientDb(opts.db, c.id);
+      const a = await loadAccess(cdb, p, c.id);
       // Кого пользователь замещает сегодня: пометка в портфеле и карточке кампании (ТЗ §9.5).
-      const covering = (await opts.db.query<{ user_id: string; name: string; to: string }>(
+      const covering = (await cdb.query<{ user_id: string; name: string; to: string }>(
         `select s.user_id, u.display_name name, (upper(s.valid) - 1)::text "to" from kam.substitution s
            join kam.employee_profile u on u.client_id = s.client_id and u.id = s.user_id
           where s.client_id=$1 and s.deputy_id=$2 and s.valid @> current_date order by u.display_name`, [c.id, p.userId])).rows;
       // Кто замещает самого пользователя сегодня: плашка «Вас замещает…» с кнопкой «Завершить замещение» (решение Сергея 11.12.2026).
-      const coveredBy = (await opts.db.query<{ id: string; deputy_id: string; name: string; to: string }>(
+      const coveredBy = (await cdb.query<{ id: string; deputy_id: string; name: string; to: string }>(
         `select s.id, s.deputy_id, d.display_name name, (upper(s.valid) - 1)::text "to" from kam.substitution s
            join kam.employee_profile d on d.client_id = s.client_id and d.id = s.deputy_id
           where s.client_id=$1 and s.user_id=$2 and s.valid @> current_date order by d.display_name`, [c.id, p.userId])).rows;
@@ -278,7 +280,12 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.get(`${P}/companies`, async (req) => companies.listCompanies(opts.db, req.principal));
   app.get(`${P}/events`, async (req) => companies.listEvents(opts.db, req.principal, (req.query as { company?: string }).company));
   app.post(`${P}/companies`, platform((tx, p, req) => companies.createCompany(tx, p, req.id, pbody(req))));
-  app.patch(`${P}/companies/:companyId`, platform((tx, p, req) => companies.updateCompany(tx, p, req.id, pparam(req), pbody(req))));
+  app.patch(`${P}/companies/:companyId`, async (req, reply) => {
+    const res = await platform((tx, p, r) => companies.updateCompany(tx, p, r.id, pparam(r), pbody(r)))(req, reply);
+    // Пояс компании — после фиксации изменения: внутри транзакции параллельный запрос мог закешировать прежний (v0.10.0).
+    forgetClientZone(pparam(req));
+    return res;
+  });
   app.post(`${P}/companies/:companyId/members`, platform((tx, p, req) => companies.addMember(tx, p, req.id, pparam(req), pbody(req))));
   // Подключение к MDM (решение Сергея 11.12.2026): адрес и ключ API клиента MDM, проверка подключения.
   app.put(`${P}/companies/:companyId/mdm`, platform((tx, p, req) => mdm.saveMdm(tx, p, req.id, pparam(req), pbody(req))));

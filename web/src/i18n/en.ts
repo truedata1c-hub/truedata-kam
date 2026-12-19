@@ -1530,4 +1530,5 @@ export const EN: Record<string, string> = {
   "Курс не задан — суммы показываются только в {sign}.": "No rate set: amounts are shown in {sign} only.",
   "Добавить год": "Add year",
   "Курс евро": "Euro rate",
+  "ЄДРПОУ / РНОКПП": "EDRPOU / RNOKPP",
 };
