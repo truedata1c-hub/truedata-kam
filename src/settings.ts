@@ -1,6 +1,7 @@
 // Настройки клиента (ТЗ §8 п. 9): пороги подсветок версии. Демо-набор хранит здесь же свою версию.
 
 import { tt, forgetClientLocale } from './i18n.js';
+import { regionCodesByName, relabelNetworkRegions } from './regions.js';
 import type { Tx } from './db.js';
 import { invalid } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
@@ -96,7 +97,10 @@ export async function saveLocale(tx: Tx, ctx: Ctx, b: Record<string, unknown>): 
   requirePermission(ctx, 'ADMIN');
   if (!LOCALES.includes(b.locale as Locale)) throw invalid('locale', tt('Выберите язык: русский или английский.'));
   const before = await localeOf(tx, ctx.clientId);
+  const regionsBefore = await regionCodesByName(tx, ctx.clientId);
   await tx.query('update kam.client set locale=$2 where id=$1', [ctx.clientId, b.locale]);
+  // Регионы сетей — на языке компании (v0.10.0): переводятся по коду.
+  await relabelNetworkRegions(tx, ctx.clientId, regionsBefore);
   forgetClientLocale(ctx.clientId);
   await audit(tx, ctx, { entityType: 'settings', action: 'UPDATE', before: { locale: before }, after: { locale: b.locale } });
   return { status: 200, body: { locale: b.locale } };

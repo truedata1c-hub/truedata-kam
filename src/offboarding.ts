@@ -7,7 +7,7 @@ import type { Tx } from './db.js';
 import { invalid, required, notFound } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
 import { type CommandResult, audit, isUuid } from './commands.js';
-import { todayIso as today } from './time.js';
+import { dbToday } from './time.js';
 import { addAssignment, endAssignment, setManager, updateUser } from './admin.js';
 import { notifyStep } from './approval.js';
 
@@ -64,7 +64,7 @@ export async function offboard(tx: Tx, ctx: Ctx, userId: string, b: Record<strin
   await tx.query('select 1 from kam.membership where client_id=$1 and user_id=$2 for update', [ctx.clientId, userId]);
   const info = await load(tx, ctx.clientId, userId);
   if (!info.user.active) throw invalid('user', tt('Сотрудник уже отключён.'), 'ALREADY_DISABLED');
-  const from = today();
+  const from = await dbToday(tx);
   const target = async (v: unknown, field: string, label: string) => {
     if (v === null) return null;
     if (!isUuid(v) || v === userId) throw invalid(field, tt('Выберите, {label}.', { label: label }));

@@ -3,7 +3,11 @@
 // бренды вымышлены. Генерация детерминирована, повторный запуск с --reset воспроизводит тот же набор.
 
 import { randomUUID } from 'node:crypto';
-import { todayIso } from './time.js';
+import { todayIso, zoneOffsetHours } from './time.js';
+import { currentLocale, tt, withLocale } from './i18n.js';
+import { localeOf } from './settings.js';
+import { REGIONS, companyRegions } from './regions.js';
+import { edrpouValid, type Country } from './companies.js';
 import type { Db, Tx } from './db.js';
 import { withTx } from './db.js';
 import { hashPassword } from './auth.js';
@@ -21,6 +25,12 @@ import { rm } from 'node:fs/promises';
 import path from 'node:path';
 
 export const DEMO_CODE = 'DEMO';
+
+/**
+ * Данные рынков (имена, сети, группы, акции) переводятся при наполнении на язык компании (v0.10.0): у английской
+ * компании демо целиком на английском. Переводы — в src/i18n/en.ts; полноту проверяет тест демо на английском.
+ */
+const tr = (s: string): string => tt(s);
 
 function rng(seed: number) {
   return () => {
@@ -94,13 +104,20 @@ const NETWORKS: [string, string[], 'fed' | 'reg', string, string][] = [
 ];
 
 const BRANDS = ['Кардиовел', 'Нейроспан', 'Гастрофикс', 'Иммунорм', 'Артросил', 'Респивент', 'Дермалайт', 'Венотон', 'Аллергофри', 'Пульмодил'];
+/** Название бренда на языке компании; ключ бренда в наборе — русское название. */
+const BRAND_LABEL: Record<string, () => string> = {
+  'Кардиовел': () => tt('Кардиовел'), 'Нейроспан': () => tt('Нейроспан'), 'Гастрофикс': () => tt('Гастрофикс'), 'Иммунорм': () => tt('Иммунорм'),
+  'Артросил': () => tt('Артросил'), 'Респивент': () => tt('Респивент'), 'Дермалайт': () => tt('Дермалайт'), 'Венотон': () => tt('Венотон'),
+  'Аллергофри': () => tt('Аллергофри'), 'Пульмодил': () => tt('Пульмодил'),
+};
+const brandLabel = (b: string) => BRAND_LABEL[b]?.() ?? b;
 
 const TYPES = [
-  { key: 'annual', name: 'Годовые условия', split: 'QUARTER', days: 30 },
-  { key: 'review', name: 'Пересмотр условий', split: 'QUARTER', days: 14 },
-  { key: 'extra', name: 'Дополнительные условия', split: 'QUARTER', days: 14 },
-  { key: 'assort', name: 'Ассортиментное соглашение', split: 'QUARTER', days: 14 },
-  { key: 'promo', name: 'Разовая акция', split: 'MONTH', days: 7 },
+  { key: 'annual', get name() { return tt('Годовые условия'); }, split: 'QUARTER', days: 30 },
+  { key: 'review', get name() { return tt('Пересмотр условий'); }, split: 'QUARTER', days: 14 },
+  { key: 'extra', get name() { return tt('Дополнительные условия'); }, split: 'QUARTER', days: 14 },
+  { key: 'assort', get name() { return tt('Ассортиментное соглашение'); }, split: 'QUARTER', days: 14 },
+  { key: 'promo', get name() { return tt('Разовая акция'); }, split: 'MONTH', days: 7 },
 ] as const;
 
 // Этапа «Подготовка» нет (08.12.2026): кампания создаётся на «Переговорах с сетью».
@@ -121,7 +138,17 @@ function bin12(r: () => number): string {
   }
 }
 
+/** Код ЄДРПОУ юрлица (8 цифр) с верной контрольной цифрой: ТОВ обычно получают коды 3…–4… . */
+function edrpou8(r: () => number): string {
+  for (;;) {
+    const code = `${3 + Math.floor(r() * 2)}${String(Math.floor(r() * 1e6)).padStart(6, '0')}`;
+    for (let c = 0; c < 10; c++) if (edrpouValid(code + c)) return code + c;
+  }
+}
+
 type DemoUser = { email: string; name: string; roles: RoleKey[]; manager?: string; brands?: string[] };
+// Регионы сети — названия встроенного справочника страны (src/regions.ts); при наполнении переводятся по коду
+// на язык компании и на названия MDM.
 type DemoNetwork = [name: string, regions: string[], group: 'fed' | 'reg', kam: string, prefix: string];
 
 /**
@@ -216,13 +243,78 @@ const KZ_MARKET: DemoMarket = {
   promoCount: 11, otherCount: 4, scale: 0.3,
 };
 
-export const DEMO_MARKETS: Record<'RU' | 'KZ', DemoMarket> = { RU: RU_MARKET, KZ: KZ_MARKET };
+/**
+ * Украина (контур OMNI Digital, решение Сергея 19.12.2026: демо — «по максимуму», язык компании — английский).
+ * Первые восемь сетей — крупнейшие сети Украины (рейтинг Forbes Україна 2025); остальные — вымышленные региональные,
+ * чтобы сети покрывали все подконтрольные регионы. Коды ЄДРПОУ, сотрудники и суммы вымышлены. Бренды — общие вымышленные
+ * бренды демо-набора (портфель — как у Казахстана). Объём рынка — около 35 % российского набора.
+ */
+const UA_MARKET: DemoMarket = {
+  users: [
+    { email: 'olena.kovalenko', name: 'Olena Kovalenko', roles: ['national'] },
+    { email: 'andrii.melnyk', name: 'Andrii Melnyk', roles: ['head'], manager: 'olena.kovalenko' },
+    { email: 'iryna.bondarenko', name: 'Iryna Bondarenko', roles: ['head'], manager: 'olena.kovalenko' },
+    { email: 'taras.tkachenko', name: 'Taras Tkachenko', roles: ['kam'], manager: 'andrii.melnyk' },
+    { email: 'oksana.kravchenko', name: 'Oksana Kravchenko', roles: ['kam'], manager: 'andrii.melnyk' },
+    { email: 'dmytro.boiko', name: 'Dmytro Boiko', roles: ['kam'], manager: 'andrii.melnyk' },
+    { email: 'nataliia.moroz', name: 'Nataliia Moroz', roles: ['kam'], manager: 'iryna.bondarenko' },
+    { email: 'serhii.lysenko', name: 'Serhii Lysenko', roles: ['kam'], manager: 'iryna.bondarenko' },
+    { email: 'viktoriia.savchenko', name: 'Viktoriia Savchenko', roles: ['cfo'] },
+    { email: 'mykola.rudenko', name: 'Mykola Rudenko', roles: ['controller'] },
+    { email: 'yuliia.marchenko', name: 'Yuliia Marchenko', roles: ['brand'], brands: ['Кардиовел', 'Венотон'] },
+    { email: 'bohdan.polishchuk', name: 'Bohdan Polishchuk', roles: ['brand'], brands: ['Иммунорм', 'Респивент'] },
+    { email: 'admin', name: 'Администратор стенда', roles: ['admin'] },
+  ],
+  keyRoles: { kam: 'taras.tkachenko', head: 'andrii.melnyk', cfo: 'viktoriia.savchenko', brand: 'yuliia.marchenko', admin: 'admin' },
+  cfo: 'viktoriia.savchenko', controller: 'mykola.rudenko',
+  groups: { fed: 'Национальные сети', reg: 'Региональные сети' },
+  networks: [
+    ['Podorozhnyk', ['Львівська область', 'м. Київ', 'Київська область', 'Івано-Франківська область', 'Тернопільська область'], 'fed', 'taras.tkachenko', ''],
+    ['ANC', ['м. Київ', 'Київська область', 'Дніпропетровська область', 'Харківська область', 'Одеська область'], 'fed', 'oksana.kravchenko', ''],
+    ['Apteka Dobroho Dnia', ['Дніпропетровська область', 'Запорізька область', 'Харківська область', 'Донецька область'], 'fed', 'dmytro.boiko', ''],
+    ['Bazhaiemo Zdorovia', ['м. Київ', 'Київська область', 'Чернігівська область', 'Житомирська область'], 'fed', 'taras.tkachenko', ''],
+    ['9-1-1', ['м. Київ', 'Київська область', 'Одеська область', 'Вінницька область'], 'fed', 'nataliia.moroz', ''],
+    ['D.S.', ['Львівська область', 'Волинська область', 'Рівненська область', 'Тернопільська область'], 'fed', 'serhii.lysenko', ''],
+    ['3i', ['Львівська область', 'Закарпатська область', 'Івано-Франківська область'], 'reg', 'serhii.lysenko', ''],
+    ['Zdorova Rodyna', ['Івано-Франківська область', 'Чернівецька область', 'Тернопільська область'], 'reg', 'serhii.lysenko', ''],
+    ['Med-Servis', ['Дніпропетровська область', 'м. Київ', 'Запорізька область', 'Кіровоградська область'], 'fed', 'dmytro.boiko', ''],
+    ['Znakhar', ['м. Київ', 'Київська область', 'Житомирська область'], 'reg', 'nataliia.moroz', ''],
+    ['Apteka Hormonalnykh Preparativ', ['м. Київ', 'Харківська область', 'Одеська область'], 'fed', 'oksana.kravchenko', ''],
+    ['Poltava Pharm', ['Полтавська область', 'Сумська область'], 'reg', 'oksana.kravchenko', ''],
+    ['Slobozhanska Apteka', ['Харківська область', 'Сумська область'], 'reg', 'dmytro.boiko', ''],
+    ['Prychornomorska Apteka', ['Одеська область', 'Миколаївська область', 'Херсонська область'], 'reg', 'nataliia.moroz', ''],
+    ['Podilska Apteka', ['Вінницька область', 'Хмельницька область'], 'reg', 'serhii.lysenko', ''],
+    ['Polissia Pharm', ['Житомирська область', 'Рівненська область', 'Волинська область'], 'reg', 'nataliia.moroz', ''],
+    ['Cherkasy Pharm', ['Черкаська область', 'Кіровоградська область'], 'reg', 'oksana.kravchenko', ''],
+    ['Siverska Apteka', ['Чернігівська область', 'Сумська область'], 'reg', 'taras.tkachenko', ''],
+    ['Dnipro Pharm', ['Дніпропетровська область', 'Кіровоградська область'], 'reg', 'dmytro.boiko', ''],
+    ['Zaporizka Apteka', ['Запорізька область', 'Дніпропетровська область'], 'reg', 'dmytro.boiko', ''],
+    ['Bukovyna Pharm', ['Чернівецька область'], 'reg', 'serhii.lysenko', ''],
+    ['Karpaty Pharm', ['Закарпатська область', 'Львівська область'], 'reg', 'serhii.lysenko', ''],
+    ['Donbas Apteka', ['Донецька область', 'Харківська область'], 'reg', 'dmytro.boiko', ''],
+    ['Kyivska Apteka', ['м. Київ', 'Київська область'], 'reg', 'taras.tkachenko', ''],
+  ],
+  big: ['Podorozhnyk', 'ANC', 'Apteka Dobroho Dnia', 'Bazhaiemo Zdorovia', '9-1-1', 'D.S.', 'Med-Servis'],
+  taxId: (_prefix, r) => edrpou8(r), forms: ['LLC', 'LLC', 'PE'],
+  first: ['Oleksandr', 'Olha', 'Volodymyr', 'Tetiana', 'Yurii', 'Halyna', 'Vasyl', 'Svitlana', 'Ihor', 'Liudmyla', 'Roman', 'Khrystyna'],
+  last: ['Kovalchuk', 'Shevchuk', 'Pavlenko', 'Hrytsenko', 'Kuzmenko', 'Zinchenko', 'Ostapenko', 'Tymoshchuk', 'Panchenko', 'Levchenko', 'Karpenko', 'Vlasenko'],
+  phone: (r) => `+380 ${['50', '63', '66', '67', '68', '73', '93', '95', '96', '97', '98', '99'][Math.floor(r() * 12)]} ${Math.floor(100 + r() * 899)} ${Math.floor(10 + r() * 89)} ${Math.floor(10 + r() * 89)}`,
+  promos: [
+    ['Зимняя акция: простуда и грипп', '2026-12-01', '2026-12-31'],
+    ['Акция «Здоровое сердце»', '2027-02-01', '2027-02-28'],
+    ['Весенняя аллергия', '2027-03-01', '2027-04-30'],
+    ['Выкладка на кассовой зоне', '2027-01-15', '2027-03-15'],
+  ],
+  promoCount: 20, otherCount: 8, scale: 0.35,
+};
+
+export const DEMO_MARKETS: Record<Country, DemoMarket> = { RU: RU_MARKET, KZ: KZ_MARKET, UA: UA_MARKET };
 
 /**
  * Пересчёт сумм демо-набора в валюту компании: ориентировочные курсы к рублю на конец 2026 года. Нужны только
  * правдоподобные порядки сумм; учётных курсов модуль не хранит.
  */
-const PER_RUB: Record<Currency, number> = { RUB: 1, KZT: 5.5, EUR: 1 / 95, USD: 1 / 85 };
+const PER_RUB: Record<Currency, number> = { RUB: 1, KZT: 5.5, UAH: 0.5, EUR: 1 / 95, USD: 1 / 85 };
 
 /** Порог «круглой» величины: ближайшее из 1, 2, 2,5, 5 × 10^k (в логарифмической шкале). */
 export function niceAmount(v: number): number {
@@ -233,9 +325,9 @@ export function niceAmount(v: number): number {
 
 /** «10 млн ₽», «250 тыс. ₽», «2,5 млн ₸» — подпись порога в описании маршрута. */
 export function amountLabel(v: number, sign: string): string {
-  const f = (x: number) => x.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
-  if (v >= 1e6) return `${f(v / 1e6)} млн ${sign}`;
-  if (v >= 1e3) return `${f(v / 1e3)} тыс. ${sign}`;
+  const f = (x: number) => x.toLocaleString(currentLocale() === 'en' ? 'en-US' : 'ru-RU', { maximumFractionDigits: 1 });
+  if (v >= 1e6) return tt('{p0} млн {sign}', { p0: f(v / 1e6), sign });
+  if (v >= 1e3) return tt('{p0} тыс. {sign}', { p0: f(v / 1e3), sign });
   return `${f(v)} ${sign}`;
 }
 
@@ -249,7 +341,7 @@ export interface FillOptions {
   today?: string;
   filesDir?: string;
   /** Рынок набора — страна компании; по умолчанию Россия. */
-  market?: 'RU' | 'KZ';
+  market?: Country;
   /** Валюта компании: суммы и пороги маршрутов пересчитываются в неё. По умолчанию RUB. */
   currency?: Currency;
 }
@@ -277,6 +369,11 @@ export async function seedDemo(db: Db, opts: { password: string; domain?: string
 
 /** Наполняет компанию демо-данными (§13.5). Роли, типы и бренды берутся по названию, если уже есть. Кампаний быть не должно. */
 export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {}): Promise<{ users: number; campaigns: number }> {
+  // Демо — на языке компании (v0.10.0): названия, переписка, документы и файлы Excel.
+  return withLocale(await localeOf(tx, clientId), () => fillDemoIn(tx, clientId, opts));
+}
+
+async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<{ users: number; campaigns: number }> {
   const domain = opts.domain ?? 'demo.truedata.tech';
   const r = rng(20271117);
   const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
@@ -290,9 +387,9 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     const roleIds = await ensureRoles(tx, clientId);
     const brandIds: Record<string, string> = {};
     for (const b of BRANDS) {
-      const found = (await tx.query<{ id: string }>('select id from kam.brand where client_id=$1 and name=$2', [clientId, b])).rows[0];
+      const found = (await tx.query<{ id: string }>('select id from kam.brand where client_id=$1 and name=$2', [clientId, brandLabel(b)])).rows[0];
       brandIds[b] = found?.id ?? randomUUID();
-      if (!found) await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [clientId, brandIds[b], b]);
+      if (!found) await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [clientId, brandIds[b], brandLabel(b)]);
     }
     await ensureSkus(tx, clientId, brandIds, PER_RUB[currency]);
     const typeIds = await ensureTypes(tx, clientId, TYPES);
@@ -309,9 +406,9 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       }
       if (!id) {
         id = randomUUID();
-        await tx.query('insert into kam.app_user(id, email, display_name, password_hash) values ($1,$2,$3,$4)', [id, email, u.name, keyEmail ? null : passwordHash]);
+        await tx.query('insert into kam.app_user(id, email, display_name, password_hash) values ($1,$2,$3,$4)', [id, email, tr(u.name), keyEmail ? null : passwordHash]);
       } else if (!keyEmail && passwordHash) {
-        await tx.query('update kam.app_user set display_name=$2, password_hash=$3, disabled=false, must_change_password=false where id=$1', [id, u.name, passwordHash]);
+        await tx.query('update kam.app_user set display_name=$2, password_hash=$3, disabled=false, must_change_password=false where id=$1', [id, tr(u.name), passwordHash]);
       }
       userIds[u.email] = id;
       await tx.query('insert into kam.membership(client_id, user_id) values ($1,$2) on conflict (client_id, user_id) do update set active=true', [clientId, id]);
@@ -328,7 +425,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
     }
     // Группы сетей — настройки: сброс их сохраняет вместе с правилами маршрутов по группам, повторное наполнение берёт по названию.
     const groups = { fed: '', reg: '' };
-    for (const [k, name] of [['fed', m.groups.fed], ['reg', m.groups.reg]] as const) {
+    for (const [k, name] of [['fed', tr(m.groups.fed)], ['reg', tr(m.groups.reg)]] as const) {
       const found = (await tx.query<{ id: string }>('select id from kam.network_group where client_id=$1 and name=$2', [clientId, name])).rows[0];
       groups[k] = found?.id ?? randomUUID();
       if (!found) await tx.query('insert into kam.network_group(client_id, id, name) values ($1,$2,$3)', [clientId, groups[k], name]);
@@ -336,12 +433,19 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
 
     const nets: { id: string; name: string; kam: string; entities: string[] }[] = [];
     const usedInn = new Set<string>();
-    for (const [name, regions, group, kam, prefix] of m.networks) {
+    // Регион сети: название встроенного справочника → код → название в справочнике компании (её язык, копия MDM).
+    const country = ((await tx.query<{ country: Country }>('select country from kam.client where id=$1', [clientId])).rows[0]?.country ?? 'RU');
+    const codeOf = new Map(REGIONS[country].map(([code, name]) => [name, code]));
+    const labelOf = new Map((await companyRegions(tx, clientId)).map((x) => [x.code, x.name]));
+    const regionLabel = (name: string) => labelOf.get(codeOf.get(name) ?? '') ?? name;
+    for (const [rawName, rawRegions, group, kam, prefix] of m.networks) {
       const id = randomUUID();
+      const name = tr(rawName);
+      const regions = rawRegions.map(regionLabel);
       await tx.query('insert into kam.network(client_id, id, name, regions, group_id) values ($1,$2,$3,$4,$5)', [clientId, id, name, regions, groups[group]]);
       const count = group === 'fed' ? 2 + Math.floor(r() * 2) : 1 + Math.floor(r() * 2);
-      const suffixes = ['', ' Центр', ' Регион', ' Плюс'];
-      const forms = m.forms;
+      const suffixes = ['', tt(' Центр'), tt(' Регион'), tt(' Плюс')];
+      const forms = m.forms.map(tr);
       const entities: string[] = [];
       for (let i = 0; i < count; i++) {
         let inn = m.taxId(prefix, r);
@@ -349,7 +453,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
         usedInn.add(inn);
         const le = randomUUID();
         await tx.query('insert into kam.legal_entity(client_id, id, network_id, inn, name) values ($1,$2,$3,$4,$5)',
-          [clientId, le, id, inn, `${forms[i % forms.length]} «${name}${suffixes[i]}»`]);
+          [clientId, le, id, inn, tt('{form} «{name}»', { form: forms[i % forms.length], name: `${name}${suffixes[i]}` })]);
         entities.push(le);
       }
       await tx.query(`insert into kam.kam_assignment(client_id, id, user_id, network_id, valid) values ($1,$2,$3,$4, daterange('2025-01-01', null))`,
@@ -414,11 +518,11 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       // примерно у каждой шестой уже прошла. Раньше у всех стояло 01.12.2026, и демо, наполненное в середине декабря,
       // показывало почти все кампании просроченными.
       const control = r() < 0.18 ? day(-Math.floor(3 + r() * 10)) : '2026-12-01';
-      await insertCampaign({ net, type: 'annual', title: 'Годовые условия 2027', from: '2027-01-01', to: '2027-12-31', control, stage, created: day(-Math.floor(20 + r() * 45)) });
+      await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2027'), from: '2027-01-01', to: '2027-12-31', control, stage, created: day(-Math.floor(20 + r() * 45)) });
     }
     // Годовые условия 2026: история прошлого периода.
     for (const net of nets) {
-      await insertCampaign({ net, type: 'annual', title: 'Годовые условия 2026', from: '2026-01-01', to: '2026-12-31', control: '2025-12-01', stage: r() < 0.85 ? 'CLOSED' : 'FINAL', created: '2025-10-' + String(5 + Math.floor(r() * 20)).padStart(2, '0') });
+      await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2026'), from: '2026-01-01', to: '2026-12-31', control: '2025-12-01', stage: r() < 0.85 ? 'CLOSED' : 'FINAL', created: '2025-10-' + String(5 + Math.floor(r() * 20)).padStart(2, '0') });
     }
     // Разовые акции и пересмотры.
     const promos = m.promos;
@@ -427,13 +531,13 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       const net = nets[(i * 7) % nets.length]!;
       const [title, from, to] = promos[i % promos.length]!;
       const stage = pick(promoStages);
-      await insertCampaign({ net, type: 'promo', title, from, to, control: day(Math.floor(-5 + r() * 40)) < from ? day(Math.floor(-5 + r() * 40)) : from, stage,
-        created: day(-Math.floor(5 + r() * 30)), cancel: stage === 'CANCELLED' ? 'Сеть отказалась от участия в акции.' : undefined });
+      await insertCampaign({ net, type: 'promo', title: tr(title), from, to, control: day(Math.floor(-5 + r() * 40)) < from ? day(Math.floor(-5 + r() * 40)) : from, stage,
+        created: day(-Math.floor(5 + r() * 30)), cancel: stage === 'CANCELLED' ? tt('Сеть отказалась от участия в акции.') : undefined });
     }
     for (let i = 0; i < m.otherCount; i++) {
       const net = nets[(i * 5 + 3) % nets.length]!;
       const isAssort = i % 2 === 1;
-      await insertCampaign({ net, type: isAssort ? 'assort' : 'review', title: isAssort ? 'Расширение ассортимента 2027' : 'Пересмотр условий IV кв. 2026',
+      await insertCampaign({ net, type: isAssort ? 'assort' : 'review', title: isAssort ? tt('Расширение ассортимента 2027') : tt('Пересмотр условий IV кв. 2026'),
         from: isAssort ? '2027-01-01' : '2026-10-01', to: isAssort ? '2027-06-30' : '2026-12-31', control: isAssort ? '2026-12-10' : '2026-09-20',
         stage: isAssort ? pick(['FRESH', 'NEGOTIATION', 'APPROVAL']) : pick(['FINAL', 'CONFIRMED', 'CLOSED']), created: day(-Math.floor(10 + r() * 70)) });
     }
@@ -446,7 +550,7 @@ export async function fillDemo(tx: Tx, clientId: string, opts: FillOptions = {})
       await tx.query('update kam.campaign set offer_profile=$2, price_list_id=$3 where client_id=$1',
         [clientId, JSON.stringify(profile), profile.volume === 'QTY' ? sku?.priceListId ?? null : null]);
     }
-    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big, scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir(),
+    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big.map(tr), scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir(),
       profile, sku });
     await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today, market: m, scale, sign: CURRENCY_SIGN[currency], show: Boolean(opts.keyEmails && Object.keys(opts.keyEmails).length) });
     await seedApprovals(tx, { clientId, made, today });
@@ -485,7 +589,7 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
   for (const [brand, name, code, price] of DEMO_SKUS) {
     if (!brandIds[brand]) continue; // бренд демо переименован или удалён — его SKU не заводим
     const id = randomUUID();
-    await tx.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [clientId, id, brandIds[brand], code, name]);
+    await tx.query('insert into kam.sku(client_id, id, brand_id, code, name) values ($1,$2,$3,$4,$5)', [clientId, id, brandIds[brand], code, tr(name)]);
     ids.push([id, Math.round(price * perRub * 100) / 100]);
   }
   // Цены — в основной справочник; если справочников нет, заводится «Учётные цены».
@@ -493,7 +597,7 @@ async function ensureSkus(tx: Tx, clientId: string, brandIds: Record<string, str
   if (!pl) {
     if ((await tx.query('select 1 from kam.price_list where client_id=$1 limit 1', [clientId])).rowCount) return;
     pl = randomUUID();
-    await tx.query("insert into kam.price_list(client_id, id, name, is_main) values ($1,$2,'Учётные цены',true)", [clientId, pl]);
+    await tx.query('insert into kam.price_list(client_id, id, name, is_main) values ($1,$2,$3,true)', [clientId, pl, tt('Учётные цены')]);
   }
   for (const [id, price] of ids) await tx.query('insert into kam.price_list_item(client_id, price_list_id, sku_id, price) values ($1,$2,$3,$4)', [clientId, pl, id, price]);
 }
@@ -632,11 +736,11 @@ export async function shiftDemoDates(tx: Tx, clientId: string, today = todayIso(
 
 // Версии, прошлый период и документы демо-набора -----------------------------
 
-const JUSTIFY = [
-  'Рост инвестиций обеспечен расширением выкладки и участием сети в сезонной программе; ожидаемый оборот опирается на факт прошлого года.',
-  'Сеть открывает новые аптеки в регионе — планируем рост оборота при сохранении ставки. Инвестиции по брендам перераспределены в пользу лидеров продаж.',
-  'Условия сопоставимы с прошлым годом; увеличен бюджет на приоритетные бренды, по остальным — фиксированная ставка.',
-  'Сеть не выполнила план прошлого года по части брендов: снижаем ставку и вводим ступенчатую шкалу за выполнение.',
+const JUSTIFY = () => [
+  tt('Рост инвестиций обеспечен расширением выкладки и участием сети в сезонной программе; ожидаемый оборот опирается на факт прошлого года.'),
+  tt('Сеть открывает новые аптеки в регионе — планируем рост оборота при сохранении ставки. Инвестиции по брендам перераспределены в пользу лидеров продаж.'),
+  tt('Условия сопоставимы с прошлым годом; увеличен бюджет на приоритетные бренды, по остальным — фиксированная ставка.'),
+  tt('Сеть не выполнила план прошлого года по части брендов: снижаем ставку и вводим ступенчатую шкалу за выполнение.'),
 ];
 
 /** SKU демо-компании с ценами основного справочника — для версий по SKU. */
@@ -732,7 +836,7 @@ async function seedVersions(tx: Tx, o: {
     }
   }
 
-  const brandList = brandNames.map((name) => ({ id: o.brandIds[name]!, name }));
+  const brandList = brandNames.map((name) => ({ id: o.brandIds[name]!, name: brandLabel(name) }));
   for (const c of o.made) {
     const split = o.typeSplit[c.type] as Split;
     const periods = periodsFor(split, c.from, c.to);
@@ -783,16 +887,16 @@ async function seedVersions(tx: Tx, o: {
       await tx.query(
         `insert into kam.offer_version(client_id, id, campaign_id, number, periods, total_investment, total_turnover, justification, comment, created_by, created_at, price_list_id)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [o.clientId, id, c.id, v, JSON.stringify(periods), totalInv, totalTurn, v === count ? JUSTIFY[Math.floor(r() * JUSTIFY.length)]! : '',
-          v === 1 ? 'Первое предложение сети.' : 'Учтены комментарии сети.', c.owner, at, bySku && profile.volume === 'QTY' ? o.sku!.priceListId : null]);
+        [o.clientId, id, c.id, v, JSON.stringify(periods), totalInv, totalTurn, v === count ? JUSTIFY()[Math.floor(r() * JUSTIFY().length)]! : '',
+          v === 1 ? tt('Первое предложение сети.') : tt('Учтены комментарии сети.'), c.owner, at, bySku && profile.volume === 'QTY' ? o.sku!.priceListId : null]);
       await tx.query(
         `insert into kam.offer_version_cell(client_id, version_id, brand_id, period_key, investment, turnover, sku_id, qty, price, invest_pct, volume_input, invest_input)
          select $1, $2, x.brand_id, x.period_key, x.investment, x.turnover, x.sku_id, x.qty, x.price, x.invest_pct, $4, $5
            from jsonb_to_recordset($3::jsonb) as x(brand_id uuid, period_key text, investment numeric, turnover numeric, sku_id uuid, qty numeric, price numeric, invest_pct numeric)`,
         [o.clientId, id, JSON.stringify(rows), bySku ? profile.volume : 'MONEY', bySku ? profile.invest : 'MONEY']);
       // Файл предложения версии — в том же шаблоне, что скачивает КАМ.
-      const fileName = `${c.net.name} — условия, версия ${v}.xlsx`;
-      const title = `${c.net.name}: предложение, версия ${v}`;
+      const fileName = tt('{net} — условия, версия {v}.xlsx', { net: c.net.name, v });
+      const title = tt('{net}: предложение, версия {v}', { net: c.net.name, v });
       const buf = bySku
         ? await positionTemplate({ title, periods, profile, currency: o.currency, priceList: profile.volume === 'QTY' ? o.sku!.priceListName : null,
           rows: o.sku!.items.filter((k) => rows.some((x) => x.sku_id === k.id)).map((k) => ({ id: k.id, brand: k.brand, name: k.name, code: k.code, price: k.price })),
@@ -808,7 +912,7 @@ async function seedVersions(tx: Tx, o: {
       await tx.query('insert into kam.offer_version_document(client_id, version_id, document_id) values ($1,$2,$3)', [o.clientId, id, docId]);
       await tx.query(
         `insert into kam.campaign_event(client_id, id, campaign_id, kind, comment, payload, actor, at) values ($1,$2,$3,'VERSION_CREATED',$4,$5,$6,$7)`,
-        [o.clientId, randomUUID(), c.id, v === 1 ? 'Первое предложение сети.' : 'Учтены комментарии сети.', JSON.stringify({ number: v, total_investment: totalInv, total_turnover: totalTurn }), c.owner, at]);
+        [o.clientId, randomUUID(), c.id, v === 1 ? tt('Первое предложение сети.') : tt('Учтены комментарии сети.'), JSON.stringify({ number: v, total_investment: totalInv, total_turnover: totalTurn }), c.owner, at]);
     }
   }
 }
@@ -834,27 +938,27 @@ function routeTemplates(roleIds: Record<string, string>, scale: number, sign: st
   const cfoLabel = amountLabel(cfoAt, sign);
   const ctrlLabel = amountLabel(ctrlAt, sign);
   const templates: RouteTemplateSeed[] = [
-    { key: 'annual', name: 'Годовые условия', description: `Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от ${cfoLabel}.`, def: false, tolInv: 2, tolTurn: 5,
+    { key: 'annual', name: tt('Годовые условия'), description: tt('Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от {p0}.', { p0: cfoLabel }), def: false, tolInv: 2, tolTurn: 5,
       steps: [
-        { title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 },
-        { title: 'Национальный руководитель', assignee: { kind: 'MANAGER', level: 2 }, conditions: [], deadline_days: 3 },
-        { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: cfoAt }], deadline_days: 5 },
+        { title: tt('Руководитель КАМ'), assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 },
+        { title: tt('Национальный руководитель'), assignee: { kind: 'MANAGER', level: 2 }, conditions: [], deadline_days: 3 },
+        { title: tt('Финансовый директор'), assignee: { kind: 'ROLE', role_id: roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: cfoAt }], deadline_days: 5 },
       ] },
-    { key: 'promo', name: 'Разовая акция', description: `Руководитель КАМ → финансовый контролёр при инвестициях от ${ctrlLabel}.`, def: false, tolInv: 0, tolTurn: 0,
+    { key: 'promo', name: tt('Разовая акция'), description: tt('Руководитель КАМ → финансовый контролёр при инвестициях от {p0}.', { p0: ctrlLabel }), def: false, tolInv: 0, tolTurn: 0,
       steps: [
-        { title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 2 },
-        { title: 'Финансовый контролёр', assignee: { kind: 'ROLE', role_id: roleIds.controller, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 },
+        { title: tt('Руководитель КАМ'), assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 2 },
+        { title: tt('Финансовый контролёр'), assignee: { kind: 'ROLE', role_id: roleIds.controller, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 },
       ] },
-    { key: 'default', name: 'По умолчанию', description: 'Для типов без отдельного правила: согласует руководитель КАМ.', def: true, tolInv: 0, tolTurn: 0,
-      steps: [{ title: 'Руководитель КАМ', assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }] },
+    { key: 'default', name: tt('По умолчанию'), description: tt('Для типов без отдельного правила: согласует руководитель КАМ.'), def: true, tolInv: 0, tolTurn: 0,
+      steps: [{ title: tt('Руководитель КАМ'), assignee: { kind: 'MANAGER', level: 1 }, conditions: [], deadline_days: 3 }] },
   ];
   // Показ из платформы (§13.5): путь «КАМ → руководитель КАМ → финансовый директор» проходят три учётные записи платформы,
   // поэтому шагов вымышленных национального руководителя и финансового контролёра в маршрутах нет.
   if (show) {
-    templates[0]!.description = `Руководитель КАМ → финансовый директор при инвестициях от ${cfoLabel}.`;
-    templates[0]!.steps = templates[0]!.steps.filter((s) => s.title !== 'Национальный руководитель');
-    templates[1]!.description = `Руководитель КАМ → финансовый директор при инвестициях от ${ctrlLabel}.`;
-    templates[1]!.steps = [templates[1]!.steps[0]!, { title: 'Финансовый директор', assignee: { kind: 'ROLE', role_id: roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 }];
+    templates[0]!.description = tt('Руководитель КАМ → финансовый директор при инвестициях от {p0}.', { p0: cfoLabel });
+    templates[0]!.steps = templates[0]!.steps.filter((s) => s.title !== tt('Национальный руководитель'));
+    templates[1]!.description = tt('Руководитель КАМ → финансовый директор при инвестициях от {p0}.', { p0: ctrlLabel });
+    templates[1]!.steps = [templates[1]!.steps[0]!, { title: tt('Финансовый директор'), assignee: { kind: 'ROLE', role_id: roleIds.cfo, scoped: false }, conditions: [{ kind: 'INVESTMENT_GTE', amount: ctrlAt }], deadline_days: 3 }];
   }
   return templates;
 }
@@ -914,14 +1018,14 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
   }
   // Финансовый директор в отпуске — его шаги решает финансовый контролёр.
   await tx.query(`insert into kam.substitution(client_id, id, user_id, deputy_id, valid, comment, created_by) values ($1,$2,$3,$4, daterange($5::date, $6::date, '[]'), $7, $3)`,
-    [o.clientId, randomUUID(), o.userIds[o.market.cfo], o.userIds[o.market.controller], day(-2), day(9), 'Отпуск']);
+    [o.clientId, randomUUID(), o.userIds[o.market.cfo], o.userIds[o.market.controller], day(-2), day(9), tt('Отпуск')]);
 }
 
-const APPROVE_NOTES = ['', '', 'Согласовано.', 'Ок, при условии выполнения плана по ключевым брендам.', 'Экономика в норме.', ''];
-const REJECT_NOTES = [
-  'Рост инвестиций выше факта прошлого года не обоснован. Снизьте ставку по брендам с невыполненным планом.',
-  'ROI ниже прошлого года — пересмотрите распределение по брендам.',
-  'Нужна ступенчатая шкала за выполнение плана, фиксированная ставка не подходит.',
+const APPROVE_NOTES = () => ['', '', tt('Согласовано.'), tt('Ок, при условии выполнения плана по ключевым брендам.'), tt('Экономика в норме.'), ''];
+const REJECT_NOTES = () => [
+  tt('Рост инвестиций выше факта прошлого года не обоснован. Снизьте ставку по брендам с невыполненным планом.'),
+  tt('ROI ниже прошлого года — пересмотрите распределение по брендам.'),
+  tt('Нужна ступенчатая шкала за выполнение плана, фиксированная ставка не подходит.'),
 ];
 
 async function seedApprovals(tx: Tx, o: { clientId: string; today: string; made: { id: string; stage: string; owner: string; times: Date[] }[] }) {
@@ -963,7 +1067,7 @@ async function seedApprovals(tx: Tx, o: { clientId: string; today: string; made:
           st = rejecting ? 'REJECTED' : 'APPROVED';
           decidedBy = pick(s.candidates).id;
           at = stamps[i]!;
-          comment = rejecting ? pick(REJECT_NOTES) : pick(APPROVE_NOTES) || null;
+          comment = rejecting ? pick(REJECT_NOTES()) : pick(APPROVE_NOTES()) || null;
           last = { actor: decidedBy, at };
         } else if (i === decideCount && mode === 'progress') st = 'ACTIVE';
         else st = mode === 'rejected' ? 'CANCELLED' : 'WAITING';
@@ -998,7 +1102,7 @@ async function seedApprovals(tx: Tx, o: { clientId: string; today: string; made:
       const res = await round(c, prev, ++n, from, 'rejected', to);
       if (res) {
         await ev(c.id, 'STAGE', from, c.owner, { from: 'NEGOTIATION', to: 'APPROVAL' });
-        await ev(c.id, 'STAGE', res.at, res.actor, { from: 'APPROVAL', to: 'NEGOTIATION', comment: 'Отклонено согласующим — нужна новая версия.' });
+        await ev(c.id, 'STAGE', res.at, res.actor, { from: 'APPROVAL', to: 'NEGOTIATION', comment: tt('Отклонено согласующим — нужна новая версия.') });
       } else n--;
     }
     if (!after.includes(c.stage)) continue;
@@ -1009,27 +1113,27 @@ async function seedApprovals(tx: Tx, o: { clientId: string; today: string; made:
       await round(c, latest, ++n, submittedAt, 'progress', new Date(now));
     } else {
       const res = await round(c, latest, ++n, submittedAt, 'approved', t[3] ?? new Date(now));
-      if (res) await ev(c.id, 'STAGE', t[3] ?? res.at, res.actor, { from: 'APPROVAL', to: 'APPROVED', comment: 'Все шаги маршрута согласованы.' });
+      if (res) await ev(c.id, 'STAGE', t[3] ?? res.at, res.actor, { from: 'APPROVAL', to: 'APPROVED', comment: tt('Все шаги маршрута согласованы.') });
     }
   }
 }
 
 // Контакты, активности, переписка, подтверждения сети и уведомления демо-набора ------------
 
-const POSITIONS = ['Директор по закупкам', 'Категорийный менеджер', 'Коммерческий директор', 'Руководитель маркетинга', 'Менеджер по работе с поставщиками'];
-const PURPOSES = ['Обсудить ставку за выкладку и маркетинговый бюджет', 'Согласовать список брендов в программе', 'Обсудить встречное предложение сети', 'Уточнить план закупок по кварталам'];
-const OUTCOMES = [
-  'Сеть просит повысить ставку по лидерам продаж; готовы обсуждать при росте плана закупок.',
-  'Договорились о ступенчатой шкале за выполнение плана; ждём расчёт от сети.',
-  'Сеть согласна с перечнем брендов, вопрос по срокам выплат остаётся открытым.',
-  'Получили встречное предложение по почте, передал на расчёт.',
-  'Обсудили итоги прошлого года: невыполнение по двум брендам, сеть готова компенсировать выкладкой.',
+const POSITIONS = () => [tt('Директор по закупкам'), tt('Категорийный менеджер'), tt('Коммерческий директор'), tt('Руководитель маркетинга'), tt('Менеджер по работе с поставщиками')];
+const PURPOSES = () => [tt('Обсудить ставку за выкладку и маркетинговый бюджет'), tt('Согласовать список брендов в программе'), tt('Обсудить встречное предложение сети'), tt('Уточнить план закупок по кварталам')];
+const OUTCOMES = () => [
+  tt('Сеть просит повысить ставку по лидерам продаж; готовы обсуждать при росте плана закупок.'),
+  tt('Договорились о ступенчатой шкале за выполнение плана; ждём расчёт от сети.'),
+  tt('Сеть согласна с перечнем брендов, вопрос по срокам выплат остаётся открытым.'),
+  tt('Получили встречное предложение по почте, передал на расчёт.'),
+  tt('Обсудили итоги прошлого года: невыполнение по двум брендам, сеть готова компенсировать выкладкой.'),
 ];
-const COMMENTS = [
-  'Сеть настаивает на ставке выше прошлогодней — прошу посмотреть расчёт до встречи.',
-  'По двум брендам план прошлого года не выполнен, рост инвестиций обоснован новыми аптеками.',
-  'Подготовил сравнение с прошлым годом, приложил в документы.',
-  'Ок, жду обновлённую версию после встречи с сетью.',
+const COMMENTS = () => [
+  tt('Сеть настаивает на ставке выше прошлогодней — прошу посмотреть расчёт до встречи.'),
+  tt('По двум брендам план прошлого года не выполнен, рост инвестиций обоснован новыми аптеками.'),
+  tt('Подготовил сравнение с прошлым годом, приложил в документы.'),
+  tt('Ок, жду обновлённую версию после встречи с сетью.'),
 ];
 
 async function seedCommunications(tx: Tx, o: {
@@ -1038,12 +1142,15 @@ async function seedCommunications(tx: Tx, o: {
   nets: { id: string; name: string; kam: string }[]; userIds: Record<string, string>; market: DemoMarket;
 }) {
   const r = rng(20271215);
-  const FIRST = o.market.first;
-  const LAST = o.market.last;
+  const FIRST = o.market.first.map(tr);
+  const LAST = o.market.last.map(tr);
+  const POS = POSITIONS(), PUR = PURPOSES(), OUT = OUTCOMES(), COM = COMMENTS();
   const product = PUBLISH_BRANDS[(await tx.query<{ brand: BrandCode }>('select brand from kam.client where id=$1', [o.clientId])).rows[0]?.brand ?? 'TRUEDATA'].product;
   const pick = <T>(a: readonly T[]) => a[Math.floor(r() * a.length)]!;
   const now = Date.parse(o.today + 'T12:00:00Z');
-  const tzOffset = (await tx.query<{ country: string }>('select country from kam.client where id=$1', [o.clientId])).rows[0]?.country === 'KZ' ? 5 : 3;
+  // Рабочие часы — по часовому поясу компании (v0.10.0), а не по стране.
+  const tz = (await tx.query<{ tz: string }>('select time_zone tz from kam.client where id=$1', [o.clientId])).rows[0]?.tz ?? 'Europe/Moscow';
+  const tzOffset = zoneOffsetHours(tz, new Date(now));
   const contacts = new Map<string, string[]>();
   for (const n of o.nets) {
     const ids: string[] = [];
@@ -1055,7 +1162,7 @@ async function seedCommunications(tx: Tx, o: {
       const last = pick(LAST.filter((_, k) => (k % 2 === 1) === female));
       await tx.query(
         `insert into kam.network_contact(client_id, id, network_id, name, position, phone, email, is_key, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-        [o.clientId, id, n.id, `${first} ${last}`, POSITIONS[(i + Math.floor(r() * 2)) % POSITIONS.length], o.market.phone(r),
+        [o.clientId, id, n.id, `${first} ${last}`, POS[(i + Math.floor(r() * 2)) % POS.length], o.market.phone(r),
           '', i === 0, o.userIds[n.kam], new Date('2025-06-01T09:00:00Z')]);
       ids.push(id);
     }
@@ -1065,7 +1172,7 @@ async function seedCommunications(tx: Tx, o: {
     tx.query('insert into kam.campaign_event(client_id, id, campaign_id, kind, comment, payload, actor, at) values ($1,$2,$3,$4,$5,$6,$7,$8)',
       [o.clientId, randomUUID(), campaignId, kind, comment, JSON.stringify(payload), actor, at]);
   const active = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'];
-  const KL: Record<string, string> = { MEETING: 'Встреча', CALL: 'Звонок', EMAIL: 'Письмо' };
+  const KL: Record<string, string> = { MEETING: tt('Встреча'), CALL: tt('Звонок'), EMAIL: tt('Письмо') };
   for (const c of o.made) {
     if (!active.includes(c.stage) && c.stage !== 'CANCELLED') continue;
     const cs = contacts.get(c.net.id) ?? [];
@@ -1075,16 +1182,16 @@ async function seedCommunications(tx: Tx, o: {
     for (let i = 0; i < done; i++) {
       const at = new Date(Math.min(workHours(new Date(start + ((end - start) * (i + 1)) / (done + 1)), tzOffset, r).getTime(), now - 3600_000));
       const kind = pick(['MEETING', 'CALL', 'CALL', 'EMAIL']);
-      const outcome = pick(OUTCOMES);
+      const outcome = pick(OUT);
       await tx.query(
         `insert into kam.activity(client_id, id, campaign_id, kind, at, contact_id, status, purpose, outcome, created_by, created_at, done_by, done_at)
-         values ($1,$2,$3,$4,$5,$6,'DONE',$7,$8,$9,$5,$9,$5)`, [o.clientId, randomUUID(), c.id, kind, at, pick(cs), pick(PURPOSES), outcome, c.owner]);
+         values ($1,$2,$3,$4,$5,$6,'DONE',$7,$8,$9,$5,$9,$5)`, [o.clientId, randomUUID(), c.id, kind, at, pick(cs), pick(PUR), outcome, c.owner]);
       await ev(c.id, 'ACTIVITY_DONE', at, c.owner, outcome, { kind, kind_label: KL[kind], at: at.toISOString() });
     }
     if (['NEGOTIATION', 'APPROVAL'].includes(c.stage) && r() < 0.6) {
       const at = workHours(new Date(now + Math.floor(1 + r() * 10) * 86400_000), tzOffset, r);
       await tx.query(`insert into kam.activity(client_id, id, campaign_id, kind, at, contact_id, status, purpose, created_by) values ($1,$2,$3,'MEETING',$4,$5,'PLANNED',$6,$7)`,
-        [o.clientId, randomUUID(), c.id, at, cs[0] ?? null, pick(PURPOSES), c.owner]);
+        [o.clientId, randomUUID(), c.id, at, cs[0] ?? null, pick(PUR), c.owner]);
     }
   }
 
@@ -1097,23 +1204,23 @@ async function seedCommunications(tx: Tx, o: {
     const approver = s.candidates[0]!;
     const t0 = new Date(s.activated_at).getTime();
     await tx.query('insert into kam.campaign_comment(client_id, id, campaign_id, author_id, body, mentions, created_at) values ($1,$2,$3,$4,$5,$6,$7)',
-      [o.clientId, randomUUID(), s.campaign_id, s.owner_id, `@${names.get(approver)} ${pick(COMMENTS.slice(0, 3))}`, [approver], new Date(t0 + 1800_000)]);
+      [o.clientId, randomUUID(), s.campaign_id, s.owner_id, `@${names.get(approver)} ${pick(COM.slice(0, 3))}`, [approver], new Date(t0 + 1800_000)]);
     if (r() < 0.5) {
       await tx.query('insert into kam.campaign_comment(client_id, id, campaign_id, author_id, body, mentions, created_at) values ($1,$2,$3,$4,$5,$6,$7)',
-        [o.clientId, randomUUID(), s.campaign_id, approver, COMMENTS[3], [], new Date(t0 + 5 * 3600_000)]);
+        [o.clientId, randomUUID(), s.campaign_id, approver, COM[3], [], new Date(t0 + 5 * 3600_000)]);
     }
   }
 
   // Подтверждение сетью и финальные условия — документы этапов 5 и 6.
   for (const c of o.made.filter((x) => ['CONFIRMED', 'FINAL', 'CLOSED'].includes(x.stage))) {
-    const docs: [string, string, string, Date][] = [['NETWORK_CONFIRMATION', `${c.net.name} — подтверждение условий.xlsx`, 'confirmation_document_id', c.times[4] ?? c.times[c.times.length - 1]!]];
-    if (c.stage !== 'CONFIRMED') docs.push(['FINAL_TERMS', `${c.net.name} — финальные условия.xlsx`, 'final_document_id', c.times[5] ?? c.times[c.times.length - 1]!]);
+    const docs: [string, string, string, Date][] = [['NETWORK_CONFIRMATION', tt('{net} — подтверждение условий.xlsx', { net: c.net.name }), 'confirmation_document_id', c.times[4] ?? c.times[c.times.length - 1]!]];
+    if (c.stage !== 'CONFIRMED') docs.push(['FINAL_TERMS', tt('{net} — финальные условия.xlsx', { net: c.net.name }), 'final_document_id', c.times[5] ?? c.times[c.times.length - 1]!]);
     for (const [kind, name, col, at] of docs) {
       const wb = new ExcelJS.Workbook();
-      const ws = wb.addWorksheet(kind === 'FINAL_TERMS' ? 'Финальные условия' : 'Подтверждение');
-      ws.addRow([kind === 'FINAL_TERMS' ? 'Финальные условия, согласованные с сетью' : 'Сеть подтверждает условия, согласованные внутри компании']);
-      ws.addRow(['Сеть', c.net.name]);
-      ws.addRow(['Дата', at.toISOString().slice(0, 10)]);
+      const ws = wb.addWorksheet(kind === 'FINAL_TERMS' ? tt('Финальные условия') : tt('Подтверждение'));
+      ws.addRow([kind === 'FINAL_TERMS' ? tt('Финальные условия, согласованные с сетью') : tt('Сеть подтверждает условия, согласованные внутри компании')]);
+      ws.addRow([tt('Сеть'), c.net.name]);
+      ws.addRow([tt('Дата'), at.toISOString().slice(0, 10)]);
       const stored = await storeBuffer(o.filesDir, o.clientId, Buffer.from(await wb.xlsx.writeBuffer()));
       const id = randomUUID();
       await tx.query(
@@ -1144,8 +1251,8 @@ async function seedCommunications(tx: Tx, o: {
       where s.client_id=$1 and s.status='ACTIVE'`, [o.clientId]);
   for (const s of steps) {
     for (const u of s.candidates) {
-      await note(u, 'STEP_ASSIGNED', s.campaign_id, `Нужно ваше решение: ${s.label}`, `Шаг «${s.title}», срок — ${s.due_date.split('-').reverse().join('.')}.`, new Date(s.activated_at), false, s.owner_id);
-      await note(u, 'MENTION', s.campaign_id, `Вас упомянули в переписке: ${s.label}`, `${names.get(s.owner_id)}: посмотрите расчёт до решения.`, new Date(new Date(s.activated_at).getTime() + 1800_000), false, s.owner_id);
+      await note(u, 'STEP_ASSIGNED', s.campaign_id, tt('Нужно ваше решение: {label}', { label: s.label }), tt('Шаг «{title}», срок — {due}.', { title: s.title, due: s.due_date.split('-').reverse().join('.') }), new Date(s.activated_at), false, s.owner_id);
+      await note(u, 'MENTION', s.campaign_id, tt('Вас упомянули в переписке: {label}', { label: s.label }), tt('{name}: посмотрите расчёт до решения.', { name: names.get(s.owner_id) }), new Date(new Date(s.activated_at).getTime() + 1800_000), false, s.owner_id);
     }
   }
   const { rows: rejected } = await tx.query<{ campaign_id: string; owner_id: string; label: string; decided_by: string; title: string; decision_comment: string; decided_at: Date }>(
@@ -1154,7 +1261,7 @@ async function seedCommunications(tx: Tx, o: {
        join kam.campaign c on c.client_id = a.client_id and c.id = a.campaign_id join kam.network n on n.client_id = c.client_id and n.id = c.network_id
       where a.client_id=$1 and a.status='REJECTED' order by a.campaign_id, a.round desc`, [o.clientId]);
   for (const x of rejected) {
-    await note(x.owner_id, 'RETURNED', x.campaign_id, `Возвращено на доработку: ${x.label}`, `${names.get(x.decided_by)}, шаг «${x.title}»: ${x.decision_comment}`, new Date(x.decided_at), r() < 0.6, x.decided_by);
+    await note(x.owner_id, 'RETURNED', x.campaign_id, tt('Возвращено на доработку: {label}', { label: x.label }), tt('{name}, шаг «{title}»: {comment}', { name: names.get(x.decided_by), title: x.title, comment: x.decision_comment }), new Date(x.decided_at), r() < 0.6, x.decided_by);
   }
   // Просроченные шаги и контрольные даты, по которым демо-набор уже «уведомил», не дублируются планировщиком.
   await tx.query("update kam.approval_step set reminded_at = now(), overdue_notified_at = case when due_date < current_date then now() end where client_id=$1 and status='ACTIVE' and due_date <= current_date", [o.clientId]);

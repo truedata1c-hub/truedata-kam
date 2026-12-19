@@ -5,7 +5,7 @@
 import { forgetClientLocale, tt, withLocale } from './i18n.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Db, Tx } from './db.js';
-import { withTx } from './db.js';
+import { forgetClientZone, withTx } from './db.js';
 import { ApiError, invalid, notFound, required } from './errors.js';
 import type { Principal } from './auth.js';
 import { hashPassword, temporaryPassword } from './auth.js';
@@ -13,14 +13,15 @@ import { isUuid, stableStringify, withoutSecrets, type CommandResult } from './c
 import { BRAND_CODES, type BrandCode } from './brand.js';
 import { applyStarter } from './starter.js';
 import { fillDemo, KEY_ROLE_NAMES, KEY_ROLES, resetDemoData, shiftDemoDates, type KeyRole } from './demo.js';
-import { todayIso } from './time.js';
+import { DEFAULT_ZONE, TIME_ZONES, todayIso } from './time.js';
+import { regionCodesByName, relabelNetworkRegions } from './regions.js';
 import { normalizeOfferProfile, offerProfile, writeSetting, type OfferProfile } from './settings.js';
 
-export type Country = 'RU' | 'KZ';
-export const COUNTRIES: Country[] = ['RU', 'KZ'];
-export type Currency = 'RUB' | 'KZT' | 'EUR' | 'USD';
-export const CURRENCIES: Currency[] = ['RUB', 'KZT', 'EUR', 'USD'];
-export const DEFAULT_CURRENCY: Record<Country, Currency> = { RU: 'RUB', KZ: 'KZT' };
+export type Country = 'RU' | 'KZ' | 'UA';
+export const COUNTRIES: Country[] = ['RU', 'KZ', 'UA'];
+export type Currency = 'RUB' | 'KZT' | 'UAH' | 'EUR' | 'USD';
+export const CURRENCIES: Currency[] = ['RUB', 'KZT', 'UAH', 'EUR', 'USD'];
+export const DEFAULT_CURRENCY: Record<Country, Currency> = { RU: 'RUB', KZ: 'KZT', UA: 'UAH' };
 export type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 const LOGIN_MODES: LoginMode[] = ['PLATFORM', 'PLATFORM_AND_PASSWORD'];
 
@@ -43,9 +44,35 @@ export function binValid(bin: string): boolean {
   return c !== 10 && c === d[11];
 }
 
+/**
+ * Код ЄДРПОУ юрлица Украины (8 цифр). Контрольная цифра — остаток от деления на 11 взвешенной суммы первых семи цифр:
+ * веса 1–7, а для кодов от 30 000 000 до 60 000 000 — 7, 1–6; при остатке 10 веса увеличиваются на 2, повторный остаток 10 — цифра 0.
+ */
+export function edrpouValid(code: string): boolean {
+  if (!/^\d{8}$/.test(code)) return false;
+  const d = [...code].map(Number);
+  const n = Number(code);
+  const base = n >= 30000000 && n <= 60000000 ? [7, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7];
+  const calc = (w: number[]) => w.reduce((a, k, i) => a + k * d[i]!, 0) % 11;
+  let c = calc(base);
+  if (c === 10) c = calc(base.map((w) => w + 2)) % 10;
+  return c === d[7];
+}
+
+/** РНОКПП физлица-предпринимателя Украины (ФОП, 10 цифр): контрольная цифра — (Σ dᵢ·wᵢ mod 11) mod 10, веса −1, 5, 7, 9, 4, 6, 10, 5, 7. */
+export function rnokppValid(code: string): boolean {
+  if (!/^\d{10}$/.test(code)) return false;
+  const d = [...code].map(Number);
+  const s = [-1, 5, 7, 9, 4, 6, 10, 5, 7].reduce((a, k, i) => a + k * d[i]!, 0);
+  return (((s % 11) + 11) % 11) % 10 === d[9];
+}
+
 export const TAX_ID: Record<Country, { label: string; valid: (v: string) => boolean; hint: string }> = {
   RU: { get label() { return tt('ИНН'); }, valid: innValid, get hint() { return tt('ИНН должен содержать 10 или 12 цифр с верным контрольным числом.'); } },
   KZ: { get label() { return tt('БИН'); }, valid: binValid, get hint() { return tt('БИН должен содержать 12 цифр с верным контрольным разрядом.'); } },
+  // Юрлица — ЄДРПОУ, аптеки-ФОП — РНОКПП (решение Сергея 19.12.2026).
+  UA: { get label() { return tt('ЄДРПОУ'); }, valid: (v) => edrpouValid(v) || rnokppValid(v),
+    get hint() { return tt('Код ЄДРПОУ — 8 цифр, РНОКПП предпринимателя (ФОП) — 10 цифр, с верной контрольной цифрой.'); } },
 };
 
 export function requirePlatformAdmin(p: Principal | null): asserts p is Principal {
@@ -58,6 +85,8 @@ const clean = (v: unknown) => (typeof v === 'string' ? v.trim().replace(/\s+/g, 
 interface CompanyFields {
   name?: string; country?: Country; currency?: Currency; seller_entity?: string; brand?: BrandCode;
   demo?: boolean; login_mode?: LoginMode; disabled?: boolean; locale?: 'ru' | 'en';
+  /** Часовой пояс компании (v0.10.0): по умолчанию — по стране. */
+  time_zone?: string;
   /** Структура условий (решение Сергея 14.12.2026): задаётся при создании компании, чтобы демо и первые кампании сразу шли в ней. */
   offer_rows?: OfferProfile['rows']; offer_volume?: OfferProfile['volume']; offer_invest?: OfferProfile['invest'];
 }
@@ -71,12 +100,12 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
     out.name = name;
   }
   if (has('country')) {
-    if (!COUNTRIES.includes(b.country as Country)) throw required('country', tt('Выберите страну: Россия или Казахстан.'));
+    if (!COUNTRIES.includes(b.country as Country)) throw required('country', tt('Выберите страну: Россия, Казахстан или Украина.'));
     out.country = b.country as Country;
   }
   if (b.currency !== undefined || !partial) {
     const cur = b.currency ?? (out.country ? DEFAULT_CURRENCY[out.country] : undefined);
-    if (!CURRENCIES.includes(cur as Currency)) throw required('currency', tt('Выберите валюту: RUB, KZT, EUR или USD.'));
+    if (!CURRENCIES.includes(cur as Currency)) throw required('currency', tt('Выберите валюту: RUB, KZT, UAH, EUR или USD.'));
     out.currency = cur as Currency;
   }
   if (has('seller_entity')) {
@@ -97,6 +126,11 @@ function fields(b: Record<string, unknown>, partial: boolean): CompanyFields {
     const l = b.locale ?? 'ru';
     if (l !== 'ru' && l !== 'en') throw invalid('locale', tt('Выберите язык: русский или английский.'));
     out.locale = l;
+  }
+  if (b.time_zone !== undefined || !partial) {
+    const tz = b.time_zone ?? (out.country ? DEFAULT_ZONE[out.country] : undefined);
+    if (!(TIME_ZONES as readonly string[]).includes(tz as string)) throw invalid('time_zone', tt('Выберите часовой пояс из списка.'));
+    out.time_zone = tz as string;
   }
   if (b.offer_rows !== undefined) {
     if (b.offer_rows !== 'BRAND' && b.offer_rows !== 'SKU') throw invalid('offer_rows', tt('Детализация предложения: бренды или SKU.'));
@@ -172,7 +206,7 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
   return result;
 }
 
-const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.locale, c.disabled, c.created_at, c.mdm_url, c.mdm_key_prefix, c.mdm_status`;
+const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.locale, c.time_zone, c.disabled, c.created_at, c.mdm_url, c.mdm_key_prefix, c.mdm_status`;
 
 export async function listCompanies(db: Db, p: Principal | null) {
   requirePlatformAdmin(p);
@@ -254,8 +288,8 @@ export async function createCompany(tx: Tx, p: Principal, requestId: string, b: 
   if ((await tx.query('select 1 from kam.client where lower(code)=lower($1)', [code])).rowCount) throw new ApiError(409, 'CLIENT_EXISTS', tt('Компания с таким кодом уже есть.'), {}, 'code');
   const id = randomUUID();
   await tx.query(
-    `insert into kam.client(id, code, name, country, currency, seller_entity, brand, demo, login_mode, locale, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [id, code, f.name, f.country, f.currency, f.seller_entity, f.brand, f.demo ?? false, f.login_mode, f.locale ?? 'ru', p.userId]);
+    `insert into kam.client(id, code, name, country, currency, seller_entity, brand, demo, login_mode, locale, time_zone, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+    [id, code, f.name, f.country, f.currency, f.seller_entity, f.brand, f.demo ?? false, f.login_mode, f.locale ?? 'ru', f.time_zone, p.userId]);
   // Стартовые роли, типы и маршрут — на языке компании.
   await withLocale(f.locale ?? 'ru', () => applyStarter(tx, id));
   const offer = (await saveOffer(tx, id, f, normalizeOfferProfile(null))) ?? normalizeOfferProfile(null);
@@ -271,10 +305,11 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
   if (!isUuid(clientId)) throw notFound();
   if (b.code !== undefined) throw invalid('code', tt('Код компании не меняется: по нему платформа открывает модуль.'));
   const cur = (await tx.query<Required<CompanyFields>>(
-    'select name, country, currency, seller_entity, brand, demo, login_mode, locale, disabled from kam.client where id=$1 for update', [clientId])).rows[0];
+    'select name, country, currency, seller_entity, brand, demo, login_mode, locale, disabled, time_zone from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!cur) throw notFound();
   const f = fields(b, true);
   if (f.country && f.country !== cur.country && b.currency === undefined) f.currency = DEFAULT_CURRENCY[f.country];
+  if (f.country && f.country !== cur.country && b.time_zone === undefined) f.time_zone = DEFAULT_ZONE[f.country];
   // Валюта меняется, пока в компании нет денежных данных — кампаний и факта прошлых периодов: суммы не пересчитываются.
   const money = (await tx.query<{ campaigns: number; prior: number }>(
     'select (select count(*)::int from kam.campaign where client_id=$1) campaigns, (select count(*)::int from kam.prior_period where client_id=$1) prior', [clientId])).rows[0]!;
@@ -288,9 +323,13 @@ export async function updateCompany(tx: Tx, p: Principal, requestId: string, cli
   const offerBefore = await offerProfile(tx, clientId);
   const offerAfter = await saveOffer(tx, clientId, f, offerBefore);
   const next = { ...cur, ...f, ...offerFlat(offerAfter ?? offerBefore) };
-  await tx.query('update kam.client set name=$2, country=$3, currency=$4, seller_entity=$5, brand=$6, demo=$7, login_mode=$8, disabled=$9, locale=$10 where id=$1',
-    [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled, next.locale]);
+  const regionsBefore = await regionCodesByName(tx, clientId);
+  await tx.query('update kam.client set name=$2, country=$3, currency=$4, seller_entity=$5, brand=$6, demo=$7, login_mode=$8, disabled=$9, locale=$10, time_zone=$11 where id=$1',
+    [clientId, next.name, next.country, next.currency, next.seller_entity, next.brand, next.demo, next.login_mode, next.disabled, next.locale, next.time_zone]);
+  // Регионы сетей — на языке компании (v0.10.0): после смены языка переводятся по коду.
+  if (next.locale !== cur.locale) await relabelNetworkRegions(tx, clientId, regionsBefore);
   forgetClientLocale(clientId);
+  forgetClientZone(clientId);
   // Отключение компании прекращает её сессии сразу: компания исключается из доступных при каждом запросе (§13.3).
   await platformEvent(tx, p, requestId, clientId, 'company.update', { ...cur, ...offerFlat(offerBefore) }, next);
   return { status: 200, body: { id: clientId, ...next } };
@@ -318,7 +357,7 @@ const requireDemo = (c: { demo: boolean }) => {
 export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, clientId: string, b: Record<string, unknown>): Promise<CommandResult> {
   const c = await lockCompany(tx, clientId);
   requireDemo(c);
-  // Набор выбирается по стране компании (Россия — сети с ИНН, Казахстан — сети с БИН), суммы — в её валюте.
+  // Набор выбирается по стране компании (Россия — ИНН, Казахстан — БИН, Украина — ЄДРПОУ), суммы — в её валюте.
   if ((await tx.query('select 1 from kam.campaign where client_id=$1 limit 1', [clientId])).rowCount) {
     throw new ApiError(422, 'DEMO_NOT_EMPTY', tt('В компании уже есть кампании. Сначала сбросьте демо-данные.'));
   }
@@ -339,7 +378,8 @@ export async function fillDemoCommand(tx: Tx, p: Principal, requestId: string, c
   const base = c.brand === 'OMNI' ? 'demo.omni-digital.tech' : 'demo.truedata.tech';
   const domain = c.code === 'DEMO' ? 'demo.truedata.tech' : `${c.code.toLowerCase().replace(/_/g, '-')}-${clientId.slice(0, 6)}.${base}`;
   let r: { users: number; campaigns: number };
-  try { r = await fillDemo(tx, clientId, { keyEmails, today: todayIso(), domain, market: c.country, currency: c.currency }); } catch (e) {
+  const tz = (await tx.query<{ tz: string }>('select time_zone tz from kam.client where id=$1', [clientId])).rows[0]!.tz;
+  try { r = await fillDemo(tx, clientId, { keyEmails, today: todayIso(new Date(), tz), domain, market: c.country, currency: c.currency }); } catch (e) {
     const m = /^DEMO_USER_SHARED:(.+)$/.exec((e as Error).message);
     if (m) throw new ApiError(409, 'ACCOUNT_IN_USE', tt('Адрес вымышленного сотрудника {p0} уже занят в другой компании модуля.', { p0: m[1] }));
     throw e;

@@ -10,7 +10,7 @@ export interface Company {
   covering?: { user_id: string; name: string; to: string }[];
   /** Кто замещает самого пользователя сегодня (решение Сергея 11.12.2026): плашка в портфеле, строки в карточке и «Согласовании». */
   covered_by?: { id: string; deputy_id: string; name: string; to: string }[];
-  country: 'RU' | 'KZ'; currency: 'RUB' | 'KZT' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
+  country: 'RU' | 'KZ' | 'UA'; currency: 'RUB' | 'KZT' | 'UAH' | 'EUR' | 'USD'; tax_id_label: string; demo: boolean; login_mode: 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
   /** Язык модуля компании (v0.9.0). */
   locale?: 'ru' | 'en';
 }
@@ -56,7 +56,7 @@ export const isAdmin = computed(() => can('ADMIN'));
 export const coveredBy = () => company.value?.covered_by ?? [];
 export const coveringOf = (userId: string | null | undefined) => (userId ? company.value?.covering?.find((x) => x.user_id === userId) ?? null : null);
 export const base = () => `/clients/${state.companyId}`;
-const SIGNS = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' } as const;
+const SIGNS = { RUB: '₽', KZT: '₸', UAH: '₴', EUR: '€', USD: '$' } as const;
 /** Валюта и код юрлиц текущей компании (§13.3), название продукта — по бренду адреса. */
 export const cur = computed(() => ({
   sign: SIGNS[company.value?.currency ?? 'RUB'],

@@ -167,6 +167,7 @@
               <div class="sectionLabel">{{ tt('Наполнить демо-данными') }}</div>
               <div class="note" style="margin-bottom: 8px">{{ tt('{p0} Суммы и пороги маршрутов — в валюте компании ({currency}). Укажите почты учётных записей платформы для всех пяти ключевых ролей — под ними пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.', { p0: card.country === 'KZ'
                 ? tt('Казахстанский набор: 12 сетей с БИН по регионам РК, факт прошлого года и около 40 кампаний на всех этапах.')
+                : card.country === 'UA' ? tt('Украинский набор: 24 сети с ЄДРПОУ по регионам Украины, факт прошлого года и около 80 кампаний на всех этапах. Тексты — на языке компании.')
                 : tt('Российский набор: 24 сети с ИНН, факт прошлого года и около 80 кампаний на всех этапах.'), currency: card.currency }) }}</div>
               <div class="formGrid">
                 <div v-for="k in KEY_ROLES" :key="k.key"><label class="fieldLabel" :for="`kr-${k.key}`">{{ k.label }}<span class="req">*</span></label>
@@ -225,13 +226,13 @@ import { fmtDate, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSelect from '../components/TdSelect.vue';
 
-type Country = 'RU' | 'KZ';
-type Currency = 'RUB' | 'KZT' | 'EUR' | 'USD';
+type Country = 'RU' | 'KZ' | 'UA';
+type Currency = 'RUB' | 'KZT' | 'UAH' | 'EUR' | 'USD';
 type BrandCode = 'TRUEDATA' | 'OMNI';
 type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 interface CompanyRow {
   id: string; code: string; name: string; country: Country; currency: Currency; seller_entity: string | null; brand: BrandCode;
-  demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; disabled: boolean; offer_rows: OfferRows; offer_volume: OfferVolume; offer_invest: OfferInvest; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
+  demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; time_zone: string; disabled: boolean; offer_rows: OfferRows; offer_volume: OfferVolume; offer_invest: OfferInvest; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
   demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
   mdm_url: string | null; mdm_key_prefix: string | null; mdm_status: MdmStatus | null;
 }
@@ -240,15 +241,26 @@ interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: 
   brands?: CatalogSync; issues?: string[]; totals?: { regions: number; brands: number; skus: number } }
 interface CatalogSync { updated: boolean; brands?: Record<'added' | 'renamed' | 'archived' | 'restored', number>; skus?: Record<'added' | 'changed' | 'archived' | 'restored', number> }
 type OfferRows = 'BRAND' | 'SKU'; type OfferVolume = 'MONEY' | 'QTY'; type OfferInvest = 'MONEY' | 'PCT';
-interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; name: string; disabled?: boolean;
+interface Form { country: Country; currency: Currency; seller_entity: string; brand: BrandCode; demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; time_zone: string; name: string; disabled?: boolean;
   offer_rows: OfferRows; offer_volume: OfferVolume; offer_invest: OfferInvest }
-const SIGN: Record<Currency, string> = { RUB: '₽', KZT: '₸', EUR: '€', USD: '$' };
+const SIGN: Record<Currency, string> = { RUB: '₽', KZT: '₸', UAH: '₴', EUR: '€', USD: '$' };
 interface PlatformEvent { id: string; action: string; recorded_at: string; actor_name: string; after: Record<string, unknown> | null }
 
 const BRAND_LABEL: Record<BrandCode, string> = { TRUEDATA: 'TrueData · PharmaCheck', OMNI: 'OMNI Digital · DataTrade' };
-const COUNTRY_LABEL: Record<Country, string> = { RU: tt('Россия'), KZ: tt('Казахстан') };
+const COUNTRY_LABEL: Record<Country, string> = { RU: tt('Россия'), KZ: tt('Казахстан'), UA: tt('Украина') };
 const LOGIN_LABEL: Record<LoginMode, string> = { PLATFORM: tt('Только через платформу'), PLATFORM_AND_PASSWORD: tt('Платформа и пароль') };
-const DEFAULT_CURRENCY: Record<Country, Currency> = { RU: 'RUB', KZ: 'KZT' };
+const DEFAULT_CURRENCY: Record<Country, Currency> = { RU: 'RUB', KZ: 'KZT', UA: 'UAH' };
+// Часовой пояс компании (v0.10.0): «сегодня», сроки и просрочки считаются по нему. По умолчанию — по стране.
+const DEFAULT_ZONE: Record<Country, string> = { RU: 'Europe/Moscow', KZ: 'Asia/Almaty', UA: 'Europe/Kyiv' };
+const ZONES: { value: string; label: string }[] = [
+  { value: 'Europe/Kaliningrad', label: tt('Калининград, UTC+2') }, { value: 'Europe/Moscow', label: tt('Москва, UTC+3') },
+  { value: 'Europe/Samara', label: tt('Самара, UTC+4') }, { value: 'Asia/Yekaterinburg', label: tt('Екатеринбург, UTC+5') },
+  { value: 'Asia/Omsk', label: tt('Омск, UTC+6') }, { value: 'Asia/Novosibirsk', label: tt('Новосибирск, UTC+7') },
+  { value: 'Asia/Krasnoyarsk', label: tt('Красноярск, UTC+7') }, { value: 'Asia/Irkutsk', label: tt('Иркутск, UTC+8') },
+  { value: 'Asia/Yakutsk', label: tt('Якутск, UTC+9') }, { value: 'Asia/Vladivostok', label: tt('Владивосток, UTC+10') },
+  { value: 'Asia/Magadan', label: tt('Магадан, UTC+11') }, { value: 'Asia/Kamchatka', label: tt('Камчатка, UTC+12') },
+  { value: 'Asia/Almaty', label: tt('Казахстан, UTC+5') }, { value: 'Europe/Kyiv', label: tt('Киев, UTC+2 / летом UTC+3') },
+];
 const KEY_ROLES = [
   { key: 'kam', label: tt('КАМ') }, { key: 'head', label: tt('Руководитель КАМ') }, { key: 'cfo', label: tt('Финансовый директор') },
   { key: 'brand', label: tt('Бренд-менеджер') }, { key: 'admin', label: tt('Администратор компании') },
@@ -283,11 +295,12 @@ const CompanyFields = defineComponent({
     return () => {
       const f = props.form;
       return [
-        field(tt('Страна'), sel('country', [{ value: 'RU', label: tt('Россия — ИНН') }, { value: 'KZ', label: tt('Казахстан — БИН') }], tt('Страна'),
-          (v) => { if (!props.lockedCurrency) f.currency = DEFAULT_CURRENCY[v as Country]; }), tt('Задаёт код юрлиц сетей и валюту по умолчанию.'), true),
+        field(tt('Страна'), sel('country', [{ value: 'RU', label: tt('Россия — ИНН') }, { value: 'KZ', label: tt('Казахстан — БИН') }, { value: 'UA', label: tt('Украина — ЄДРПОУ') }], tt('Страна'),
+          (v) => { if (!props.lockedCurrency) f.currency = DEFAULT_CURRENCY[v as Country]; f.time_zone = DEFAULT_ZONE[v as Country]; }), tt('Задаёт код юрлиц сетей, регионы, валюту и часовой пояс по умолчанию.'), true),
         field(tt('Валюта'), props.lockedCurrency
           ? h('div', { class: 'note', style: 'padding-top: 6px' }, tt('{currency} — не меняется: в компании уже есть суммы', { currency: f.currency }))
-          : sel('currency', [{ value: 'RUB', label: 'RUB, ₽' }, { value: 'KZT', label: 'KZT, ₸' }, { value: 'EUR', label: 'EUR, €' }, { value: 'USD', label: 'USD, $' }], tt('Валюта')), undefined, true),
+          : sel('currency', [{ value: 'RUB', label: 'RUB, ₽' }, { value: 'KZT', label: 'KZT, ₸' }, { value: 'UAH', label: 'UAH, ₴' }, { value: 'EUR', label: 'EUR, €' }, { value: 'USD', label: 'USD, $' }], tt('Валюта')), undefined, true),
+        field(tt('Часовой пояс'), sel('time_zone', ZONES, tt('Часовой пояс')), tt('По нему считаются «сегодня», сроки шагов и просрочки.'), true),
         field(tt('Бренд публикации'), sel('brand', [{ value: 'TRUEDATA', label: BRAND_LABEL.TRUEDATA }, { value: 'OMNI', label: BRAND_LABEL.OMNI }], tt('Бренд публикации')),
           tt('Компания открывается только по адресу своего бренда.'), true),
         // Юрлица бренда — списком в стиле портала, новое можно вписать (вместо браузерного datalist, 14.12.2026).
@@ -348,7 +361,7 @@ async function load() {
 const creating = ref<(Form & { code: string; admin_email: string; admin_name: string; temporary_password: boolean }) | null>(null);
 function openNew() {
   resetErr();
-  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', offer_rows: 'BRAND', offer_volume: 'MONEY', offer_invest: 'MONEY', admin_email: '', admin_name: '', temporary_password: false };
+  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', time_zone: 'Europe/Moscow', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', offer_rows: 'BRAND', offer_volume: 'MONEY', offer_invest: 'MONEY', admin_email: '', admin_name: '', temporary_password: false };
 }
 const shownPassword = ref<{ email: string; password: string } | null>(null);
 async function create() {
@@ -368,7 +381,7 @@ const cardTabs = computed(() => [
   { key: 'main' as const, label: tt('Карточка') }, { key: 'admins' as const, label: tt('Администраторы') }, { key: 'mdm' as const, label: 'MDM' },
   ...(card.value?.demo ? [{ key: 'demo' as const, label: tt('Демо-данные') }] : []), { key: 'log' as const, label: tt('Журнал') },
 ]);
-const form = reactive<Form>({ name: '', country: 'RU', currency: 'RUB', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', disabled: false, offer_rows: 'BRAND', offer_volume: 'MONEY', offer_invest: 'MONEY' });
+const form = reactive<Form>({ name: '', country: 'RU', currency: 'RUB', time_zone: 'Europe/Moscow', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', disabled: false, offer_rows: 'BRAND', offer_volume: 'MONEY', offer_invest: 'MONEY' });
 const member = reactive({ email: '', display_name: '', admin: true, temporary_password: false });
 const keyEmails = reactive<Record<string, string>>({});
 const confirmCode = ref('');
@@ -379,7 +392,7 @@ async function openCard(c: CompanyRow) {
   resetErr();
   card.value = c;
   tab.value = 'main';
-  Object.assign(form, { name: c.name, country: c.country, currency: c.currency, seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, locale: c.locale ?? 'ru', disabled: c.disabled,
+  Object.assign(form, { name: c.name, country: c.country, currency: c.currency, time_zone: c.time_zone ?? DEFAULT_ZONE[c.country], seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, locale: c.locale ?? 'ru', disabled: c.disabled,
     offer_rows: c.offer_rows ?? 'BRAND', offer_volume: c.offer_volume ?? 'MONEY', offer_invest: c.offer_invest ?? 'MONEY' });
   Object.assign(member, { email: '', display_name: '', admin: true, temporary_password: false });
   for (const k of KEY_ROLES) keyEmails[k.key] = '';

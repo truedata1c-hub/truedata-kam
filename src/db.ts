@@ -10,13 +10,57 @@ export type Tx = pg.PoolClient;
 // date приходит из PostgreSQL строкой YYYY-MM-DD: без преобразования в Date и сдвига часового пояса.
 pg.types.setTypeParser(1082, (v) => v);
 
-export function createPool(connectionString: string): Db {
-  // current_date и даты в SQL — в часовом поясе модуля, как и todayIso() в коде.
-  const pool = new pg.Pool({ connectionString, max: 10, options: `-c TimeZone=${APP_TZ}` });
+export function createPool(connectionString: string, tz: string = APP_TZ, max = 10): Db {
+  // current_date и даты в SQL — в часовом поясе пула: установки (служебные запросы) или компании (poolFor).
+  if (!/^[A-Za-z0-9_+\-/]{1,64}$/.test(tz)) throw new Error(`недопустимый часовой пояс: ${tz}`);
+  const pool = new pg.Pool({ connectionString, max, options: `-c TimeZone=${tz}` });
+  ZONE.set(pool, tz);
   // Простаивающее соединение может оборваться (перезапуск PostgreSQL, сеть). Без обработчика это роняет процесс;
   // пул сам заменит соединение, а запросы получат ошибку и повторятся по своим правилам.
   pool.on('error', (e) => { console.error('postgres: соединение пула оборвалось:', e.message); });
   return pool;
+}
+
+const ZONE = new WeakMap<Db, string>();
+const BY_ZONE = new WeakMap<Db, Map<string, Db>>();
+/** Часовой пояс пула. */
+export const zoneOf = (db: Db): string => ZONE.get(db) ?? APP_TZ;
+
+/**
+ * Пул соединений в часовом поясе компании (v0.10.0): current_date, сроки и просрочки в SQL — по её поясу. Пулы
+ * создаются по одному на пояс и живут всё время работы процесса; пояс установки — основной пул.
+ */
+export function poolFor(base: Db, tz: string): Db {
+  if (!tz || ZONE.get(base) === tz) return base;
+  let m = BY_ZONE.get(base);
+  if (!m) { m = new Map(); BY_ZONE.set(base, m); }
+  let p = m.get(tz);
+  if (!p) {
+    p = createPool((base as unknown as { options: { connectionString: string } }).options.connectionString, tz, 5);
+    m.set(tz, p);
+  }
+  return p;
+}
+
+/** Закрыть пулы поясов вместе с основным (остановка процесса, тесты). */
+export async function endZonePools(base: Db): Promise<void> {
+  const m = BY_ZONE.get(base);
+  if (m) { await Promise.all([...m.values()].map((p) => p.end())); m.clear(); }
+}
+
+/** Пояс компании: кешируется на минуту, сбрасывается при изменении компании. */
+const zoneCache = new Map<string, { tz: string; at: number }>();
+export const forgetClientZone = (clientId: string) => zoneCache.delete(clientId);
+export async function clientZone(db: Db, clientId: string): Promise<string> {
+  const hit = zoneCache.get(clientId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.tz;
+  const tz = (await db.query<{ tz: string }>('select time_zone tz from kam.client where id=$1', [clientId])).rows[0]?.tz ?? APP_TZ;
+  zoneCache.set(clientId, { tz, at: Date.now() });
+  return tz;
+}
+/** Пул компании. */
+export async function clientDb(db: Db, clientId: string): Promise<Db> {
+  return poolFor(db, await clientZone(db, clientId));
 }
 
 export async function withTx<T>(db: Db, fn: (tx: Tx) => Promise<T>): Promise<T> {

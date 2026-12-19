@@ -87,6 +87,7 @@ export async function versionTemplate(o: { title: string; periods: Period[]; bra
 const CURRENCY_MARKS: Record<Currency, RegExp> = {
   RUB: /₽|\bRUB\b|\bRUR\b|руб/i,
   KZT: /₸|\bKZT\b|тенге/i,
+  UAH: /₴|\bUAH\b|грн|гривн/i,
   EUR: /€|\bEUR\b|евро/i,
   USD: /\$|\bUSD\b|доллар/i,
 };

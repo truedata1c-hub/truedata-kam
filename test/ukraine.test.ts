@@ -1,0 +1,151 @@
+// v0.10.0: Украина, английские названия регионов и часовой пояс компании (решения Сергея 19.12.2026).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { setup, api, C, PASSWORD, type TestEnv } from './helpers.js';
+import { signToken } from '../src/sso.js';
+import { createUser } from '../src/auth.js';
+import { edrpouValid, rnokppValid } from '../src/companies.js';
+import { REGIONS } from '../src/regions.js';
+import { clientDb, zoneOf } from '../src/db.js';
+import { dbToday, todayIso, zoneOffsetHours } from '../src/time.js';
+
+let env: TestEnv;
+let call: ReturnType<typeof api>;
+const P = '/api/kam/v1/platform';
+const ROOT = 'root@truedata.test';
+const OMNI = { seller_entity: 'OMNI Digital', brand: 'OMNI' };
+const HOST = 'kam.omni.test';
+
+before(async () => {
+  process.env.KAM_OMNI_HOST = HOST;
+  env = await setup();
+  call = api(env);
+  await createUser(env.db, ROOT, 'Сергей', PASSWORD);
+  await env.db.query('update kam.app_user set platform_admin=true where email=$1', [ROOT]);
+});
+after(async () => { await env.close(); delete process.env.KAM_OMNI_HOST; });
+
+const sso = async (client: string, email: string, sub: string) => {
+  const t = signToken(env.keys.privatePem, { iss: 'test-platform', aud: 'pharmacheck-kam', sub, email, name: email.split('@')[0]!, client });
+  const res = await env.app.inject({ method: 'GET', url: `/sso?token=${encodeURIComponent(t)}`, headers: { host: HOST } });
+  assert.equal(res.statusCode, 303, res.body);
+  return /kam_session=([^;]+)/.exec(String(res.headers['set-cookie']))![1]!;
+};
+const CYR = /[А-Яа-яЁёІіЇїЄєҐґҚқҒғҮүҰұӨөҺһӘә]/;
+
+test('v0.10.0: ЄДРПОУ и РНОКПП — контрольная цифра', () => {
+  // Реальные коды: ПриватБанк, Ощадбанк, Нафтогаз (веса 1–7), Нова пошта (диапазон 30–60 млн, веса 7, 1–6).
+  for (const ok of ['14360570', '00032129', '20077720', '31316718']) assert.ok(edrpouValid(ok), ok);
+  for (const bad of ['14360571', '3131671', '313167180', 'abcdefgh']) assert.ok(!edrpouValid(bad), bad);
+  assert.ok(rnokppValid('3000000008'));
+  assert.ok(!rnokppValid('3000000009'));
+  assert.equal(REGIONS.UA.length, 27, '24 области, АР Крым, Киев, Севастополь');
+  assert.ok(REGIONS.UA.every(([code, , en]) => /^UA\d{17}$/.test(code) && en && !CYR.test(en)));
+  assert.ok(REGIONS.KZ.every(([, , en]) => en && !CYR.test(en)), 'у Казахстана — английские названия');
+  assert.equal(zoneOffsetHours('Asia/Almaty', new Date('2026-12-19T12:00:00Z')), 5);
+  assert.equal(zoneOffsetHours('Europe/Kyiv', new Date('2026-12-19T12:00:00Z')), 2);
+  assert.equal(zoneOffsetHours('Europe/Kyiv', new Date('2026-07-01T12:00:00Z')), 3, 'летнее время');
+});
+
+test('v0.10.0: компания Украины — гривна, Киев, ЄДРПОУ или РНОКПП, регионы на языке компании', async () => {
+  const r = await call(`${P}/companies`, { as: ROOT, body: { code: 'SOPHARMA_UA', name: 'Sopharma Ukraine', country: 'UA', locale: 'en', ...OMNI, admin_email: 'ua.admin@sopharma.test', admin_name: 'UA Admin' } });
+  assert.equal(r.status, 201, r.body);
+  assert.equal(r.json.currency, 'UAH');
+  assert.equal(r.json.time_zone, 'Europe/Kyiv');
+  const id = r.json.id as string;
+  env.tokens.ua = await sso('SOPHARMA_UA', 'ua.admin@sopharma.test', 'p-ua');
+
+  const ref = (await call(`${C(env, id)}/reference`, { as: 'ua', host: HOST })).json;
+  assert.equal(ref.time_zone, 'Europe/Kyiv');
+  assert.equal(ref.regions.length, 27);
+  assert.ok(ref.regions.includes('Kyiv City') && ref.regions.includes('Lviv Oblast'));
+  assert.ok(!ref.regions.some((x: string) => CYR.test(x)), 'у английской компании регионы по-английски');
+
+  const net = await call(`${C(env, id)}/networks`, { as: 'ua', host: HOST, body: { name: 'Test Chain', regions: ['Kyiv City', 'Lviv Oblast'] } });
+  assert.equal(net.status, 201, net.body);
+  const le = (inn: string) => call(`${C(env, id)}/networks/${net.json.id}/legal-entities`, { as: 'ua', host: HOST, body: { inn, name: `LLC Test ${inn}` } });
+  assert.equal((await le('14360571')).json.error.field, 'inn', 'неверная контрольная цифра');
+  assert.equal((await le('14360570')).status, 201, 'ЄДРПОУ юрлица');
+  assert.equal((await le('3000000008')).status, 201, 'РНОКПП ФОП');
+  const codes = (await env.db.query<{ region_codes: string[] }>('select region_codes from kam.network where client_id=$1 and id=$2', [id, net.json.id])).rows[0]!.region_codes;
+  assert.deepEqual(codes, ['UA80000000000093317', 'UA46000000000026241']);
+
+  // Смена языка переводит регионы сетей по коду.
+  assert.equal((await call(`${C(env, id)}/settings/locale`, { as: 'ua', host: HOST, method: 'PUT', body: { locale: 'ru' } })).status, 200);
+  const ru = (await env.db.query<{ regions: string[]; region_codes: string[] }>('select regions, region_codes from kam.network where client_id=$1 and id=$2', [id, net.json.id])).rows[0]!;
+  assert.deepEqual(ru.regions, ['м. Київ', 'Львівська область']);
+  assert.deepEqual(ru.region_codes, codes);
+  await call(`${C(env, id)}/settings/locale`, { as: 'ua', host: HOST, method: 'PUT', body: { locale: 'en' } });
+  const en = (await env.db.query<{ regions: string[] }>('select regions from kam.network where client_id=$1 and id=$2', [id, net.json.id])).rows[0]!;
+  assert.deepEqual(en.regions, ['Kyiv City', 'Lviv Oblast']);
+});
+
+test('v0.10.0: часовой пояс компании — свой пул соединений, «сегодня» по поясу компании', async () => {
+  const kz = await call(`${P}/companies`, { as: ROOT, body: { code: 'SOPHARMA_KZ', name: 'Sopharma Kazakhstan', country: 'KZ', locale: 'en', ...OMNI, admin_email: 'kz.admin@sopharma.test', admin_name: 'KZ Admin' } });
+  assert.equal(kz.status, 201, kz.body);
+  assert.equal(kz.json.time_zone, 'Asia/Almaty');
+  const ua = (await call(`${P}/companies`, { as: ROOT })).json.items.find((c: { code: string }) => c.code === 'SOPHARMA_UA');
+  const kzDb = await clientDb(env.db, kz.json.id), uaDb = await clientDb(env.db, ua.id);
+  assert.equal(zoneOf(kzDb), 'Asia/Almaty');
+  assert.equal(zoneOf(uaDb), 'Europe/Kyiv');
+  assert.equal(await dbToday(kzDb), todayIso(new Date(), 'Asia/Almaty'));
+  assert.equal(await dbToday(uaDb), todayIso(new Date(), 'Europe/Kyiv'));
+  assert.equal((await kzDb.query<{ tz: string }>("select current_setting('TimeZone') tz")).rows[0]!.tz, 'Asia/Almaty');
+  // Пояс меняет администратор TrueData; неизвестный — отказ.
+  const bad = await call(`${P}/companies/${kz.json.id}`, { as: ROOT, method: 'PATCH', body: { time_zone: 'Mars/Olympus' } });
+  assert.equal(bad.json.error.field, 'time_zone');
+  // Английские регионы и у Казахстана.
+  env.tokens.kz = await sso('SOPHARMA_KZ', 'kz.admin@sopharma.test', 'p-kz');
+  const ref = (await call(`${C(env, kz.json.id)}/reference`, { as: 'kz', host: HOST })).json;
+  assert.ok(ref.regions.includes('Astana') && ref.regions.includes('Akmola Region'));
+  assert.equal(ref.time_zone, 'Asia/Almaty');
+});
+
+/** Тексты демо в английской компании: ни одной русской или украинской буквы в данных, которые видит пользователь. */
+async function cyrillicIn(clientId: string): Promise<string[]> {
+  const cols: [string, string[]][] = [
+    ['network', ['name', 'array_to_string(regions, \'|\')']], ['network_group', ['name']], ['legal_entity', ['name']], ['brand', ['name']], ['sku', ['name']],
+    ['price_list', ['name']], ['campaign', ['title', 'cancel_reason']], ['campaign_type', ['name']], ['business_role', ['name', 'description']],
+    ['offer_version', ['justification', 'comment']], ['document', ['file_name']], ['route_template', ['name', 'description', 'steps::text']],
+    ['approval', ['template_name']], ['approval_step', ['title', 'decision_comment', 'condition_text', 'assign_note', 'skip_reason']],
+    ['campaign_event', ['comment', 'payload::text']], ['activity', ['purpose', 'outcome']], ['network_contact', ['name', 'position']],
+    ['campaign_comment', ['body']], ['notification', ['title', 'body']], ['substitution', ['comment']],
+  ];
+  const found: string[] = [];
+  for (const [t, cs] of cols) {
+    for (const c of cs) {
+      const { rows } = await env.db.query<{ v: string }>(`select distinct (${c})::text v from kam.${t} where client_id=$1 and (${c})::text ~ '[А-Яа-яЁёІіЇїЄєҐґҚқҒғҮүҰұӨөҺһӘә]' limit 3`, [clientId]);
+      for (const r of rows) found.push(`${t}.${c}: ${r.v.slice(0, 120)}`);
+    }
+  }
+  const users = (await env.db.query<{ v: string }>(`select u.display_name v from kam.membership m join kam.app_user u on u.id = m.user_id
+    where m.client_id=$1 and u.display_name ~ '[А-Яа-яЁё]'`, [clientId])).rows.map((r) => `app_user: ${r.v}`);
+  return [...found, ...users];
+}
+
+for (const country of ['UA', 'KZ'] as const) {
+  test(`v0.10.0: демо ${country} в английской компании — целиком на английском`, async () => {
+    const code = `SHOW_${country}_EN`;
+    const r = await call(`${P}/companies`, { as: ROOT, body: { code, name: `Show ${country}`, country, locale: 'en', demo: true, ...OMNI, admin_email: `${code.toLowerCase()}@sopharma.test`, admin_name: 'Show Admin' } });
+    assert.equal(r.status, 201, r.body);
+    const keys = { kam: `kam.${country}@sopharma.test`, head: `head.${country}@sopharma.test`, cfo: `cfo.${country}@sopharma.test`, brand: `brand.${country}@sopharma.test`, admin: `${code.toLowerCase()}@sopharma.test` };
+    const fill = await call(`${P}/companies/${r.json.id}/demo/fill`, { as: ROOT, body: { key_emails: keys } });
+    assert.equal(fill.status, 200, fill.body);
+    assert.deepEqual(await cyrillicIn(r.json.id), []);
+    // Регионы всех сетей — из справочника (коды найдены), юрлица — с верными кодами страны.
+    const nets = (await env.db.query<{ name: string; n: number; k: number }>(
+      'select name, cardinality(regions) n, cardinality(region_codes) k from kam.network where client_id=$1', [r.json.id])).rows;
+    assert.ok(nets.length >= 12);
+    assert.ok(nets.every((x) => x.n > 0 && x.n === x.k), JSON.stringify(nets.filter((x) => x.n !== x.k)));
+    if (country === 'UA') {
+      assert.equal(nets.length, 24);
+      assert.ok(fill.json.campaigns >= 70, String(fill.json.campaigns));
+      const inns = (await env.db.query<{ inn: string }>('select inn from kam.legal_entity where client_id=$1', [r.json.id])).rows.map((x) => x.inn);
+      assert.ok(inns.every(edrpouValid), 'ЄДРПОУ демо — с верной контрольной цифрой');
+      const covered = new Set((await env.db.query<{ c: string }>('select distinct unnest(region_codes) c from kam.network where client_id=$1', [r.json.id])).rows.map((x) => x.c));
+      assert.ok(covered.size >= 22, `регионов с сетями: ${covered.size}`);
+      const phones = (await env.db.query<{ phone: string }>('select phone from kam.network_contact where client_id=$1 limit 5', [r.json.id])).rows;
+      assert.ok(phones.every((p) => p.phone.startsWith('+380 ')));
+    }
+  });
+}

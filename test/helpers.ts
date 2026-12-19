@@ -1,7 +1,7 @@
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { buildApp } from '../src/app.js';
-import { createPool, migrate, type Db } from '../src/db.js';
+import { createPool, endZonePools, migrate, type Db } from '../src/db.js';
 import { createUser } from '../src/auth.js';
 import { seedDemo } from '../src/demo.js';
 import { createPublicKey } from 'node:crypto';
@@ -69,6 +69,7 @@ export async function setup(): Promise<TestEnv> {
     app, db, demo, other, keys, tokens, login,
     close: async () => {
       await app.close();
+      await endZonePools(db);
       await db.end();
       const a = new pg.Client({ connectionString: ADMIN_URL });
       await a.connect();
@@ -85,6 +86,8 @@ export interface Call {
   ifMatch?: string;
   key?: string | null;
   query?: Record<string, string>;
+  /** Адрес запроса (компании бренда OMNI открываются только на его адресе). */
+  host?: string;
 }
 
 export function api(env: TestEnv) {
@@ -93,6 +96,7 @@ export function api(env: TestEnv) {
     const headers: Record<string, string> = {};
     if (o.as) headers.authorization = `Bearer ${env.tokens[o.as] ?? (await env.login(o.as))}`;
     if (o.ifMatch) headers['if-match'] = o.ifMatch;
+    if (o.host) headers.host = o.host;
     if (method !== 'GET' && o.key !== null) headers['idempotency-key'] = o.key ?? randomUUID();
     const qs = o.query ? '?' + new URLSearchParams(o.query).toString() : '';
     const res = await env.app.inject({ method, url: path + qs, headers, payload: o.body as object | undefined });

@@ -1,13 +1,17 @@
-// Регионы аптечных сетей — субъекты РФ и области/города республиканского значения РК.
+// Регионы аптечных сетей — субъекты РФ, области/города республиканского значения РК и регионы Украины.
 // Коды и названия — как в домене «Территории» MDM, чтобы регионы сетей совпадали с аналитикой:
 // Россия — ГАР ФНС, редакция 24.11.2026 (код субъекта, как в МДЛП; название по правилам garSubjectName MDM);
-// Казахстан — КАТО НК РК, актуализация 17.11.2026 (9-значный код, название rus_name как в файле).
+// Казахстан — КАТО НК РК, актуализация 17.11.2026 (9-значный код, название rus_name как в файле);
+// Украина — КАТОТТГ Минрегиона, редакция 25.11.2026 (код первого уровня UA…, 19 знаков; 24 области, АР Крым,
+// города со специальным статусом Киев и Севастополь; название — по-украински, как в кодификаторе, с типом единицы).
+// Третий элемент — название на английском для компаний с английским языком (решение Сергея 19.12.2026); у российских
+// регионов его нет — показывается русское название.
 // Встроенный список — для компаний без MDM; он же засеян в kam.region_builtin (миграция 033). У компании с подключённым
 // MDM справочник — копия уровня 1 из MDM (kam.region), см. companyRegions и src/mdm.ts.
 import type { Country } from './companies.js';
 import type { Db, Tx } from './db.js';
 
-export type Region = readonly [code: string, name: string];
+export type Region = readonly [code: string, name: string, nameEn?: string];
 
 export const REGIONS: Record<Country, readonly Region[]> = {
   RU: [
@@ -103,26 +107,55 @@ export const REGIONS: Record<Country, readonly Region[]> = {
   ['99', 'г. Байконур'],
   ],
   KZ: [
-  ['100000000', 'область Абай'],
-  ['110000000', 'Акмолинская область'],
-  ['150000000', 'Актюбинская область'],
-  ['190000000', 'Алматинская область'],
-  ['230000000', 'Атырауская область'],
-  ['270000000', 'Западно-Казахстанская область'],
-  ['310000000', 'Жамбылская область'],
-  ['330000000', 'область Жетісу'],
-  ['350000000', 'Карагандинская область'],
-  ['390000000', 'Костанайская область'],
-  ['430000000', 'Кызылординская область'],
-  ['470000000', 'Мангистауская область'],
-  ['550000000', 'Павлодарская область'],
-  ['590000000', 'Северо-Казахстанская область'],
-  ['610000000', 'Туркестанская область'],
-  ['620000000', 'область Ұлытау'],
-  ['630000000', 'Восточно-Казахстанская область'],
-  ['710000000', 'г.Астана'],
-  ['750000000', 'г.Алматы'],
-  ['790000000', 'г.Шымкент'],
+  ['100000000', 'область Абай', 'Abai Region'],
+  ['110000000', 'Акмолинская область', 'Akmola Region'],
+  ['150000000', 'Актюбинская область', 'Aktobe Region'],
+  ['190000000', 'Алматинская область', 'Almaty Region'],
+  ['230000000', 'Атырауская область', 'Atyrau Region'],
+  ['270000000', 'Западно-Казахстанская область', 'West Kazakhstan Region'],
+  ['310000000', 'Жамбылская область', 'Jambyl Region'],
+  ['330000000', 'область Жетісу', 'Jetisu Region'],
+  ['350000000', 'Карагандинская область', 'Karaganda Region'],
+  ['390000000', 'Костанайская область', 'Kostanay Region'],
+  ['430000000', 'Кызылординская область', 'Kyzylorda Region'],
+  ['470000000', 'Мангистауская область', 'Mangystau Region'],
+  ['550000000', 'Павлодарская область', 'Pavlodar Region'],
+  ['590000000', 'Северо-Казахстанская область', 'North Kazakhstan Region'],
+  ['610000000', 'Туркестанская область', 'Turkistan Region'],
+  ['620000000', 'область Ұлытау', 'Ulytau Region'],
+  ['630000000', 'Восточно-Казахстанская область', 'East Kazakhstan Region'],
+  ['710000000', 'г.Астана', 'Astana'],
+  ['750000000', 'г.Алматы', 'Almaty'],
+  ['790000000', 'г.Шымкент', 'Shymkent'],
+  ],
+  UA: [
+  ['UA01000000000013043', 'Автономна Республіка Крим', 'Autonomous Republic of Crimea'],
+  ['UA05000000000010236', 'Вінницька область', 'Vinnytsia Oblast'],
+  ['UA07000000000024379', 'Волинська область', 'Volyn Oblast'],
+  ['UA12000000000090473', 'Дніпропетровська область', 'Dnipropetrovsk Oblast'],
+  ['UA14000000000091971', 'Донецька область', 'Donetsk Oblast'],
+  ['UA18000000000041385', 'Житомирська область', 'Zhytomyr Oblast'],
+  ['UA21000000000011690', 'Закарпатська область', 'Zakarpattia Oblast'],
+  ['UA23000000000064947', 'Запорізька область', 'Zaporizhzhia Oblast'],
+  ['UA26000000000069363', 'Івано-Франківська область', 'Ivano-Frankivsk Oblast'],
+  ['UA32000000000030281', 'Київська область', 'Kyiv Oblast'],
+  ['UA35000000000016081', 'Кіровоградська область', 'Kirovohrad Oblast'],
+  ['UA44000000000018893', 'Луганська область', 'Luhansk Oblast'],
+  ['UA46000000000026241', 'Львівська область', 'Lviv Oblast'],
+  ['UA48000000000039575', 'Миколаївська область', 'Mykolaiv Oblast'],
+  ['UA51000000000030770', 'Одеська область', 'Odesa Oblast'],
+  ['UA53000000000028050', 'Полтавська область', 'Poltava Oblast'],
+  ['UA56000000000066151', 'Рівненська область', 'Rivne Oblast'],
+  ['UA59000000000057109', 'Сумська область', 'Sumy Oblast'],
+  ['UA61000000000060328', 'Тернопільська область', 'Ternopil Oblast'],
+  ['UA63000000000041885', 'Харківська область', 'Kharkiv Oblast'],
+  ['UA65000000000030969', 'Херсонська область', 'Kherson Oblast'],
+  ['UA68000000000099709', 'Хмельницька область', 'Khmelnytskyi Oblast'],
+  ['UA71000000000010357', 'Черкаська область', 'Cherkasy Oblast'],
+  ['UA73000000000044923', 'Чернівецька область', 'Chernivtsi Oblast'],
+  ['UA74000000000025378', 'Чернігівська область', 'Chernihiv Oblast'],
+  ['UA80000000000093317', 'м. Київ', 'Kyiv City'],
+  ['UA85000000000065278', 'м. Севастополь', 'Sevastopol City'],
   ],
 };
 
@@ -137,6 +170,31 @@ export const REGION_ALIASES: Record<string, string> = {
 };
 
 export const regionNames = (country: Country) => REGIONS[country].map((r) => r[1]);
+
+/** Название региона → код по текущему справочнику компании (до смены языка или копии MDM). */
+export async function regionCodesByName(q: Db | Tx, clientId: string): Promise<Map<string, string>> {
+  return new Map((await companyRegions(q, clientId)).map((r) => [r.name, r.code]));
+}
+
+/**
+ * Названия регионов у сетей хранятся на языке компании. После смены языка или обновления копии MDM они переводятся
+ * по коду: прежнее название → код (before) → название в текущем справочнике. Регион вне справочника остаётся как есть.
+ */
+export async function relabelNetworkRegions(tx: Tx, clientId: string, before: Map<string, string>): Promise<{ renamed: number; missing: string[] }> {
+  const byCode = new Map((await companyRegions(tx, clientId)).map((r) => [r.code, r.name]));
+  const known = new Set(byCode.values());
+  let renamed = 0;
+  const missing = new Set<string>();
+  const nets = (await tx.query<{ id: string; regions: string[] }>('select id, regions from kam.network where client_id=$1 and cardinality(regions) > 0 for update', [clientId])).rows;
+  for (const n of nets) {
+    const next = [...new Set(n.regions.map((r) => { const code = before.get(r); return (code && byCode.get(code)) || r; }))];
+    next.filter((r) => !known.has(r)).forEach((r) => missing.add(r));
+    // Пересчёт кодов делает триггер kam.network_region_codes даже без смены названий.
+    await tx.query('update kam.network set regions=$3 where client_id=$1 and id=$2', [clientId, n.id, next]);
+    if (next.join('\u0000') !== n.regions.join('\u0000')) renamed++;
+  }
+  return { renamed, missing: [...missing] };
+}
 
 /** Справочник регионов компании: копия MDM, если есть, иначе встроенный список страны (функция kam.company_regions). */
 export async function companyRegions(q: Db | Tx, clientId: string): Promise<{ code: string; name: string }[]> {

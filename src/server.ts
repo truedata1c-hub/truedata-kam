@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
-import { createPool, migrate } from './db.js';
+import { createPool, endZonePools, migrate } from './db.js';
 import { ssoConfigFromEnv } from './sso.js';
 import { processOutbox, runSchedule } from './notify.js';
 import { housekeeping } from './housekeeping.js';
@@ -72,6 +72,7 @@ const shutdown = async () => {
   clearInterval(cleanTimer);
   clearInterval(mdmTimer);
   await app.close();
+  await endZonePools(db);
   await db.end();
   process.exit(0);
 };

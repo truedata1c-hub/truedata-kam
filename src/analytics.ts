@@ -4,7 +4,7 @@
 
 import { tt } from './i18n.js';
 import { roiOf } from './money.js';
-import { todayIso } from './time.js';
+import { dbToday } from './time.js';
 import type { Tx } from './db.js';
 import { type Ctx, campaignVisibility, requirePermission } from './access.js';
 import { isUuid } from './commands.js';
@@ -73,7 +73,7 @@ async function brandScope(q: Q, ctx: Ctx): Promise<Set<string> | null> {
 
 export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
   requirePermission(ctx, 'ANALYTICS');
-  const year = q.year && /^\d{4}$/.test(q.year) ? Number(q.year) : Number(todayIso().slice(0, 4)) + 1;
+  const year = q.year && /^\d{4}$/.test(q.year) ? Number(q.year) : Number((await dbToday(ctx.db)).slice(0, 4)) + 1;
   const vis = campaignVisibility(ctx, 3);
   const params: unknown[] = [ctx.clientId, year, ...vis.params];
   const push = (v: unknown) => { params.push(v); return `$${params.length}`; };

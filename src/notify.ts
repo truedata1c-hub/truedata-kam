@@ -7,7 +7,7 @@ import { BRANDS, type BrandCode } from './brand.js';
 import { randomUUID } from 'node:crypto';
 import nodemailer from 'nodemailer';
 import type { Db, Tx } from './db.js';
-import { withTx } from './db.js';
+import { poolFor, withTx } from './db.js';
 import { invalid, malformed, notFound } from './errors.js';
 import { type Ctx, requirePermission } from './access.js';
 import { type CommandResult, audit, isUuid, lockCampaignRecord } from './commands.js';
@@ -263,14 +263,29 @@ async function inClientLocale<T>(db: Db, clientId: string, fn: () => Promise<T>)
   return withLocale(await localeOf(db, clientId), fn);
 }
 
+/**
+ * Плановые уведомления по всем компаниям. С v0.10.0 «сегодня» у каждой компании своё (часовой пояс компании),
+ * поэтому проход идёт по поясам: запросы компаний пояса — через пул соединений этого пояса.
+ */
 export async function runSchedule(db: Db): Promise<{ reminders: number; overdue: number; control: number }> {
+  const total = { reminders: 0, overdue: 0, control: 0 };
+  const zones = (await db.query<{ tz: string }>('select distinct time_zone tz from kam.client')).rows.map((r) => r.tz);
+  for (const tz of zones) {
+    const r = await runScheduleZone(poolFor(db, tz), tz);
+    total.reminders += r.reminders; total.overdue += r.overdue; total.control += r.control;
+  }
+  return total;
+}
+
+async function runScheduleZone(db: Db, tz: string): Promise<{ reminders: number; overdue: number; control: number }> {
   let reminders = 0, overdue = 0, control = 0;
   const { rows: due } = await db.query<{ client_id: string; id: string; campaign_id: string; title: string; candidates: string[]; network: string; ctitle: string; overdue: boolean; due_date: string }>(
     `select s.client_id, s.id, s.campaign_id, s.title, s.candidates, n.name network, c.title ctitle, s.due_date::text due_date, (s.due_date < current_date) overdue
        from kam.approval_step s join kam.campaign c on c.client_id = s.client_id and c.id = s.campaign_id
        join kam.network n on n.client_id = c.client_id and n.id = c.network_id
       where s.status='ACTIVE' and s.due_date <= current_date
-        and ((s.due_date = current_date and s.reminded_at is null) or (s.due_date < current_date and s.overdue_notified_at is null))`);
+        and s.client_id in (select id from kam.client where time_zone = $1)
+        and ((s.due_date = current_date and s.reminded_at is null) or (s.due_date < current_date and s.overdue_notified_at is null))`, [tz]);
   for (const s of due) {
     await inClientLocale(db, s.client_id, () => withTx(db, async (db) => {
       const deputies = (await db.query<{ deputy_id: string }>('select deputy_id from kam.substitution where client_id=$1 and user_id = any($2::uuid[]) and valid @> current_date', [s.client_id, s.candidates])).rows.map((r) => r.deputy_id);
@@ -290,7 +305,8 @@ export async function runSchedule(db: Db): Promise<{ reminders: number; overdue:
   }
   const { rows: late } = await db.query<{ client_id: string; id: string }>(
     `select c.client_id, c.id from kam.campaign_with_owner c
-      where c.owner_id is not null and c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL']) and c.control_overdue_notified_at is null`);
+      where c.owner_id is not null and c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL']) and c.control_overdue_notified_at is null
+        and c.client_id in (select id from kam.client where time_zone = $1)`, [tz]);
   for (const c of late) {
     await inClientLocale(db, c.client_id, () => withTx(db, async (db) => {
       const { owner_id } = await lockCampaignRecord(db, c.client_id, c.id);

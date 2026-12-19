@@ -3,7 +3,7 @@
 
 import { tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
-import { todayIso as today } from './time.js';
+import { dbToday } from './time.js';
 import type { Tx } from './db.js';
 import { ApiError, invalid, malformed, notFound, required, requiredLabel, tooLong } from './errors.js';
 import { type Ctx, PERMISSIONS, SCOPES, type Permission, type Scope, requirePermission } from './access.js';
@@ -230,7 +230,7 @@ export async function resetPassword(tx: Tx, ctx: Ctx, userId: string): Promise<C
 export async function setManager(tx: Tx, ctx: Ctx, userId: string, b: Record<string, unknown>): Promise<CommandResult> {
   requirePermission(ctx, 'ADMIN');
   await lockMember(tx, ctx, userId);
-  const from = date(b.from, 'from', true) ?? today();
+  const from = date(b.from, 'from', true) ?? await dbToday(tx);
   const managerId = b.manager_id === null || b.manager_id === undefined || b.manager_id === '' ? null : b.manager_id;
   if (managerId !== null) {
     if (!isUuid(managerId)) throw invalid('manager_id', tt('Выберите руководителя.'));
@@ -260,7 +260,7 @@ export async function addAssignment(tx: Tx, ctx: Ctx, userId: string, b: Record<
   requirePermission(ctx, 'ADMIN');
   await lockMember(tx, ctx, userId);
   if (!isUuid(b.network_id)) throw required('network_id', tt('Выберите сеть.'));
-  const from = date(b.from, 'from', true) ?? today();
+  const from = date(b.from, 'from', true) ?? await dbToday(tx);
   const to = date(b.to, 'to', true);
   if (to && to < from) throw invalid('to', tt('Дата окончания раньше даты начала.'));
   // Два администратора могут назначать одну сеть одновременно. Второй увидит имя первого назначенного КАМа.

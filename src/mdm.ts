@@ -11,6 +11,7 @@ import { openSecret, sealSecret } from './secrets.js';
 import { platformEvent, requirePlatformAdmin } from './companies.js';
 import { CatalogMismatch, catalogDue, syncCatalog, ERP_SOURCE, type CatalogSync, type MdmBrand, type MdmSku } from './mdmCatalog.js';
 import { todayIso } from './time.js';
+import { regionCodesByName, relabelNetworkRegions } from './regions.js';
 import type { Principal } from './auth.js';
 
 const API = '/api/mdm/v1';
@@ -30,7 +31,7 @@ export interface MdmStatus {
   totals?: { regions: number; brands: number; skus: number };
 }
 
-interface GeoItem { id: string | number; official_code: string; name_ru: string; level: number }
+interface GeoItem { id: string | number; official_code: string; name_ru: string; name_uk?: string | null; name_en?: string | null; level: number }
 interface GeoList { revision: string; total?: number; complete?: boolean; items: GeoItem[] }
 
 /**
@@ -47,28 +48,20 @@ export async function syncRegions(tx: Tx, clientId: string, geo: GeoList): Promi
     await tx.query('update kam.client set mdm_geo_synced_at=now() where id=$1', [clientId]);
     return { revision: geo.revision, updated: false, renamed_networks: 0 };
   }
-  // Прежнее название → код (по прежнему справочнику компании), затем код → название MDM.
-  const before = new Map((await tx.query<{ code: string; name: string }>('select code, name from kam.company_regions($1)', [clientId])).rows.map((r) => [r.name, r.code]));
+  // Прежнее название → код (по прежнему справочнику компании), затем код → название MDM на языке компании.
+  const before = await regionCodesByName(tx, clientId);
+  const country = (await tx.query<{ country: string }>('select country from kam.client where id=$1', [clientId])).rows[0]?.country;
   await tx.query('delete from kam.region where client_id=$1', [clientId]);
   items.sort((a, b) => a.official_code.localeCompare(b.official_code, 'ru', { numeric: true }));
   for (const [i, g] of items.entries()) {
-    await tx.query('insert into kam.region(client_id, code, mdm_id, name, ord) values ($1,$2,$3,$4,$5) on conflict (client_id, code) do nothing',
-      [clientId, g.official_code, String(g.id), g.name_ru.trim(), i]);
+    // Украина: основное название — украинское (name_uk), не русское; английское — name_en, иначе встроенное по коду.
+    const name = (country === 'UA' && g.name_uk?.trim()) || g.name_ru.trim();
+    await tx.query('insert into kam.region(client_id, code, mdm_id, name, name_en, ord) values ($1,$2,$3,$4,$5,$6) on conflict (client_id, code) do nothing',
+      [clientId, g.official_code, String(g.id), name, g.name_en?.trim() || null, i]);
   }
-  const byCode = new Map(items.map((g) => [g.official_code, g.name_ru.trim()]));
-  const known = new Set(byCode.values());
-  let renamed = 0;
-  const missing = new Set<string>();
-  const nets = (await tx.query<{ id: string; regions: string[] }>('select id, regions from kam.network where client_id=$1 and cardinality(regions) > 0 for update', [clientId])).rows;
-  for (const n of nets) {
-    const next = [...new Set(n.regions.map((r) => { const code = before.get(r); return (code && byCode.get(code)) || r; }))];
-    next.filter((r) => !known.has(r)).forEach((r) => missing.add(r));
-    // Пересчёт кодов делает триггер kam.network_region_codes даже без смены названий.
-    await tx.query('update kam.network set regions=$3 where client_id=$1 and id=$2', [clientId, n.id, next]);
-    if (next.join('\u0000') !== n.regions.join('\u0000')) renamed++;
-  }
+  const { renamed, missing } = await relabelNetworkRegions(tx, clientId, before);
   await tx.query('update kam.client set mdm_geo_revision=$2, mdm_geo_synced_at=now() where id=$1', [clientId, geo.revision]);
-  return { revision: geo.revision, updated: true, renamed_networks: renamed, ...(missing.size ? { missing: [...missing].slice(0, 20) } : {}) };
+  return { revision: geo.revision, updated: true, renamed_networks: renamed, ...(missing.length ? { missing: missing.slice(0, 20) } : {}) };
 }
 
 /** Адрес и ключ. Пустой ключ — оставить прежний; key: null — отключить MDM. */
@@ -129,8 +122,8 @@ async function pages<T>(url: string, key: string): Promise<{ items: T[]; first: 
  * наполовину обновлённой. Вызывается кнопкой «Проверить подключение» и раз в сутки в фоне.
  */
 export async function refreshMdm(tx: Tx, clientId: string): Promise<MdmStatus> {
-  const c = (await tx.query<{ code: string; country: string; mdm_url: string | null; mdm_key: string | null }>(
-    'select code, country, mdm_url, mdm_key from kam.client where id=$1 for update', [clientId])).rows[0];
+  const c = (await tx.query<{ code: string; country: string; time_zone: string; mdm_url: string | null; mdm_key: string | null }>(
+    'select code, country, time_zone, mdm_url, mdm_key from kam.client where id=$1 for update', [clientId])).rows[0];
   if (!c) throw notFound();
   if (!c.mdm_url || !c.mdm_key) throw new ApiError(422, 'MDM_NOT_CONFIGURED', tt('Сначала сохраните адрес MDM и ключ.'), undefined, 'key');
   const key = openSecret(c.mdm_key);
@@ -145,13 +138,13 @@ export async function refreshMdm(tx: Tx, clientId: string): Promise<MdmStatus> {
     const base = `${c.mdm_url}${API}/companies/${client.id}`;
     const active = await get<{ state: string; catalog_version_id?: string; number?: number; published_at?: string; content_hash?: string }>(`${base}/master-data/active`, key);
     status.catalog = { state: active.state, number: active.number, published_at: active.published_at };
-    const geo = await get<GeoList>(`${base}/reference/geo?country=${c.country === 'KZ' ? 'KZ' : 'RU'}&level=1`, key);
+    const geo = await get<GeoList>(`${base}/reference/geo?country=${c.country}&level=1`, key);
     status.regions = geo.total ?? geo.items?.length ?? 0;
     await tx.query('savepoint mdm_geo');
     try { status.geo = await syncRegions(tx, clientId, geo); await tx.query('release savepoint mdm_geo'); }
     catch (e) { await tx.query('rollback to savepoint mdm_geo'); throw e; }
     if (active.state !== 'PUBLISHED' || !active.catalog_version_id || !active.content_hash) throw new Error(tt('В MDM ещё нет опубликованного справочника — бренды и SKU не обновлены.'));
-    const today = todayIso();
+    const today = todayIso(new Date(), c.time_zone);
     if (await catalogDue(tx, clientId, active.content_hash, today)) {
       const v = `${base}/catalogs/${active.catalog_version_id}`;
       const b = await pages<MdmBrand>(`${v}/brands?date=${today}`, key);

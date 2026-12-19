@@ -4,7 +4,7 @@ import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import type { Db, Tx } from './db.js';
+import { clientDb, type Db, type Tx } from './db.js';
 import { ApiError, fromPg, notFound } from './errors.js';
 import { adminSessionValid, changePassword, createImpersonationSession, login, logout, principalFromToken, SESSION_TTL_HOURS, type Principal } from './auth.js';
 import { type Ctx, loadAccess, requirePermission } from './access.js';
@@ -293,8 +293,10 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     const principal = me(req);
     const clientId = (req.params as { clientId: string }).clientId;
     if (!isUuid(clientId)) throw notFound();
-    const access = await loadAccess(opts.db, principal, clientId);
-    return { db: opts.db, principal, clientId, requestId: req.id, access };
+    // Запросы компании — через пул её часового пояса (v0.10.0): current_date и сроки в SQL по её времени.
+    const db = await clientDb(opts.db, clientId);
+    const access = await loadAccess(db, principal, clientId);
+    return { db, principal, clientId, requestId: req.id, access };
   };
   const send = (reply: FastifyReply, r: CommandResult & { replay?: boolean }) => {
     if (r.etag) reply.header('etag', r.etag);
