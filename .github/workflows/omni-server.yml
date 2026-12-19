@@ -6,7 +6,8 @@ name: omni-server
 #   ops/omni-run/release-<версия>   — первый выпуск этой версии (образ собирается из кода ветки);
 #   ops/omni-run/admin-<почта>      — первый администратор TrueData; временный пароль — в файле на сервере,
 #                                     в журнал GitHub он не попадает.
-# Секреты — окружение stand-omni: VPS_HOST, VPS_SSH_KEY (ключ root и пользователя выпусков), VPS_KNOWN_HOSTS.
+# Секреты — окружение stand-omni: VPS_HOST, VPS_SSH_KEY (ключ администратора сервера и пользователя выпусков), VPS_KNOWN_HOSTS.
+# Вход — root или пользователь с sudo без пароля (переменная VPS_USER; без неё перебираются root, ubuntu, debian, admin).
 on:
   push:
     branches: ['ops/omni-run/**']
@@ -51,13 +52,24 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           echo "VPS_HOST=$VPS_HOST" >> "$GITHUB_ENV"
           # Открытая часть того же ключа — для пользователя выпусков kam-deploy (install.sh).
-          echo "PUBKEY=$(ssh-keygen -y -f ~/.ssh/deploy_key) kam-deploy-omni" >> "$GITHUB_ENV"
+          echo "PUBKEY=$(ssh-keygen -y -f ~/.ssh/deploy_key | cut -d' ' -f1-2) kam-deploy-omni" >> "$GITHUB_ENV"
+          # Пользователь для входа: VPS_USER из переменных или первый, кого пускает сервер (root, ubuntu, debian, admin).
+          # Не root — команды идут через sudo без пароля.
+          for u in ${{ vars.VPS_USER || 'root ubuntu debian admin' }}; do
+            if ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "$u@$VPS_HOST" true 2>/dev/null; then
+              echo "Вход: $u"; echo "VPS_USER=$u" >> "$GITHUB_ENV"
+              [[ "$u" == root ]] && echo "SUDO=" >> "$GITHUB_ENV" || echo "SUDO=sudo -n" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "Сервер не принял ключ ни для одного пользователя: ${{ vars.VPS_USER || 'root ubuntu debian admin' }}"; exit 1
 
       - name: Осмотр сервера
         if: env.STEP == 'inspect'
         run: |
-          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$VPS_HOST" bash -s <<'EOF'
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$SUDO bash -s" <<'EOF'
           set +e
+          echo "== пользователь"; id
           echo "== система"; . /etc/os-release; echo "$PRETTY_NAME"; uname -r; nproc; free -h | head -2; df -h / | tail -1
           echo "== docker"; docker --version 2>&1; docker compose version 2>&1
           echo "== порты 80/443"; ss -ltnp '( sport = :80 or sport = :443 )' 2>&1
@@ -69,10 +81,10 @@ jobs:
       - name: Установка
         if: env.STEP == 'install'
         run: |
-          SSH=(ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$VPS_HOST")
+          SSH=(ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST")
           # Файлы установки — из этой ветки: на сервере нет доступа к закрытому репозиторию.
-          tar -czf - deploy | "${SSH[@]}" "rm -rf /root/kam-src && mkdir -p /root/kam-src && tar -xzf - -C /root/kam-src"
-          "${SSH[@]}" "ACME_EMAIL='$ACME_EMAIL' KAM_HOST='$KAM_HOST' PLATFORM_URL='$PLATFORM_URL' PUBKEY='$PUBKEY' bash -s" <<'EOF'
+          tar -czf - deploy | "${SSH[@]}" "$SUDO bash -c 'rm -rf /root/kam-src && mkdir -p /root/kam-src && tar -xzf - -C /root/kam-src'"
+          "${SSH[@]}" "$SUDO env ACME_EMAIL='$ACME_EMAIL' KAM_HOST='$KAM_HOST' PLATFORM_URL='$PLATFORM_URL' PUBKEY='$PUBKEY' bash -s" <<'EOF'
           set -euo pipefail
           if ! command -v docker >/dev/null; then
             apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq docker.io docker-compose-v2 openssl
@@ -112,7 +124,7 @@ jobs:
       - name: Первый администратор
         if: env.STEP == 'admin'
         run: |
-          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$VPS_HOST" "ADMIN_EMAIL='$ADMIN_EMAIL' bash -s" <<'EOF'
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" "$SUDO env ADMIN_EMAIL='$ADMIN_EMAIL' bash -s" <<'EOF'
           set -euo pipefail
           cd /opt/truedata/kam
           dc() { docker compose --env-file .env -f compose.yaml "$@"; }
