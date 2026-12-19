@@ -1,7 +1,7 @@
 name: deploy
 # Выпуск на стенд: тег вида v0.1.0, ветка release/<версия> (например release/v0.1.1) или ручной запуск.
 # Две установки (deploy/OMNI.md): TrueData — окружение stand; OMNI Digital — окружение stand-omni, выпускается
-# той же версией после TrueData, если переменная репозитория KAM_OMNI_DEPLOY = on.
+# той же версией после TrueData (отключается переменной репозитория KAM_OMNI_DEPLOY = off).
 on:
   push:
     tags: ['v*']
@@ -110,11 +110,11 @@ jobs:
         run: rm -f ~/.ssh/deploy_key
 
   # Установка OMNI Digital на отдельном сервере вне России (deploy/OMNI.md). Тесты уже прошли в задаче deploy;
-  # образ собирается заново из кэша слоёв. Адрес проверяется на сервере из секрета (--resolve), а не через DNS:
-  # до переключения записи kam.demo.omni-digital.tech ещё ведёт на сервер TrueData.
+  # образ собирается заново из кэша слоёв. Адрес проверяется на сервере из секрета (--resolve), а не через DNS.
   deploy-omni:
     needs: deploy
-    if: vars.KAM_OMNI_DEPLOY == 'on'
+    # Европейский сервер (решение 19.12.2026) выпускается каждой версией; отключить — переменная KAM_OMNI_DEPLOY = off.
+    if: vars.KAM_OMNI_DEPLOY != 'off'
     runs-on: ubuntu-24.04
     environment: stand-omni
     timeout-minutes: 20
@@ -125,7 +125,7 @@ jobs:
       REF_VERSION: ${{ github.event.inputs.version || github.ref_name }}
       TRANSPORT: ${{ github.event.inputs.transport || 'archive' }}
       REGISTRY_IMAGE: ghcr.io/truedata1c-hub/truedata-kam
-      OMNI_HOST: ${{ vars.KAM_OMNI_HOST || 'kam.demo.omni-digital.tech' }}
+      OMNI_HOST: ${{ vars.KAM_OMNI_HOST || 'kam.omni-digital.tech' }}
     steps:
       - uses: actions/checkout@v4
       - name: Версия

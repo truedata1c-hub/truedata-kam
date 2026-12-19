@@ -1,0 +1,129 @@
+name: omni-server
+# Подготовка европейского сервера OMNI Digital (deploy/OMNI.md) из GitHub Actions: прямого SSH у агента нет.
+# Шаг выбирается веткой, которую агент отправляет в репозиторий (в main этот файл не нужен):
+#   ops/omni-run/inspect            — что стоит на сервере: ОС, Docker, кто слушает 80/443, контейнеры;
+#   ops/omni-run/install            — Docker, Traefik (если 80/443 свободны), каталог модуля и .env (install.sh);
+#   ops/omni-run/release-<версия>   — первый выпуск этой версии (образ собирается из кода ветки);
+#   ops/omni-run/admin-<почта>      — первый администратор TrueData; временный пароль — в файле на сервере,
+#                                     в журнал GitHub он не попадает.
+# Секреты — окружение stand-omni: VPS_HOST, VPS_SSH_KEY (ключ root и пользователя выпусков), VPS_KNOWN_HOSTS.
+on:
+  push:
+    branches: ['ops/omni-run/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omni-server
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    environment: stand-omni
+    timeout-minutes: 30
+    env:
+      KAM_HOST: ${{ vars.KAM_OMNI_HOST || 'kam.omni-digital.tech' }}
+      PLATFORM_URL: ${{ vars.OMNI_PLATFORM_URL || 'https://app.omni-digital.tech' }}
+      ACME_EMAIL: ${{ vars.ACME_EMAIL || 'admin@omni-digital.tech' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Шаг
+        run: |
+          STEP="${GITHUB_REF_NAME#ops/omni-run/}"
+          case "$STEP" in
+            inspect|install) ;;
+            release-*) V="${STEP#release-}"; [[ "$V" =~ ^v[0-9A-Za-z._-]{1,40}$ ]] || { echo "Версия: $V"; exit 1; }; echo "VERSION=$V" >> "$GITHUB_ENV"; STEP=release ;;
+            admin-*) E="${STEP#admin-}"; [[ "$E" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || { echo "Почта: $E"; exit 1; }; echo "ADMIN_EMAIL=$E" >> "$GITHUB_ENV"; STEP=admin ;;
+            *) echo "Неизвестный шаг: $STEP"; exit 1 ;;
+          esac
+          echo "STEP=$STEP" >> "$GITHUB_ENV"
+      - name: Ключ
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          [[ -n "$VPS_SSH_KEY" && -n "$VPS_KNOWN_HOSTS" && -n "$VPS_HOST" ]] || { echo "В окружении stand-omni нужны секреты VPS_HOST, VPS_SSH_KEY, VPS_KNOWN_HOSTS"; exit 1; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "VPS_HOST=$VPS_HOST" >> "$GITHUB_ENV"
+          # Открытая часть того же ключа — для пользователя выпусков kam-deploy (install.sh).
+          echo "PUBKEY=$(ssh-keygen -y -f ~/.ssh/deploy_key) kam-deploy-omni" >> "$GITHUB_ENV"
+
+      - name: Осмотр сервера
+        if: env.STEP == 'inspect'
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$VPS_HOST" bash -s <<'EOF'
+          set +e
+          echo "== система"; . /etc/os-release; echo "$PRETTY_NAME"; uname -r; nproc; free -h | head -2; df -h / | tail -1
+          echo "== docker"; docker --version 2>&1; docker compose version 2>&1
+          echo "== порты 80/443"; ss -ltnp '( sport = :80 or sport = :443 )' 2>&1
+          echo "== контейнеры"; docker ps --format '{{.Names}}\t{{.Image}}\t{{.Ports}}' 2>&1
+          echo "== сети docker"; docker network ls --format '{{.Name}}' 2>&1
+          echo "== каталоги"; ls -la /opt /srv 2>&1
+          EOF
+
+      - name: Установка
+        if: env.STEP == 'install'
+        run: |
+          SSH=(ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$VPS_HOST")
+          # Файлы установки — из этой ветки: на сервере нет доступа к закрытому репозиторию.
+          tar -czf - deploy | "${SSH[@]}" "rm -rf /root/kam-src && mkdir -p /root/kam-src && tar -xzf - -C /root/kam-src"
+          "${SSH[@]}" "ACME_EMAIL='$ACME_EMAIL' KAM_HOST='$KAM_HOST' PLATFORM_URL='$PLATFORM_URL' PUBKEY='$PUBKEY' bash -s" <<'EOF'
+          set -euo pipefail
+          if ! command -v docker >/dev/null; then
+            apt-get update -q && DEBIAN_FRONTEND=noninteractive apt-get install -yq docker.io docker-compose-v2 openssl
+            systemctl enable --now docker
+          fi
+          command -v openssl >/dev/null || { apt-get update -q && apt-get install -yq openssl; }
+          if ! docker network inspect coolify >/dev/null 2>&1; then
+            # Свой Traefik — только если 80/443 свободны; иначе модуль подключается к прокси разработки (deploy/OMNI.md).
+            if ss -ltn '( sport = :80 or sport = :443 )' | grep -q LISTEN; then
+              echo "ОСТАНОВКА: порты 80/443 заняты, а docker-сети coolify нет:"; ss -ltnp '( sport = :80 or sport = :443 )'; exit 1
+            fi
+            install -d /opt/truedata/traefik
+            install -m 0644 /root/kam-src/deploy/traefik/compose.yaml /opt/truedata/traefik/compose.yaml
+            (cd /opt/truedata/traefik && ACME_EMAIL="$ACME_EMAIL" docker compose up -d)
+          fi
+          chmod +x /root/kam-src/deploy/server/install.sh
+          KAM_BRAND=omni KAM_HOST="$KAM_HOST" FRAME_ANCESTORS="$PLATFORM_URL" APP_TIMEZONE=Asia/Almaty \
+            /root/kam-src/deploy/server/install.sh "$PUBKEY"
+          echo "== итог"; docker ps --format '{{.Names}}\t{{.Ports}}'
+          EOF
+
+      - uses: docker/setup-buildx-action@v3
+        if: env.STEP == 'release'
+      - name: Первый выпуск
+        if: env.STEP == 'release'
+        run: |
+          docker buildx build --load --cache-from type=gha --build-arg APP_VERSION="$VERSION" -t "truedata-kam:$VERSION" .
+          docker save "truedata-kam:$VERSION" | gzip -1 > /tmp/image.tgz
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o ServerAliveInterval=15 "kam-deploy@$VPS_HOST" "$VERSION" < /tmp/image.tgz
+          for i in $(seq 1 20); do
+            body=$(curl -fsS -k --max-time 5 --resolve "$KAM_HOST:443:$VPS_HOST" "https://$KAM_HOST/healthz" || true)
+            if grep -qF "\"version\":\"$VERSION\"" <<<"$body"; then echo "$body"; exit 0; fi
+            sleep 3
+          done
+          echo "Сервер не ответил версией $VERSION: ${body:-нет ответа}"; exit 1
+
+      - name: Первый администратор
+        if: env.STEP == 'admin'
+        run: |
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes "root@$VPS_HOST" "ADMIN_EMAIL='$ADMIN_EMAIL' bash -s" <<'EOF'
+          set -euo pipefail
+          cd /opt/truedata/kam
+          dc() { docker compose --env-file .env -f compose.yaml "$@"; }
+          umask 077
+          P=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-16)
+          dc exec -T -e KAM_PASSWORD="$P" api node dist/src/cli.js create-user "$ADMIN_EMAIL" "Администратор" >/dev/null
+          dc exec -T api node dist/src/cli.js platform-admin "$ADMIN_EMAIL" on >/dev/null
+          printf '%s\n%s\n' "$ADMIN_EMAIL" "$P" > /root/kam-first-admin.txt
+          echo "Администратор $ADMIN_EMAIL создан. Пароль — в /root/kam-first-admin.txt (только root)."
+          EOF
+
+      - name: Удаление ключа
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
