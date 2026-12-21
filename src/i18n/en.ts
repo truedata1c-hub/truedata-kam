@@ -835,4 +835,13 @@ export const EN: Record<string, string> = {
   "Курс на {year}: число больше нуля — сколько единиц валюты компании за 1 €.": "Rate for {year}: a number above zero, the company's currency units per €1.",
   "Не больше 30 лет.": "No more than 30 years.",
   "ЄДРПОУ / РНОКПП": "EDRPOU / RNOKPP",
+  "янв–апр": "Jan–Apr",
+  "май–авг": "May–Aug",
+  "сен–дек": "Sep–Dec",
+  "Цикловые условия": "Cycle terms",
+  "Цикл {p0} {y}": "Cycle {p0} {y}",
+  "Национальный КАМ": "National KAM",
+  "Кантри-менеджер": "Country manager",
+  "Национальный КАМ → кантри-менеджер при инвестициях от {p0}.": "National KAM → country manager for investments from {p0}.",
+  "Для типов без отдельного правила: согласует национальный КАМ.": "For types without a separate rule: approved by the national KAM.",
 };

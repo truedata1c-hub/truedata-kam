@@ -58,6 +58,18 @@ export function quartersOf(from: string, to: string): { year: number; quarter: n
   return periodsFor('QUARTER', from, to).map((p) => ({ year: Number(p.key.slice(0, 4)), quarter: Number(p.key.slice(6)) }));
 }
 
+const dayNo = (d: string) => Date.parse(d + 'T00:00:00Z') / 86400_000;
+
+/**
+ * Доля квартала, которую покрывает период (по дням), — для сравнения с прошлым годом, который хранится по кварталам.
+ * Цикл январь–апрель берёт весь I квартал и треть II: раньше брались оба квартала целиком и факт завышался (v0.10.2).
+ */
+export function quarterShare(year: number, quarter: number, from: string, to: string): number {
+  const qFrom = iso(year, (quarter - 1) * 3, 1), qTo = iso(year, quarter * 3 - 1, lastDay(year, quarter * 3 - 1));
+  const a = Math.max(dayNo(qFrom), dayNo(from)), b = Math.min(dayNo(qTo), dayNo(to));
+  return b < a ? 0 : (b - a + 1) / (dayNo(qTo) - dayNo(qFrom) + 1);
+}
+
 /** Сдвиг даты на год назад (29 февраля → 28 февраля). */
 export function yearBack(d: string): string {
   const y = Number(d.slice(0, 4)) - 1;

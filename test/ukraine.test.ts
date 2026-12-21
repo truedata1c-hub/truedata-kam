@@ -146,7 +146,34 @@ for (const country of ['UA', 'KZ'] as const) {
       assert.ok(covered.size >= 22, `регионов с сетями: ${covered.size}`);
       const phones = (await env.db.query<{ phone: string }>('select phone from kam.network_contact where client_id=$1 limit 5', [r.json.id])).rows;
       assert.ok(phones.every((p) => p.phone.startsWith('+380 ')));
+      // v0.10.2 (решение Сергея 21.12.2026): условия Украины — на цикл из четырёх месяцев с планом по месяцам; годовые — по циклам, у двух сетей.
+      const types = Object.fromEntries((await env.db.query<{ name: string; period_split: string }>('select name, period_split from kam.campaign_type where client_id=$1', [r.json.id])).rows.map((x) => [x.name, x.period_split]));
+      assert.equal(types['Cycle terms'], 'MONTH');
+      assert.equal(types['Annual terms'], 'FOUR_MONTHS');
+      const camps = (await env.db.query<{ type: string; title: string; from: string; to: string; periods: string[] | null }>(
+        `select t.name type, c.title, c.period_from::text "from", c.period_to::text "to",
+                (select array_agg(p->>'key') from kam.offer_version v, jsonb_array_elements(v.periods) p where v.client_id=c.client_id and v.campaign_id=c.id and v.number=1) periods
+           from kam.campaign c join kam.campaign_type t on t.client_id=c.client_id and t.id=c.type_id where c.client_id=$1`, [r.json.id])).rows;
+      const cyc27 = camps.filter((x) => x.type === 'Cycle terms' && x.from === '2027-01-01');
+      assert.equal(cyc27.length, 22);
+      assert.ok(cyc27.every((x) => x.to === '2027-04-30' && x.title === 'Cycle I 2027'));
+      assert.ok(cyc27.filter((x) => x.periods).every((x) => x.periods!.join() === '2027-M01,2027-M02,2027-M03,2027-M04'));
+      assert.equal(camps.filter((x) => x.type === 'Cycle terms' && x.from.startsWith('2026')).length, 66, 'три цикла 2026 года у 22 сетей');
+      const annual = camps.filter((x) => x.type === 'Annual terms' && x.from === '2027-01-01');
+      assert.equal(annual.length, 2);
+      assert.ok(annual.filter((x) => x.periods).every((x) => x.periods!.join() === '2027-T1,2027-T2,2027-T3'));
+      // Аналитика открывается циклами; факт прошлого года I цикла — I квартал и треть II.
+      env.tokens.uaHead = await sso(code, keys.head, `p-${code}`);
+      const an = (await call(`${C(env, r.json.id)}/analytics?year=2027`, { as: 'uaHead', host: HOST })).json;
+      assert.equal(an.period_view, 'CYCLE');
+      assert.deepEqual(an.by_cycle.map((x: { label: string }) => x.label), ['Jan–Apr', 'May–Aug', 'Sep–Dec']);
+      assert.ok(an.by_cycle[0].investment > 0 && an.by_cycle[0].prior_fact_investment > 0);
+      assert.ok(an.by_cycle[0].investment > an.by_cycle[1].investment, 'I цикл — у всех сетей, дальше — только годовые');
     }
+    // Маршруты Софармы: национальный КАМ → кантри-менеджер от порога (решение Сергея 21.12.2026).
+    const routes = (await env.db.query<{ name: string; steps: { title: string }[] }>('select name, steps from kam.route_template where client_id=$1 order by name', [r.json.id])).rows;
+    const annualRoute = routes.find((x) => x.name === 'Annual terms')!;
+    assert.deepEqual(annualRoute.steps.map((x) => x.title), ['National KAM', 'Country manager']);
   });
 }
 

@@ -277,7 +277,7 @@ const restText = computed(() => [
   spread.investment ? tt('инвестиции {p0}', { p0: fmtShort(spread.investment - fixedSum('investment')) }) : '',
   spread.turnover ? tt('оборот {p0}', { p0: fmtShort(spread.turnover - fixedSum('turnover')) }) : '',
 ].filter(Boolean).join(', ') || '—');
-const spreadPriorNote = computed(() => draft.value?.prior_periods ? tt('по брендам и кварталам — как в прошлом году') : tt('по брендам; по периодам — поровну'));
+const spreadPriorNote = computed(() => draft.value?.prior_periods ? tt('по брендам и периодам — как в прошлом году') : tt('по брендам; по периодам — поровну'));
 function openSpread() {
   spreadErr.value = '';
   spread.investment = totals.value.investment || null;

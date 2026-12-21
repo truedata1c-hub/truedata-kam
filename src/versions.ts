@@ -8,7 +8,7 @@ import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, malformed, notFound, required, tooLong } from './errors.js';
 import { type Ctx, campaignVisibility, canEditFor } from './access.js';
 import { type CommandResult, audit, bumpCampaign, campaignEtag, campaignEvent, isUuid, lockCampaign } from './commands.js';
-import { type Period, type Split, periodsFor, quartersOf, relabel, yearBack } from './periods.js';
+import { type Period, type Split, periodsFor, quarterShare, quartersOf, relabel, yearBack } from './periods.js';
 import { thresholds, type Thresholds } from './settings.js';
 import { checkTolerance, newRequiredSteps, notifyVersionChanged, type ToleranceResult } from './approval.js';
 
@@ -206,73 +206,87 @@ export function highlightsFor(t: Thresholds, cur: { investment: number; turnover
   return h;
 }
 
-/** Прошлый период сети по брендам: те же календарные кварталы годом раньше. */
-async function priorFor(q: Q, clientId: string, networkId: string, from: string, to: string) {
+/**
+ * Прошлый период сети по брендам: тот же отрезок календаря годом раньше. Прошлый год хранится по кварталам; квартал,
+ * который период покрывает не целиком, берётся долей по дням (v0.10.2 — циклы по четыре месяца и помесячные кампании).
+ * По периодам версии (`periods`) — та же доля для каждого периода: ключ `бренд|ключ периода`.
+ */
+async function priorFor(q: Q, clientId: string, networkId: string, from: string, to: string, periods: Period[] = []) {
   const qs = quartersOf(yearBack(from), yearBack(to));
-  if (!qs.length) return { byBrand: new Map<string, PriorAgg>(), byBrandQuarter: new Map<string, PriorAgg>(), label: '' };
+  if (!qs.length) return { byBrand: new Map<string, PriorAgg>(), byBrandPeriod: new Map<string, PriorAgg>(), label: '' };
   const { rows } = await q.query<{ brand_id: string; year: number; quarter: number } & Record<keyof PriorAgg, string | null>>(
     `select brand_id, year, quarter, plan_investment, fact_investment, plan_turnover, fact_turnover from kam.prior_period
       where client_id=$1 and network_id=$2 and (year, quarter) in (select * from unnest($3::int[], $4::int[]))`,
     [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
-  const add = (m: Map<string, PriorAgg>, k: string, r: (typeof rows)[number]) => {
+  const add = (m: Map<string, PriorAgg>, k: string, r: (typeof rows)[number], w: number) => {
+    if (w <= 0) return;
     const cur = m.get(k) ?? { plan_investment: null, fact_investment: null, plan_turnover: null, fact_turnover: null };
     for (const f of ['plan_investment', 'fact_investment', 'plan_turnover', 'fact_turnover'] as const) {
-      if (r[f] !== null) cur[f] = money((cur[f] ?? 0) + Number(r[f]));
+      if (r[f] !== null) cur[f] = money((cur[f] ?? 0) + Number(r[f]) * w);
     }
     m.set(k, cur);
   };
   const byBrand = new Map<string, PriorAgg>();
-  const byBrandQuarter = new Map<string, PriorAgg>();
+  const byBrandPeriod = new Map<string, PriorAgg>();
+  const back = periods.map((p) => ({ key: p.key, from: yearBack(p.from), to: yearBack(p.to) }));
   for (const r of rows) {
-    add(byBrand, r.brand_id, r);
-    add(byBrand, '*', r);
-    add(byBrandQuarter, `${r.brand_id}|${r.year + 1}-Q${r.quarter}`, r);
+    const w = quarterShare(r.year, r.quarter, yearBack(from), yearBack(to));
+    add(byBrand, r.brand_id, r, w);
+    add(byBrand, '*', r, w);
+    for (const p of back) add(byBrandPeriod, `${r.brand_id}|${p.key}`, r, quarterShare(r.year, r.quarter, p.from, p.to));
   }
   const years = [...new Set(qs.map((x) => x.year))];
-  return { byBrand, byBrandQuarter, label: years.length === 1 ? `${years[0]}` : `${years[0]}–${years[years.length - 1]}` };
+  return { byBrand, byBrandPeriod, label: years.length === 1 ? `${years[0]}` : `${years[0]}–${years[years.length - 1]}` };
 }
 
-/** Прошлый год по SKU (ТЗ v0.3): деньги и упаковки за те же кварталы годом раньше; выполнение — в упаковках, если есть план и факт в упаковках. */
+/** Прошлый год по SKU (ТЗ v0.3): деньги и упаковки за тот же отрезок годом раньше; выполнение — в упаковках, если есть план и факт в упаковках. */
 type PriorSkuView = ReturnType<typeof priorView> & { plan_qty: number | null; fact_qty: number | null; execution_qty_pct: number | null; brand_id?: string; name?: string };
-async function priorSkuFor(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<Map<string, PriorSkuView>> {
+type PriorSkuRow = { sku_id: string; brand_id: string; name: string; year: number; quarter: number; plan_qty: number | null; fact_qty: number | null } & PriorAgg;
+async function priorSkuRows(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<PriorSkuRow[]> {
   const qs = quartersOf(yearBack(from), yearBack(to));
-  const out = new Map<string, PriorSkuView>();
-  if (!qs.length) return out;
-  const { rows } = await q.query<{ sku_id: string; brand_id: string; name: string; plan_qty: number | null; fact_qty: number | null } & PriorAgg>(
-    `select p.sku_id, p.brand_id, s.name, sum(p.plan_qty)::float8 plan_qty, sum(p.fact_qty)::float8 fact_qty,
-            sum(p.plan_investment)::float8 plan_investment, sum(p.fact_investment)::float8 fact_investment,
-            sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
-       from kam.prior_period_sku p join kam.sku s on s.client_id = p.client_id and s.id = p.sku_id
-      where p.client_id=$1 and p.network_id=$2 and (p.year, p.quarter) in (select * from unnest($3::int[], $4::int[]))
-      group by p.sku_id, p.brand_id, s.name`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
-  for (const r of rows) {
-    const view = priorView(r)!;
-    out.set(r.sku_id, { ...view, brand_id: r.brand_id, name: r.name, plan_qty: r.plan_qty, fact_qty: r.fact_qty,
-      execution_qty_pct: r.plan_qty && r.fact_qty !== null ? Math.round((r.fact_qty / r.plan_qty) * 1000) / 10 : null });
-  }
-  return out;
-}
-
-/** Прошлый год по SKU по кварталам (v0.9.3): факт периода под каждой ячейкой SKU при «Сравнить с: факт».
- *  Ключ — `sku_id|ГГГГ-Qn` периода версии (квартал годом позже прошлогоднего). */
-async function priorSkuQuarters(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<Map<string, Map<string, PriorSkuView>>> {
-  const qs = quartersOf(yearBack(from), yearBack(to));
-  const out = new Map<string, Map<string, PriorSkuView>>();
-  if (!qs.length) return out;
-  const { rows } = await q.query<{ sku_id: string; brand_id: string; name: string; year: number; quarter: number; plan_qty: number | null; fact_qty: number | null } & PriorAgg>(
+  if (!qs.length) return [];
+  return (await q.query<PriorSkuRow>(
     `select p.sku_id, p.brand_id, s.name, p.year, p.quarter, sum(p.plan_qty)::float8 plan_qty, sum(p.fact_qty)::float8 fact_qty,
             sum(p.plan_investment)::float8 plan_investment, sum(p.fact_investment)::float8 fact_investment,
             sum(p.plan_turnover)::float8 plan_turnover, sum(p.fact_turnover)::float8 fact_turnover
        from kam.prior_period_sku p join kam.sku s on s.client_id = p.client_id and s.id = p.sku_id
       where p.client_id=$1 and p.network_id=$2 and (p.year, p.quarter) in (select * from unnest($3::int[], $4::int[]))
-      group by p.sku_id, p.brand_id, s.name, p.year, p.quarter`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)]);
+      group by p.sku_id, p.brand_id, s.name, p.year, p.quarter`, [clientId, networkId, qs.map((x) => x.year), qs.map((x) => x.quarter)])).rows;
+}
+/** Сумма кварталов SKU с долей покрытия отрезка [from, to] прошлого года. Упаковки — целые. */
+function skuShare(rows: PriorSkuRow[], from: string, to: string): Map<string, PriorSkuView> {
+  type Acc = { brand_id: string; name: string; v: Record<'plan_qty' | 'fact_qty' | keyof PriorAgg, number | null> };
+  const acc = new Map<string, Acc>();
   for (const r of rows) {
-    const key = `${r.year + 1}-Q${r.quarter}`;
-    if (!out.has(key)) out.set(key, new Map());
-    out.get(key)!.set(r.sku_id, { ...priorView(r)!, brand_id: r.brand_id, name: r.name, plan_qty: r.plan_qty, fact_qty: r.fact_qty,
-      execution_qty_pct: r.plan_qty && r.fact_qty !== null ? Math.round((r.fact_qty / r.plan_qty) * 1000) / 10 : null });
+    const w = quarterShare(r.year, r.quarter, from, to);
+    if (w <= 0) continue;
+    const a = acc.get(r.sku_id) ?? { brand_id: r.brand_id, name: r.name, v: { plan_qty: null, fact_qty: null, plan_investment: null, fact_investment: null, plan_turnover: null, fact_turnover: null } };
+    for (const f of ['plan_qty', 'fact_qty', 'plan_investment', 'fact_investment', 'plan_turnover', 'fact_turnover'] as const) {
+      if (r[f] !== null) a.v[f] = (a.v[f] ?? 0) + Number(r[f]) * w;
+    }
+    acc.set(r.sku_id, a);
+  }
+  const out = new Map<string, PriorSkuView>();
+  for (const [id, a] of acc) {
+    const m = (x: number | null) => (x === null ? null : money(x));
+    const qty = (x: number | null) => (x === null ? null : Math.round(x));
+    const agg = { plan_investment: m(a.v.plan_investment), fact_investment: m(a.v.fact_investment), plan_turnover: m(a.v.plan_turnover), fact_turnover: m(a.v.fact_turnover) };
+    const plan_qty = qty(a.v.plan_qty), fact_qty = qty(a.v.fact_qty);
+    out.set(id, { ...priorView(agg)!, brand_id: a.brand_id, name: a.name, plan_qty, fact_qty,
+      // Выполнение — по долям до округления упаковок: доля не меняет процент квартала.
+      execution_qty_pct: a.v.plan_qty && a.v.fact_qty !== null ? Math.round((a.v.fact_qty / a.v.plan_qty) * 1000) / 10 : null });
   }
   return out;
+}
+async function priorSkuFor(q: Q, clientId: string, networkId: string, from: string, to: string): Promise<Map<string, PriorSkuView>> {
+  return skuShare(await priorSkuRows(q, clientId, networkId, from, to), yearBack(from), yearBack(to));
+}
+
+/** Прошлый год по SKU по периодам версии (v0.9.3, v0.10.2 — любые периоды): факт периода под каждой ячейкой SKU при «Сравнить с: факт».
+ *  Ключ — ключ периода версии. */
+async function priorSkuPeriods(q: Q, clientId: string, networkId: string, from: string, to: string, periods: Period[]): Promise<Map<string, Map<string, PriorSkuView>>> {
+  const rows = await priorSkuRows(q, clientId, networkId, from, to);
+  return new Map(periods.map((p) => [p.key, skuShare(rows, yearBack(p.from), yearBack(p.to))]));
 }
 
 function missingSkus(priorSku: Map<string, PriorSkuView>, brandId: string, shown: Map<string, unknown>) {
@@ -372,12 +386,13 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
   })() : [];
   const priorFrom = addsTo && addsTo.period_from < c.period_from ? addsTo.period_from : c.period_from;
   const priorTo = addsTo && addsTo.period_to > c.period_to ? addsTo.period_to : c.period_to;
-  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, priorFrom, priorTo);
+  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, priorFrom, priorTo, v.periods);
   const priorSku = cells.some((x) => x.sku_id) && !addsTo ? await priorSkuFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, PriorSkuView>();
   const t = await thresholds(ctx.db, ctx.clientId);
   const limit = await brandLimit(ctx.db, ctx, c.owner_id);
-  const quarterly = v.periods.every((p) => /-Q[1-4]$/.test(p.key)) && !addsTo;
-  const priorSkuQ = quarterly && priorSku.size ? await priorSkuQuarters(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to) : new Map<string, Map<string, PriorSkuView>>();
+  // Факт прошлого года под ячейками периодов — у любой разбивки (v0.10.2); у дополнения сравнение идёт по сумме с базовой.
+  const quarterly = !addsTo;
+  const priorSkuQ = quarterly && priorSku.size ? await priorSkuPeriods(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to, v.periods) : new Map<string, Map<string, PriorSkuView>>();
 
   // Строки брендов; при ограничении по брендам чужие бренды сворачиваются в одну строку «Прочие бренды».
   type SkuRow = { sku_id: string; name: string; code: string | null; price: number | null; cells: Record<string, { investment: number; turnover: number; qty: number | null; invest_pct: number | null }> };
@@ -424,7 +439,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     const turn = money(Object.values(r.cells).reduce((a, x) => a + x.turnover, 0));
     const pv = priorView(priorByKey.get(k));
     const periodPrior = quarterly && k !== '__other'
-      ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(prior.byBrandQuarter.get(`${k}|${p.key}`))]))
+      ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(prior.byBrandPeriod.get(`${k}|${p.key}`))]))
       : null;
     const baseAmt = addsTo ? baseByKey.get(k) ?? { investment: 0, turnover: 0 } : null;
     const cmp = baseAmt ? { investment: money(inv + baseAmt.investment), turnover: money(turn + baseAmt.turnover) } : null;
@@ -468,7 +483,7 @@ export async function getVersion(ctx: Ctx, campaignId: string, numberParam: stri
     missing = {
       count: missingIds.length, names: names.map((n) => n.name),
       prior: priorView(sum(missingIds.map((k) => prior.byBrand.get(k)))),
-      period_prior: quarterly ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(sum(missingIds.map((k) => prior.byBrandQuarter.get(`${k}|${p.key}`))))])) : null,
+      period_prior: quarterly ? Object.fromEntries(v.periods.map((p) => [p.key, priorView(sum(missingIds.map((k) => prior.byBrandPeriod.get(`${k}|${p.key}`))))])) : null,
     };
   }
   const totalCmp = addsTo ? { investment: money(inv + baseCells.reduce((a, x) => a + x.investment, 0)), turnover: money(turn + baseCells.reduce((a, x) => a + x.turnover, 0)) } : null;
@@ -506,7 +521,7 @@ export async function versionDraft(ctx: Ctx, campaignId: string, priceListId?: s
   const cells = latest ? (await ctx.db.query<{ brand_id: string; period_key: string; investment: number; turnover: number; sku_id: string | null; qty: number | null; invest_pct: number | null }>(
     'select brand_id, period_key, investment::float8 investment, turnover::float8 turnover, sku_id, qty::float8 qty, invest_pct::float8 invest_pct from kam.offer_version_cell where client_id=$1 and version_id=$2', [ctx.clientId, latest.id])).rows
     .filter((x) => periods.some((p) => p.key === x.period_key)) : [];
-  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to);
+  const prior = await priorFor(ctx.db, ctx.clientId, c.network_id, c.period_from, c.period_to, periods);
   const priorBrands = Object.fromEntries([...prior.byBrand.entries()].filter(([k]) => k !== '*').map(([k, v]) => [k, priorView(v)]));
   // Бренды в архиве не подставляются ни из текущей версии, ни из данных прошлого года: сохранить версию с ними нельзя.
   // Их имена отдаём отдельно — редактор показывает, что именно не подставлено и почему.
@@ -542,10 +557,10 @@ export async function versionDraft(ctx: Ctx, campaignId: string, priceListId?: s
     periods, base_number: latest?.number ?? null, cells: cells.filter((x) => !skip.has(x.brand_id)), justification: latest?.justification ?? '',
     prior: Object.fromEntries(Object.entries(priorBrands).filter(([k]) => !skip.has(k))), prior_label: prior.label,
     archived_brands: archived, thresholds: await thresholds(ctx.db, ctx.clientId),
-    // Факт прошлого года по кварталам — для «Распределить итог» (раскладка по кварталам как в прошлом году). Только для поквартальной разбивки.
-    prior_periods: periods.every((p) => /-Q[1-4]$/.test(p.key))
+    // Факт прошлого года по периодам — для «Распределить итог» (раскладка как в прошлом году); с v0.10.2 у любой разбивки.
+    prior_periods: periods.length > 1
       ? Object.fromEntries(Object.keys(priorBrands).filter((k) => !skip.has(k)).map((k) => [k, Object.fromEntries(periods.map((p) => {
-        const q = prior.byBrandQuarter.get(`${k}|${p.key}`);
+        const q = prior.byBrandPeriod.get(`${k}|${p.key}`);
         return [p.key, { investment: q?.fact_investment ?? 0, turnover: q?.fact_turnover ?? 0 }];
       }))]))
       : null,

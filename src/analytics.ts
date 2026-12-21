@@ -24,6 +24,8 @@ const r2 = (x: number) => Math.round(x * 100) / 100;
 const roi = roiOf;
 const growth = (now: number, prior: number) => (prior > 0 ? Math.round((now / prior - 1) * 1000) / 10 : null);
 const QUARTERS = () => [tt('I кв.'), tt('II кв.'), tt('III кв.'), tt('IV кв.')];
+// Циклы по четыре месяца (Украина, решение Сергея 21.12.2026): подписи — месяцы цикла.
+const CYCLES = () => [tt('янв–апр'), tt('май–авг'), tt('сен–дек')];
 
 /** Месяцы (1–12) года, которые покрывает ключ периода разбивки. */
 function monthsOf(key: string, year: number, from: string, to: string): number[] {
@@ -156,27 +158,29 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     if (!brands.has(k)) brands.set(k, { brand_id: k === OTHER ? null : id, name: k === OTHER ? tt('Прочие бренды') : name, investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0, prior_plan_turnover: 0 });
     return brands.get(k)!;
   };
-  const quarters = QUARTERS().map((label, i) => ({ quarter: i + 1, label, investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0 }));
+  // Месяцы года: из них складываются кварталы и циклы по четыре месяца (v0.10.2).
+  const months = Array.from({ length: 12 }, () => ({ investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0 }));
   for (const x of cells) {
     const c = byCamp.get(x.campaign_id)!;
     if (c.stage === 'CANCELLED') continue;
     const b = brandRow(x.brand_id, x.brand);
-    const months = monthsOf(x.period_key, year, c.period_from, c.period_to);
-    const share = months.length / spanOf(x.period_key, c.period_from, c.period_to);
+    const inYearMonths = monthsOf(x.period_key, year, c.period_from, c.period_to);
+    const share = inYearMonths.length / spanOf(x.period_key, c.period_from, c.period_to);
     b.investment += x.investment * share;
     b.turnover += x.turnover * share;
-    for (const m of months) {
-      const qq = quarters[Math.floor((m - 1) / 3)]!;
-      qq.investment += x.investment / spanOf(x.period_key, c.period_from, c.period_to);
-      qq.turnover += x.turnover / spanOf(x.period_key, c.period_from, c.period_to);
+    for (const m of inYearMonths) {
+      const mm = months[m - 1]!;
+      mm.investment += x.investment / spanOf(x.period_key, c.period_from, c.period_to);
+      mm.turnover += x.turnover / spanOf(x.period_key, c.period_from, c.period_to);
     }
   }
 
-  // Прошлый период: факт тех же сетей в тех же кварталах годом раньше ---------------------
-  // Кампания по сети на II квартал сравнивается со II кварталом прошлого года, а не со всем годом.
+  // Прошлый период: факт тех же сетей в тех же месяцах годом раньше ---------------------
+  // Кампания по сети на II квартал сравнивается со II кварталом прошлого года, а не со всем годом. Прошлый год хранится
+  // по кварталам: квартал делится на месяцы поровну, и цикл январь–апрель берёт I квартал и треть II (v0.10.2).
   const covered = new Set<string>();
   for (const c of counted) {
-    for (const m of monthsOf('ALL', year, c.period_from, c.period_to)) covered.add(`${c.network_id}|${Math.floor((m - 1) / 3) + 1}`);
+    for (const m of monthsOf('ALL', year, c.period_from, c.period_to)) covered.add(`${c.network_id}|${m}`);
   }
   const networkIds = [...new Set(counted.map((c) => c.network_id))];
   const { rows: prior } = networkIds.length ? await ctx.db.query<{ network_id: string; brand_id: string; brand: string; quarter: number; fi: number; ft: number; pt: number }>(
@@ -185,15 +189,36 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
       where p.client_id=$1 and p.year=$2 and p.network_id = any($3::uuid[])`, [ctx.clientId, year - 1, networkIds]) : { rows: [] };
   const priorByNet = new Map<string, { fi: number; ft: number }>();
   for (const p of prior) {
-    if (!covered.has(`${p.network_id}|${p.quarter}`)) continue;
-    const b = brandRow(p.brand_id, p.brand);
-    b.prior_fact_investment += p.fi; b.prior_fact_turnover += p.ft; b.prior_plan_turnover += p.pt;
-    const qq = quarters[p.quarter - 1]!;
-    qq.prior_fact_investment += p.fi; qq.prior_fact_turnover += p.ft;
-    const n = priorByNet.get(p.network_id) ?? { fi: 0, ft: 0 };
-    n.fi += p.fi; n.ft += p.ft;
-    priorByNet.set(p.network_id, n);
+    for (let m = (p.quarter - 1) * 3 + 1; m <= p.quarter * 3; m++) {
+      if (!covered.has(`${p.network_id}|${m}`)) continue;
+      const b = brandRow(p.brand_id, p.brand);
+      b.prior_fact_investment += p.fi / 3; b.prior_fact_turnover += p.ft / 3; b.prior_plan_turnover += p.pt / 3;
+      const mm = months[m - 1]!;
+      mm.prior_fact_investment += p.fi / 3; mm.prior_fact_turnover += p.ft / 3;
+      const n = priorByNet.get(p.network_id) ?? { fi: 0, ft: 0 };
+      n.fi += p.fi / 3; n.ft += p.ft / 3;
+      priorByNet.set(p.network_id, n);
+    }
   }
+  const bucket = (from: number, size: number) => months.slice(from, from + size).reduce((a, x) => ({
+    investment: a.investment + x.investment, turnover: a.turnover + x.turnover,
+    prior_fact_investment: a.prior_fact_investment + x.prior_fact_investment, prior_fact_turnover: a.prior_fact_turnover + x.prior_fact_turnover,
+  }), { investment: 0, turnover: 0, prior_fact_investment: 0, prior_fact_turnover: 0 });
+  const quarters = QUARTERS().map((label, i) => ({ quarter: i + 1, label, ...bucket(i * 3, 3) }));
+  const keysOf = new Map<string, Set<string>>();
+  for (const x of cells) (keysOf.get(x.campaign_id) ?? keysOf.set(x.campaign_id, new Set()).get(x.campaign_id)!).add(x.period_key);
+  const isCycle = (from: string, to: string) => {
+    const fm = Number(from.slice(5, 7)), tm = Number(to.slice(5, 7));
+    return from.slice(8) === '01' && [1, 5, 9].includes(fm) && tm === fm + 3 && from.slice(0, 4) === to.slice(0, 4);
+  };
+  let cycleVotes = 0, quarterVotes = 0;
+  for (const c of counted) {
+    const keys = [...(keysOf.get(c.id) ?? [])];
+    if (keys.some((k) => /-T[1-3]$/.test(k)) || isCycle(c.period_from, c.period_to)) cycleVotes++;
+    else if (keys.some((k) => /-Q[1-4]$/.test(k))) quarterVotes++;
+  }
+  const periodView: 'CYCLE' | 'QUARTER' = cycleVotes > quarterVotes ? 'CYCLE' : 'QUARTER';
+  const cycles = CYCLES().map((label, i) => ({ cycle: i + 1, label, ...bucket(i * 4, 4) }));
   const byBrand = [...brands.values()]
     .map((b) => ({
       ...b, investment: r2(b.investment), turnover: r2(b.turnover), roi: roi(b.investment, b.turnover),
@@ -340,6 +365,9 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     steps: steps.map((s) => ({ ...s, avg_days: s.avg_days === null ? null : Math.round(s.avg_days * 10) / 10 })),
     by_brand: byBrand,
     by_quarter: quarters.map((qq) => ({ ...qq, investment: r2(qq.investment), turnover: r2(qq.turnover), roi: roi(qq.investment, qq.turnover), prior_fact_investment: r2(qq.prior_fact_investment), prior_fact_turnover: r2(qq.prior_fact_turnover), prior_roi: roi(qq.prior_fact_investment, qq.prior_fact_turnover) })),
+    by_cycle: cycles.map((cc) => ({ ...cc, investment: r2(cc.investment), turnover: r2(cc.turnover), roi: roi(cc.investment, cc.turnover), prior_fact_investment: r2(cc.prior_fact_investment), prior_fact_turnover: r2(cc.prior_fact_turnover), prior_roi: roi(cc.prior_fact_investment, cc.prior_fact_turnover) })),
+    // Каким разрезом открывать (v0.10.2): циклами, если в году больше кампаний с разбивкой по четыре месяца или по циклу, чем поквартальных.
+    period_view: periodView,
     by_network: byNetwork, by_owner: byOwner, concessions,
     pulse, upcoming,
   };

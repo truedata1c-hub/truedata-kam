@@ -255,7 +255,8 @@ test('v0.8.1: прошлый год по SKU — упаковки и деньг�
     const cid = await newCampaign(2048);
     const draft = (await call(`${C(env)}/campaigns/${cid}/versions/draft`, { as: 'anna.smirnova' })).json;
     const p = draft.prior_sku[sku.id];
-    assert.equal(p.fact_qty, 900); assert.equal(p.execution_qty_pct, 90); assert.equal(p.fact_turnover, 180000);
+    // Кампания на март берёт из I квартала прошлого года долю по дням — 31 из 90 (v0.10.2), а не весь квартал.
+    assert.equal(p.fact_qty, 310); assert.equal(p.execution_qty_pct, 90); assert.equal(p.fact_turnover, 62000);
     // Загрузка по брендам заменяет и строки SKU года.
     const wb2 = new ExcelJS.Workbook();
     const w2 = wb2.addWorksheet('Данные прошлого года');

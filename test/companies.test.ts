@@ -561,6 +561,10 @@ test('казахстанский демо-набор: сети с БИН по р
   assert.equal(routes[0]!.steps.at(-1)!.conditions[0]!.amount, 20_000_000);
   assert.match(routes[1]!.description, /от 500 тыс\. ₸\.$/);
   assert.equal(routes[1]!.steps.at(-1)!.conditions[0]!.amount, 500_000);
+  // Маршрут Софармы (решение Сергея 21.12.2026): национальный КАМ, затем кантри-менеджер от порога; финансового директора нет.
+  assert.deepEqual((routes[0]!.steps as unknown as { title: string; assignee: { kind: string; level: number } }[]).map((x) => [x.title, x.assignee.kind, x.assignee.level]),
+    [['Национальный КАМ', 'MANAGER', 1], ['Кантри-менеджер', 'MANAGER', 2]]);
+  assert.match(routes[0]!.description, /^Национальный КАМ → кантри-менеджер/);
   // Масштаб сумм: годовые условия крупной сети — десятки миллионов тенге, кратно тысяче.
   const annual = await q<{ inv: string }>(`select max(v.total_investment)::text inv from kam.offer_version v join kam.campaign c on c.client_id=v.client_id and c.id=v.campaign_id
       join kam.network n on n.client_id=c.client_id and n.id=c.network_id where v.client_id=$1 and n.name='Биосфера' and c.title='Годовые условия 2027'`, kzt.id);
@@ -608,9 +612,9 @@ test('казахстанский демо-набор: сети с БИН по р
   assert.match(switched[0]!.description, /от 25 тыс\. €\.$/);
   assert.equal(switched[0]!.steps.at(-1)!.conditions[0]!.amount, 25_000);
   assert.equal(switched[1]!.description, 'Настроено администратором');
-  // Кампания с инвестициями выше порога в евро снова требует финансового директора.
+  // Кампания с инвестициями выше порога в евро снова требует кантри-менеджера (маршрут Софармы, решение 21.12.2026).
   const cfoSteps = await q<{ n: number }>(`select count(*)::int n from kam.approval_step s join kam.approval a on a.client_id=s.client_id and a.id=s.approval_id
-      where s.client_id=$1 and s.title='Финансовый директор' and s.status <> 'SKIPPED' and a.total_investment >= 25000`, kzt.id);
+      where s.client_id=$1 and s.title='Кантри-менеджер' and s.status <> 'SKIPPED' and a.total_investment >= 25000`, kzt.id);
   assert.ok(cfoSteps[0]!.n > 0);
   await roundTrip(kzt.id, 'EUR');
 

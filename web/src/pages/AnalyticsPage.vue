@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">{{ tt('Аналитика переговоров') }}</div>
-        <div class="note">{{ tt('Кампании {year} года в вашей области видимости. Суммы — доля текущих версий предложений, приходящаяся на {year2} год, {statusScope}; прошлый период — факт {p0} года по тем же сетям в тех же кварталах.', { year: year, year2: year, statusScope: statusScope, p0: Number(year) - 1 }) }}</div>
+        <div class="note">{{ tt('Кампании {year} года в вашей области видимости. Суммы — доля текущих версий предложений, приходящаяся на {year2} год, {statusScope}; прошлый период — факт {p0} года по тем же сетям в тех же месяцах.', { year: year, year2: year, statusScope: statusScope, p0: Number(year) - 1 }) }}</div>
       </div>
     </div>
     <div class="toolbar filters">
@@ -120,19 +120,22 @@
         </div>
       </div>
 
-      <!-- Кварталы — полосой из четырёх карточек на всю ширину: сравниваются слева направо, без пустого места (решение Сергея 11.12.2026). -->
+      <!-- Кварталы — полосой из четырёх карточек на всю ширину: сравниваются слева направо, без пустого места (решение Сергея 11.12.2026).
+           Циклы по четыре месяца — тремя карточками (Украина, решение Сергея 21.12.2026); по умолчанию — разрез, которым идут кампании года. -->
       <div class="panel" style="margin-top: 12px">
-        <div class="panelHead"><div class="panelTitle">{{ tt('По кварталам') }}</div><div class="spacer" /><span class="legend"><span class="swatch" /> {{ tt('план') }}</span><span class="legend"><span class="tick" /> {{ tt('факт {prev}', { prev: prev }) }}</span></div>
+        <div class="panelHead"><div class="panelTitle">{{ periodView === 'CYCLE' ? tt('По циклам') : tt('По кварталам') }}</div>
+          <TdSeg :model-value="periodView" :options="periodOptions" :aria-label="tt('Периоды')" style="margin-left: 12px" @update:model-value="(v) => (periodChoice = v as 'QUARTER' | 'CYCLE')" />
+          <div class="spacer" /><span class="legend"><span class="swatch" /> {{ tt('план') }}</span><span class="legend"><span class="tick" /> {{ tt('факт {prev}', { prev: prev }) }}</span></div>
         <div class="panelBody">
-          <div class="qStrip">
-            <div v-for="qq in d.by_quarter" :key="qq.quarter" class="qCard">
+          <div class="qStrip" :style="{ gridTemplateColumns: `repeat(${periodCards.length}, minmax(0, 1fr))` }">
+            <div v-for="qq in periodCards" :key="qq.label" class="qCard">
               <div class="qLabel">{{ qq.label }}</div>
               <div class="qValue">{{ fmtShort(qq.investment) }}</div>
               <BarCell :value="qq.investment" :prior="qq.prior_fact_investment" :max="maxQuarter" :label="tt('{label}: план {p0}, факт {prev} {p1}, ROI {p2}', { label: qq.label, p0: fmtShort(qq.investment), prev: prev, p1: fmtShort(qq.prior_fact_investment, Number(prev)), p2: fmtRoi(qq.roi) })" />
               <div class="cellSub">{{ tt('ROI {p0} · факт {p1}', { p0: fmtRoi(qq.roi), p1: fmtRoi(qq.prior_roi) }) }}</div>
             </div>
           </div>
-          <div class="note" style="margin-top: 8px">{{ tt('Суммы акций, разбитых по месяцам или на весь срок, распределены по кварталам равномерно по месяцам.') }}</div>
+          <div class="note" style="margin-top: 8px">{{ periodView === 'CYCLE' ? tt('Суммы кампаний, разбитых по кварталам, месяцам или на весь срок, распределены по циклам равномерно по месяцам. Факт прошлого года — по кварталам, поровну на месяцы.') : tt('Суммы акций, разбитых по месяцам или на весь срок, распределены по кварталам равномерно по месяцам.') }}</div>
         </div>
       </div>
 
@@ -276,7 +279,12 @@ const funnelRows = computed(() => (d.value?.funnel ?? []).filter((f: any) => f.s
 const maxFunnel = computed(() => Math.max(1, ...funnelRows.value.map((f: any) => f.count)));
 const maxTiming = computed(() => Math.max(1, ...(d.value?.timing ?? []).map((t: any) => t.avg_days ?? 0)));
 const maxBrand = computed(() => Math.max(1, ...(d.value?.by_brand ?? []).filter((b: any) => b.brand_id).flatMap((b: any) => [b.investment, b.prior_fact_investment])));
-const maxQuarter = computed(() => Math.max(1, ...(d.value?.by_quarter ?? []).flatMap((q: any) => [q.investment, q.prior_fact_investment])));
+// Разрез по периодам (v0.10.2): выбор пользователя или разрез, которым идут кампании года.
+const periodChoice = ref<'QUARTER' | 'CYCLE' | null>(null);
+const periodView = computed<'QUARTER' | 'CYCLE'>(() => periodChoice.value ?? d.value?.period_view ?? 'QUARTER');
+const periodOptions = computed(() => [{ value: 'QUARTER' as const, label: tt('Кварталы') }, { value: 'CYCLE' as const, label: tt('Циклы') }]);
+const periodCards = computed<any[]>(() => (periodView.value === 'CYCLE' ? d.value?.by_cycle : d.value?.by_quarter) ?? []);
+const maxQuarter = computed(() => Math.max(1, ...periodCards.value.flatMap((q: any) => [q.investment, q.prior_fact_investment])));
 const pct = (v: number, max: number) => `${Math.max(0, Math.min(100, (v / max) * 100))}%`;
 const ru = (v: number | null | undefined) => (v === null || v === undefined ? '—' : v.toLocaleString(intlLocale()));
 const sign = (v: number) => (v > 0 ? `+${v.toLocaleString(intlLocale())}` : v.toLocaleString(intlLocale()));
@@ -346,5 +354,5 @@ useMoneyYear(() => Number(year.value));
 .pulseHead { display: flex; gap: 6px; align-items: baseline; font-size: 12px; color: var(--ink); }
 .pulseHead time { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .pulseText { color: var(--text); margin-top: 2px; font-size: 12px; }
-@media (max-width: 1200px) { .kpiRow { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } .qStrip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1200px) { .kpiRow { grid-template-columns: repeat(3, minmax(0, 1fr)); } .grid2 { grid-template-columns: 1fr; } .qStrip { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
 </style>

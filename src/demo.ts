@@ -121,6 +121,11 @@ const TYPES = [
 ] as const;
 
 // Этапа «Подготовка» нет (08.12.2026): кампания создаётся на «Переговорах с сетью».
+// Цикловые условия (Украина): цикл — четыре месяца, план по месяцам.
+const CYCLE_TYPE = { key: 'cycle', get name() { return tt('Цикловые условия'); }, split: 'MONTH', days: 14 };
+const typesOf = (m: DemoMarket) => (m.cycles
+  ? [...TYPES.map((t) => (t.key === 'annual' ? { key: t.key, name: t.name, split: 'FOUR_MONTHS', days: t.days } : t)), CYCLE_TYPE]
+  : TYPES);
 const ORDER = ['NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'];
 
 /** Контрольный разряд БИН (12 цифр): веса 1–11, при остатке 10 — веса 3–11, 1, 2. */
@@ -172,6 +177,11 @@ export interface DemoMarket {
   promoCount: number;
   otherCount: number;
   scale: number;
+  /** Циклы по четыре месяца (Украина, решение Сергея 21.12.2026): основные условия — на цикл с помесячным планом,
+   *  годовые — по циклам и только у двух сетей. */
+  cycles?: boolean;
+  /** Маршруты как у Софармы (решение Сергея 21.12.2026): КАМ → национальный КАМ → кантри-менеджер от порога. */
+  countryRoutes?: boolean;
 }
 
 const RU_MARKET: DemoMarket = {
@@ -240,7 +250,7 @@ const KZ_MARKET: DemoMarket = {
     ['Весенняя аллергия', '2027-04-01', '2027-05-31'],
     ['Выкладка на кассовой зоне', '2027-01-15', '2027-03-15'],
   ],
-  promoCount: 11, otherCount: 4, scale: 0.3,
+  promoCount: 11, otherCount: 4, scale: 0.3, countryRoutes: true,
 };
 
 /**
@@ -305,7 +315,7 @@ const UA_MARKET: DemoMarket = {
     ['Весенняя аллергия', '2027-03-01', '2027-04-30'],
     ['Выкладка на кассовой зоне', '2027-01-15', '2027-03-15'],
   ],
-  promoCount: 20, otherCount: 8, scale: 0.35,
+  promoCount: 20, otherCount: 8, scale: 0.35, cycles: true, countryRoutes: true,
 };
 
 export const DEMO_MARKETS: Record<Country, DemoMarket> = { RU: RU_MARKET, KZ: KZ_MARKET, UA: UA_MARKET };
@@ -395,7 +405,14 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
       if (!found) await tx.query('insert into kam.brand(client_id, id, name) values ($1,$2,$3)', [clientId, brandIds[b], brandLabel(b)]);
     }
     await ensureSkus(tx, clientId, brandIds, PER_RUB[currency]);
-    const typeIds = await ensureTypes(tx, clientId, TYPES);
+    const types = typesOf(m);
+    const typeIds = await ensureTypes(tx, clientId, types);
+    if (m.cycles) {
+      // Годовые условия Украины — по циклам. Тип, по которому ещё нет кампаний (новая компания или после сброса), переводится на циклы.
+      await tx.query(`update kam.campaign_type t set period_split='FOUR_MONTHS' where t.client_id=$1 and t.id=$2 and t.period_split<>'FOUR_MONTHS'
+                        and not exists (select 1 from kam.campaign c where c.client_id=t.client_id and c.type_id=t.id)`, [clientId, typeIds.annual]);
+      await tx.query('update kam.campaign_type set one_per_period=true where client_id=$1 and id=$2', [clientId, typeIds.cycle]);
+    }
     const keyOf = Object.fromEntries(Object.entries(m.keyRoles).map(([k, v]) => [v, k])) as Record<string, KeyRole>;
     const userIds: Record<string, string> = {};
     for (const u of m.users) {
@@ -515,7 +532,31 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
 
     // Годовые условия 2027: основной поток переговоров в ноябре.
     const annual2027 = ['FRESH', 'NEGOTIATION', 'NEGOTIATION', 'NEGOTIATION', 'APPROVAL', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'];
-    for (const net of nets) {
+    if (m.cycles) {
+      // Украина: у двух сетей годовые условия по циклам (исключения 2027 года), у остальных — условия на цикл.
+      // Переговоры по I циклу 2027 начинаются за полмесяца до цикла; 2026 год — три закрытых цикла.
+      const yearly = new Set(nets.slice(0, 2).map((n) => n.id));
+      const CYC = [['I', '01-01', '04-30'], ['II', '05-01', '08-31'], ['III', '09-01', '12-31']] as const;
+      for (const net of nets) {
+        const stage = pick(annual2027);
+        const control = r() < 0.18 ? day(-Math.floor(3 + r() * 10)) : '2026-12-16';
+        if (yearly.has(net.id)) await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2027'), from: '2027-01-01', to: '2027-12-31', control, stage, created: day(-Math.floor(20 + r() * 45)) });
+        else await insertCampaign({ net, type: 'cycle', title: tt('Цикл {p0} {y}', { p0: 'I', y: 2027 }), from: '2027-01-01', to: '2027-04-30', control, stage, created: day(-Math.floor(10 + r() * 25)) });
+      }
+      for (const net of nets) {
+        if (yearly.has(net.id)) {
+          await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2026'), from: '2026-01-01', to: '2026-12-31', control: '2025-12-01', stage: r() < 0.85 ? 'CLOSED' : 'FINAL', created: '2025-10-' + String(5 + Math.floor(r() * 20)).padStart(2, '0') });
+          continue;
+        }
+        for (const [no, from, to] of CYC) {
+          const created = new Date(Date.parse(`2026-${from}T00:00:00Z`) - (30 + Math.floor(r() * 20)) * 86400_000).toISOString().slice(0, 10);
+          const control = new Date(Date.parse(`2026-${from}T00:00:00Z`) - 15 * 86400_000).toISOString().slice(0, 10);
+          await insertCampaign({ net, type: 'cycle', title: tt('Цикл {p0} {y}', { p0: no, y: 2026 }), from: `2026-${from}`, to: `2026-${to}`, control,
+            stage: no === 'III' && r() < 0.3 ? 'FINAL' : 'CLOSED', created });
+        }
+      }
+    }
+    for (const net of m.cycles ? [] : nets) {
       const stage = pick(annual2027);
       // Контрольная дата: у идущих переговоров её пересчитывает liveControl от дня наполнения (v0.9.4) — через 1–3 недели,
       // примерно у каждой шестой уже прошла. Раньше у всех стояло 01.12.2026, и демо, наполненное в середине декабря,
@@ -524,7 +565,7 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
       await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2027'), from: '2027-01-01', to: '2027-12-31', control, stage, created: day(-Math.floor(20 + r() * 45)) });
     }
     // Годовые условия 2026: история прошлого периода.
-    for (const net of nets) {
+    for (const net of m.cycles ? [] : nets) {
       await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2026'), from: '2026-01-01', to: '2026-12-31', control: '2025-12-01', stage: r() < 0.85 ? 'CLOSED' : 'FINAL', created: '2025-10-' + String(5 + Math.floor(r() * 20)).padStart(2, '0') });
     }
     // Разовые акции и пересмотры.
@@ -553,7 +594,7 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
       await tx.query('update kam.campaign set offer_profile=$2, price_list_id=$3 where client_id=$1',
         [clientId, JSON.stringify(profile), profile.volume === 'QTY' ? sku?.priceListId ?? null : null]);
     }
-    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big.map(tr), scale, currency, typeSplit: Object.fromEntries(TYPES.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir(),
+    await seedVersions(tx, { clientId, nets, made, brandIds, userIds, big: m.big.map(tr), scale, currency, typeSplit: Object.fromEntries(types.map((t) => [t.key, t.split])), filesDir: opts.filesDir ?? filesDir(),
       profile, sku });
     await seedRoutes(tx, { clientId, roleIds, typeIds, userIds, today, market: m, scale, sign: CURRENCY_SIGN[currency], show: Boolean(opts.keyEmails && Object.keys(opts.keyEmails).length) });
     await seedApprovals(tx, { clientId, made, today });
@@ -845,13 +886,14 @@ async function seedVersions(tx: Tx, o: {
     const periods = periodsFor(split, c.from, c.to);
     const prior = portfolio.get(c.net.id) ?? [];
     let count = 0;
-    if (c.type === 'annual' && c.from.startsWith('2026')) count = 1;
+    const history = (c.type === 'annual' || c.type === 'cycle') && c.from.startsWith('2026');
+    if (history) count = 1;
     else if (c.fresh) count = r() < 0.3 ? 1 : 0;
     else if (c.stage === 'NEGOTIATION' || c.stage === 'CANCELLED') count = 1 + Math.floor(r() * 3);
     else count = 2 + Math.floor(r() * 2);
     if (!count) continue;
     // Основа версии: факт прошлого года с ростом; разовые акции — 1–2 бренда помесячно.
-    const brands = c.type === 'annual' ? prior : prior.sort(() => r() - 0.5).slice(0, c.type === 'promo' ? 1 + Math.floor(r() * 2) : 2 + Math.floor(r() * 2));
+    const brands = c.type === 'annual' || c.type === 'cycle' ? prior : prior.sort(() => r() - 0.5).slice(0, c.type === 'promo' ? 1 + Math.floor(r() * 2) : 2 + Math.floor(r() * 2));
     const growth = new Map(brands.map((b) => [b.brand, between(0.95, 1.3)]));
     const roiShift = new Map(brands.map((b) => [b.brand, between(0.88, 1.08)]));
     const stamp = (i: number) => {
@@ -868,12 +910,20 @@ async function seedVersions(tx: Tx, o: {
         const roiFact = b.q.reduce((a, q) => a + q.factTurn, 0) / Math.max(1, factYear);
         for (const p of periods) {
           let inv: number;
-          if (c.type === 'annual' && c.from.startsWith('2026')) {
+          // Месяцы периода: план прошлого года хранится по кварталам, на месяц — треть квартала (циклы и месяцы, v0.10.2).
+          const ms = Array.from({ length: Number(p.to.slice(5, 7)) - Number(p.from.slice(5, 7)) + 1 }, (_, i) => Number(p.from.slice(5, 7)) + i);
+          const byMonths = (f: (q: (typeof b.q)[number]) => number) => ms.reduce((a, mm) => a + f(b.q[Math.floor((mm - 1) / 3)]!) / 3, 0);
+          if (history && split === 'QUARTER') {
             const q = b.q[Number(p.key.slice(6)) - 1]!;
             cells.push({ brand_id: o.brandIds[b.brand]!, period_key: p.key, investment: q.planInv, turnover: q.planTurn });
             continue;
           }
-          if (split === 'QUARTER' && c.type === 'annual') inv = b.q[Number(p.key.slice(6)) - 1]!.factInv * growth.get(b.brand)! * step;
+          if (history) {
+            cells.push({ brand_id: o.brandIds[b.brand]!, period_key: p.key, investment: round(byMonths((q) => q.planInv)), turnover: round(byMonths((q) => q.planTurn)) });
+            continue;
+          }
+          if ((c.type === 'annual' || c.type === 'cycle') && split !== 'QUARTER') inv = byMonths((q) => q.factInv) * growth.get(b.brand)! * step;
+          else if (split === 'QUARTER' && c.type === 'annual') inv = b.q[Number(p.key.slice(6)) - 1]!.factInv * growth.get(b.brand)! * step;
           else if (split === 'QUARTER') inv = (factYear / 4) * between(0.3, 0.6) * step;
           else inv = (factYear / 12) * between(0.15, 0.35) * step;
           const investment = round(inv);
@@ -935,11 +985,26 @@ type RouteTemplateSeed = { key: string; name: string; description: string; def: 
  * Штатные маршруты демо-набора для масштаба сумм (рынок × валюта) и режима показа. Пороги — 10 млн ₽ и 250 тыс. ₽
  * российского набора, пересчитанные в валюту компании и округлённые до «круглых» сумм.
  */
-function routeTemplates(roleIds: Record<string, string>, scale: number, sign: string, show: boolean): RouteTemplateSeed[] {
+function routeTemplates(roleIds: Record<string, string>, scale: number, sign: string, show: boolean, country = false): RouteTemplateSeed[] {
   const cfoAt = scale === 1 ? 10_000_000 : niceAmount(10_000_000 * scale);
   const ctrlAt = scale === 1 ? 250_000 : niceAmount(250_000 * scale);
   const cfoLabel = amountLabel(cfoAt, sign);
   const ctrlLabel = amountLabel(ctrlAt, sign);
+  // Казахстан и Украина (решение Сергея 21.12.2026, по встрече с Софармой): каждую цифру согласует национальный КАМ —
+  // руководитель КАМа; крупное и нестандартное — кантри-менеджер, следующий уровень. Финансового директора в пути нет.
+  // Кантри-менеджер в демо вымышленный: на показе администратор решает его шаг, войдя под ним (§13.5.1).
+  if (country) {
+    const nat = () => ({ title: tt('Национальный КАМ'), assignee: { kind: 'MANAGER' as const, level: 1 }, conditions: [], deadline_days: 3 });
+    const cm = (amount: number, days: number) => ({ title: tt('Кантри-менеджер'), assignee: { kind: 'MANAGER' as const, level: 2 }, conditions: [{ kind: 'INVESTMENT_GTE' as const, amount }], deadline_days: days });
+    return [
+      { key: 'annual', name: tt('Годовые условия'), description: tt('Национальный КАМ → кантри-менеджер при инвестициях от {p0}.', { p0: cfoLabel }), def: false, tolInv: 2, tolTurn: 5,
+        steps: [nat(), cm(cfoAt, 3)] },
+      { key: 'promo', name: tt('Разовая акция'), description: tt('Национальный КАМ → кантри-менеджер при инвестициях от {p0}.', { p0: ctrlLabel }), def: false, tolInv: 0, tolTurn: 0,
+        steps: [{ ...nat(), deadline_days: 2 }, cm(ctrlAt, 3)] },
+      { key: 'default', name: tt('По умолчанию'), description: tt('Для типов без отдельного правила: согласует национальный КАМ.'), def: true, tolInv: 0, tolTurn: 0,
+        steps: [nat()] },
+    ];
+  }
   const templates: RouteTemplateSeed[] = [
     { key: 'annual', name: tt('Годовые условия'), description: tt('Руководитель КАМ → национальный руководитель → финансовый директор при инвестициях от {p0}.', { p0: cfoLabel }), def: false, tolInv: 2, tolTurn: 5,
       steps: [
@@ -969,7 +1034,7 @@ function routeTemplates(roleIds: Record<string, string>, scale: number, sign: st
 async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string, string>; typeIds: Record<string, string>; userIds: Record<string, string>; today: string;
   market: DemoMarket; scale: number; sign: string; show?: boolean }) {
   const day = (offset: number) => new Date(Date.parse(o.today + 'T00:00:00Z') + offset * 86400_000).toISOString().slice(0, 10);
-  const templates = routeTemplates(o.roleIds, o.scale, o.sign, Boolean(o.show));
+  const templates = routeTemplates(o.roleIds, o.scale, o.sign, Boolean(o.show), Boolean(o.market.countryRoutes));
   // Штатные маршруты в том виде, как их мог создать генератор: при любом рынке и валюте компании (до сброса её
   // страну и валюту могли сменить) и, при наполнении для показа, в обоих режимах. Такие маршруты повторное
   // наполнение приводит к текущим валюте и режиму, если администратор их не создавал и не правил.
@@ -980,7 +1045,7 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
   for (const market of Object.values(DEMO_MARKETS)) {
     for (const cur of Object.keys(PER_RUB) as Currency[]) {
       for (const show of o.show ? [false, true] : [false]) {
-        for (const t of routeTemplates(o.roleIds, market.scale * PER_RUB[cur], CURRENCY_SIGN[cur], show)) {
+        for (const t of [...routeTemplates(o.roleIds, market.scale * PER_RUB[cur], CURRENCY_SIGN[cur], show), ...routeTemplates(o.roleIds, market.scale * PER_RUB[cur], CURRENCY_SIGN[cur], show, true)]) {
           if (!standard.has(t.name)) standard.set(t.name, new Set());
           standard.get(t.name)!.add(sig(t));
         }
@@ -1012,7 +1077,8 @@ async function seedRoutes(tx: Tx, o: { clientId: string; roleIds: Record<string,
       [o.clientId, ids[t.key], t.name, t.description, t.def, JSON.stringify(t.steps), t.tolInv, t.tolTurn]);
   }
   // Тип → шаблон. Дополнительные условия (допсоглашение посреди года) идут по пути годовых условий: от порога — финансовый директор.
-  for (const [priority, typeKey, templateKey] of [[10, 'annual', 'annual'], [15, 'extra', 'annual'], [20, 'promo', 'promo']] as const) {
+  for (const [priority, typeKey, templateKey] of [[10, 'annual', 'annual'], [12, 'cycle', 'annual'], [15, 'extra', 'annual'], [20, 'promo', 'promo']] as const) {
+    if (!o.typeIds[typeKey]) continue;
     const has = (await tx.query('select 1 from kam.route_rule where client_id=$1 and campaign_type_id=$2', [o.clientId, o.typeIds[typeKey]])).rowCount;
     if (!has) {
       await tx.query('insert into kam.route_rule(client_id, id, priority, template_id, campaign_type_id) values ($1,$2,$3,$4,$5)',
