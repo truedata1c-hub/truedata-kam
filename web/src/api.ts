@@ -1,4 +1,4 @@
-import { tt } from './i18n';
+import { locale, tt } from './i18n';
 // Клиент API модуля: сессия в cookie, Idempotency-Key на каждую команду, If-Match для кампании.
 
 export class ApiError extends Error {
@@ -15,7 +15,8 @@ let onUnauthorized = () => {};
 export function setUnauthorizedHandler(fn: () => void) { onUnauthorized = fn; }
 
 async function request<T>(method: string, path: string, o: Options & { form?: FormData } = {}): Promise<ApiResponse<T>> {
-  const headers: Record<string, string> = { accept: 'application/json' };
+  // Язык интерфейса — серверу для ответов вне компании: ошибки входа, платформа (v0.10.3).
+  const headers: Record<string, string> = { accept: 'application/json', 'x-kam-locale': locale.value };
   if (o.body !== undefined && !o.form) headers['content-type'] = 'application/json';
   if (method !== 'GET') headers['idempotency-key'] = crypto.randomUUID();
   if (o.ifMatch) headers['if-match'] = o.ifMatch;

@@ -88,6 +88,8 @@ export interface Call {
   query?: Record<string, string>;
   /** Адрес запроса (компании бренда OMNI открываются только на его адресе). */
   host?: string;
+  /** Язык интерфейса (заголовок x-kam-locale). */
+  locale?: 'ru' | 'en';
 }
 
 export function api(env: TestEnv) {
@@ -97,6 +99,7 @@ export function api(env: TestEnv) {
     if (o.as) headers.authorization = `Bearer ${env.tokens[o.as] ?? (await env.login(o.as))}`;
     if (o.ifMatch) headers['if-match'] = o.ifMatch;
     if (o.host) headers.host = o.host;
+    if (o.locale) headers['x-kam-locale'] = o.locale;
     if (method !== 'GET' && o.key !== null) headers['idempotency-key'] = o.key ?? randomUUID();
     const qs = o.query ? '?' + new URLSearchParams(o.query).toString() : '';
     const res = await env.app.inject({ method, url: path + qs, headers, payload: o.body as object | undefined });

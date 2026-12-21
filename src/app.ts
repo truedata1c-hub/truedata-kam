@@ -76,7 +76,13 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.addHook('onRequest', (_req, _reply, done) => enterRequest(done));
   app.addHook('preHandler', async (req) => {
     const clientId = (req.params as { clientId?: string } | undefined)?.clientId;
-    if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId)) return;
+    if (!clientId || !/^[0-9a-f-]{36}$/i.test(clientId)) {
+      // Вне компании (вход, /me, платформа) язык ещё не известен серверу: берётся язык интерфейса из заголовка
+      // x-kam-locale (v0.10.3). Иначе ошибка входа на английской странице приходила по-русски.
+      const ui = req.headers['x-kam-locale'];
+      if (ui === 'en' || ui === 'ru') setRequestLocale(ui);
+      return;
+    }
     const hit = clientLocaleCache.get(clientId);
     if (hit && Date.now() - hit.at < 10_000) { setRequestLocale(hit.locale); return; }
     const r = (await opts.db.query<{ locale: Locale }>('select locale from kam.client where id=$1', [clientId])).rows[0];

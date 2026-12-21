@@ -80,6 +80,15 @@ test('v0.10.0: компания Украины — гривна, Киев, ЄД�
   assert.deepEqual(en.regions, ['Kyiv City', 'Lviv Oblast']);
 });
 
+test('v0.10.3: ошибка входа — на языке интерфейса, до выбора компании', async () => {
+  const bad = { email: 'nobody@example.test', password: 'wrong-pass-12345' };
+  const en = await call('/api/kam/v1/auth/login', { body: bad, locale: 'en' });
+  assert.equal(en.status, 401);
+  assert.equal(en.json.error.message, 'Incorrect email or password.');
+  const ru = await call('/api/kam/v1/auth/login', { body: bad });
+  assert.equal(ru.json.error.message, 'Неверный адрес или пароль.');
+});
+
 test('v0.10.0: часовой пояс компании — свой пул соединений, «сегодня» по поясу компании', async () => {
   const kz = await call(`${P}/companies`, { as: ROOT, body: { code: 'SOPHARMA_KZ', name: 'Sopharma Kazakhstan', country: 'KZ', locale: 'en', ...OMNI, admin_email: 'kz.admin@sopharma.test', admin_name: 'KZ Admin' } });
   assert.equal(kz.status, 201, kz.body);
