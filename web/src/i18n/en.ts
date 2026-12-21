@@ -1531,4 +1531,10 @@ export const EN: Record<string, string> = {
   "Добавить год": "Add year",
   "Курс евро": "Euro rate",
   "ЄДРПОУ / РНОКПП": "EDRPOU / RNOKPP",
+  // Переключатели вариантов (21.12.2026).
+  "Без сравнения": "No comparison",
+  "Компании модуля, их администраторы и способ входа. Данные компании видны только сотрудникам с ролью в ней — в том числе администратору {company}.": "Companies in the module, their administrators and sign-in method. Company data is visible only to employees with a role in it — including the {company} administrator.",
+  "Как код компании в платформе {company}, например DEMO_KZ. Хранится заглавными буквами, после создания не меняется.": "As the company code in the {company} platform, for example DEMO_KZ. Stored in capitals and cannot be changed after creation.",
+  "Новая учётная запись привяжется по почте при первом входе из платформы. Сотрудника другой компании модуля подключает только администратор {company}.": "A new account will be linked by email on first sign-in from the platform. Only a {company} administrator connects an employee of another company in the module.",
+  "Юрлицо {company}, от имени которого продаём.": "The {company} legal entity on whose behalf we sell.",
 };

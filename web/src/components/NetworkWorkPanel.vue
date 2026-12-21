@@ -88,9 +88,7 @@
             <div class="full"><label class="fieldLabel">{{ tt('Контакт') }}</label><TdSelect v-model="act.contact_id" :options="contactOptions" clearable :placeholder="tt('Без контакта')" :aria-label="tt('Контакт')" style="width: 100%" /></div>
             <div class="full"><label class="fieldLabel" for="ac-p">{{ tt('Цель') }}</label><q-input for="ac-p" v-model="act.purpose" type="textarea" autogrow outlined dense maxlength="1000" hide-bottom-space :aria-label="tt('Цель')" :error="err.field === 'purpose'" /></div>
             <div class="full"><label class="fieldLabel">{{ tt('Статус') }}</label>
-              <div class="tdTabs small" role="radiogroup" :aria-label="tt('Статус')">
-                <button v-for="s in ['PLANNED', 'DONE', 'CANCELLED']" :key="s" role="radio" :aria-checked="act.status === s" :class="{ active: act.status === s }" @click="act.status = s">{{ STATUS[s]!.label }}</button>
-              </div></div>
+              <TdSeg v-model="act.status" :aria-label="tt('Статус')" :options="['PLANNED', 'DONE', 'CANCELLED'].map((v) => ({ value: v, label: STATUS[v]!.label }))" /></div>
             <div v-if="act.status === 'DONE'" class="full"><label class="fieldLabel" for="ac-o">{{ tt('Итог') }}<span class="req">*</span></label><q-input for="ac-o" v-model="act.outcome" type="textarea" autogrow outlined dense maxlength="2000" hide-bottom-space :aria-label="tt('Итог')" :error="err.field === 'outcome'" /></div>
           </div>
           <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
@@ -129,6 +127,7 @@ import { base } from '../store';
 import { useCommand } from '../command';
 import { fmtTime } from '../format';
 import Icon from './Icon.vue';
+import TdSeg from './TdSeg.vue';
 import TdTime from './TdTime.vue';
 import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';

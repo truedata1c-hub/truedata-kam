@@ -20,10 +20,8 @@
 
     <div v-if="tab === 'sent'" class="panel" style="margin-bottom: 12px">
       <div class="panelHead">
-        <div class="tdTabs small" role="group" :aria-label="tt('Какие показать')">
-          <button :class="{ active: sentScope === 'active' }" :aria-pressed="sentScope === 'active'" @click="sentScope = 'active'">{{ tt('На согласовании · {p0}', { p0: tabs?.sent_active ?? 0 }) }}</button>
-          <button :class="{ active: sentScope === 'all' }" :aria-pressed="sentScope === 'all'" @click="sentScope = 'all'">{{ tt('Все') }}</button>
-        </div>
+        <TdSeg v-model="sentScope" :aria-label="tt('Какие показать')"
+          :options="[{ value: 'active', label: tt('На согласовании · {p0}', { p0: tabs?.sent_active ?? 0 }) }, { value: 'all', label: tt('Все') }]" />
       </div>
       <q-table class="tdTable" flat row-key="approval_id" :rows="sent" :columns="sentColumns" :loading="loading" :pagination="{ rowsPerPage: 50 }"
                @row-click="(_e: unknown, r: Sent) => goFocus(r.campaign_id, 'approval')">
@@ -99,6 +97,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { api } from '../api';
 import { base, coveredBy, goFocus, announceTitle } from '../store';
 import Icon from '../components/Icon.vue';
+import TdSeg from '../components/TdSeg.vue';
 import { campaignNo, fmtDate, fmtRoi, fmtShort, fmtTime, yearOf } from '../format';
 import SubstitutionsPanel from '../components/SubstitutionsPanel.vue';
 

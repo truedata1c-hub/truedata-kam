@@ -181,10 +181,8 @@
       <div v-if="d.concessions?.by_network.length" class="panel" style="margin-top: 12px">
         <div class="panelHead"><div class="panelTitle">{{ tt('Уступки сети') }}</div>
           <div class="spacer" /><span class="note">{{ tt('первое наше предложение → согласованная версия, по кампании целиком') }}</span>
-          <div class="tdTabs small" role="tablist" :aria-label="tt('Разрез')" style="margin-left: 12px">
-            <button role="tab" :class="{ active: consBy === 'network' }" @click="consBy = 'network'">{{ tt('По сетям') }}</button>
-            <button role="tab" :class="{ active: consBy === 'owner' }" @click="consBy = 'owner'">{{ tt('По КАМ') }}</button>
-          </div></div>
+          <TdSeg v-model="consBy" :aria-label="tt('Разрез')" style="margin-left: 12px"
+            :options="[{ value: 'network', label: tt('По сетям') }, { value: 'owner', label: tt('По КАМ') }]" /></div>
         <div class="panelBody">
           <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
             <table class="miniTable">
@@ -242,6 +240,7 @@ import { api } from '../api';
 import { base, go, state, announceTitle, useMoneyYear } from '../store';
 import { STAGE_LABEL, fmtRoi, fmtShort, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
+import TdSeg from '../components/TdSeg.vue';
 import TdSelect from '../components/TdSelect.vue';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

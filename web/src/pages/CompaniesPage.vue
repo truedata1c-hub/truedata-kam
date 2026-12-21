@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">{{ tt('Компании') }}</div>
-        <div class="note">{{ tt('Компании модуля, их администраторы и способ входа. Данные компании видны только сотрудникам с ролью в ней — в том числе администратору TrueData.') }}</div>
+        <div class="note">{{ tt('Компании модуля, их администраторы и способ входа. Данные компании видны только сотрудникам с ролью в ней — в том числе администратору {company}.', { company: state.brand.company }) }}</div>
       </div>
       <button class="tdBtn primary" @click="openNew"><Icon id="plus" :size="15" /><span>{{ tt('Новая компания') }}</span></button>
     </div>
@@ -38,7 +38,7 @@
           <div class="formGrid">
             <div><label class="fieldLabel" for="co-code">{{ tt('Код') }}<span class="req">*</span></label>
               <q-input for="co-code" v-model="creating.code" outlined dense maxlength="32" :aria-label="tt('Код')" hide-bottom-space autofocus :error="err.field === 'code'" />
-              <div class="fieldHint">{{ tt('Как код компании в платформе TrueData, например DEMO_KZ. Хранится заглавными буквами, после создания не меняется.') }}</div></div>
+              <div class="fieldHint">{{ tt('Как код компании в платформе {company}, например DEMO_KZ. Хранится заглавными буквами, после создания не меняется.', { company: state.brand.company }) }}</div></div>
             <div><label class="fieldLabel" for="co-name">{{ tt('Название') }}<span class="req">*</span></label>
               <q-input for="co-name" v-model="creating.name" outlined dense maxlength="250" :aria-label="tt('Название')" hide-bottom-space :error="err.field === 'name'" /></div>
             <CompanyFields :form="creating" :sellers="sellers" :err="err" />
@@ -91,7 +91,7 @@
               </tbody>
             </table>
             <div class="sectionLabel">{{ tt('Подключить учётную запись') }}</div>
-            <div class="note" style="margin-bottom: 8px">{{ tt('Новая учётная запись привяжется по почте при первом входе из платформы. Сотрудника другой компании модуля подключает только администратор TrueData.') }}</div>
+            <div class="note" style="margin-bottom: 8px">{{ tt('Новая учётная запись привяжется по почте при первом входе из платформы. Сотрудника другой компании модуля подключает только администратор {company}.', { company: state.brand.company }) }}</div>
             <div class="formGrid">
               <div><label class="fieldLabel" for="cm-e">{{ tt('Почта') }}<span class="req">*</span></label><q-input for="cm-e" v-model="member.email" type="email" outlined dense :aria-label="tt('Почта')" hide-bottom-space :error="err.field === 'email'" /></div>
               <div><label class="fieldLabel" for="cm-n">{{ tt('Имя') }}</label><q-input for="cm-n" v-model="member.display_name" outlined dense maxlength="120" :aria-label="tt('Имя')" hide-bottom-space :error="err.field === 'display_name'" /></div>
@@ -220,7 +220,7 @@ import { tt } from '../i18n';
 import { computed, defineComponent, h, onMounted, reactive, ref, watch, type PropType } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { announceTitle } from '../store';
+import { announceTitle, state } from '../store';
 import { useCommand } from '../command';
 import { fmtDate, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
@@ -314,7 +314,7 @@ const CompanyFields = defineComponent({
           }),
           'onInputValue': (v: string) => { f.seller_entity = v; },
           'onUpdate:modelValue': (v: unknown) => { f.seller_entity = String(v ?? ''); },
-        }), tt('Юрлицо TrueData, от имени которого продаём.'), true),
+        }), tt('Юрлицо {company}, от имени которого продаём.', { company: state.brand.company }), true),
         field(tt('Способ входа'), sel('login_mode', [{ value: 'PLATFORM', label: LOGIN_LABEL.PLATFORM }, { value: 'PLATFORM_AND_PASSWORD', label: LOGIN_LABEL.PLATFORM_AND_PASSWORD }], tt('Способ входа')),
           f.login_mode === 'PLATFORM' ? tt('Пароль модуля не открывает компанию; временные пароли не выдаются.') : tt('Для демо, внутренних проверок и клиентов без платформы.')),
         field(tt('Язык модуля'), sel('locale', [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }], tt('Язык модуля')),

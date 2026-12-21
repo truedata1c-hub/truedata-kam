@@ -126,6 +126,25 @@ body .q-body--prevent-scroll { overflow: hidden; }
 .tdTabs button.active { background: var(--active); color: var(--muted); }
 .tdTabs button:focus { outline: none; }
 
+/* Переключатель вариантов (сегменты, компонент TdSeg; решение Сергея 21.12.2026): один выбор из 2–4 коротких
+   вариантов, все видны сразу — показатель, единица, уровень, сравнение, валюта показа. Вкладки .tdTabs — только для
+   смены содержимого страницы или панели. Серая дорожка, выбранный вариант — белый бегунок, переезжает при выборе;
+   без выбора (смешанное состояние) бегунка нет. */
+.tdSeg { position: relative; display: inline-flex; align-items: stretch; height: 30px; padding: 2px; border-radius: 8px;
+  background: var(--head); flex: none; vertical-align: middle; }
+.tdSeg.small { height: 26px; }
+.tdSegThumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 6px; background: #fff;
+  border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(16, 24, 40, 0.06); pointer-events: none; }
+.tdSeg.ready .tdSegThumb { transition: transform 0.18s ease, width 0.18s ease; }
+.tdSeg button { position: relative; z-index: 1; border: 0; background: transparent; color: var(--muted); font: inherit;
+  font-size: 12px; line-height: 18px; font-weight: 500; padding: 0 12px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.tdSeg.small button { padding: 0 9px; }
+.tdSeg button:hover:not(.on) { color: var(--text); }
+.tdSeg button.on { color: var(--ink); }
+.tdSeg button:focus { outline: none; }
+.tdSeg button:focus-visible:not(.on) { background: var(--hover); }
+@media (prefers-reduced-motion: reduce) { .tdSeg.ready .tdSegThumb { transition: none; } }
+
 /* Панели */
 .panel { border: 1px solid var(--line); border-radius: 9px; background: #fff; }
 .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

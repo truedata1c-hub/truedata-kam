@@ -1,28 +1,16 @@
 <template>
   <!-- Вариант А (решение Сергея 15.12.2026): бренды свёрнуты, SKU раскрываются; сравнение — переключателем, итог факта —
        отдельными колонками. При «Сравнить с: факт» под каждой ячейкой периода — факт того же квартала прошлого года
-       у бренда, SKU и строк «Нет в предложении» (v0.9.3, решение Сергея 15.12.2026); при «Не сравнивать» — одно число. -->
-  <!-- Одна строка управления над таблицей (решение Сергея 15.12.2026): показатель — кнопками, уровень и сравнение —
-       списками; шапка блока остаётся за «Версия / Сравнение версий». -->
+       у бренда, SKU и строк «Нет в предложении» (v0.9.3, решение Сергея 15.12.2026); при «Без сравнения» — одно число. -->
+  <!-- Все выборы — переключателями вариантов TdSeg (решение Сергея 21.12.2026): показатель, единица оборота, уровень,
+       сравнение; все варианты видны сразу, выбор в один клик. -->
   <div class="tableTools bdTools">
-    <div class="tdTabs small" role="tablist" :aria-label="tt('Показатель')">
-      <template v-for="m in metrics" :key="m.key">
-        <button role="tab" :class="{ active: isActive(m.key) }" @click="pick(m.key)">{{ m.label }}</button>
-        <!-- Оборот — один показатель в двух единицах (решение Сергея 16.12.2026): единица — сразу при «Обороте»,
-             в кампаниях с упаковками и пока выбран оборот. -->
-        <span v-if="m.key === 'turnover' && hasQty && isActive('turnover')" class="unitSeg" role="group" :aria-label="tt('Единица оборота')">
-          <button type="button" :class="{ on: metric === 'turnover' }" :aria-pressed="metric === 'turnover'" @click="setUnit('turnover')">{{ sign }}</button>
-          <button type="button" :class="{ on: metric === 'qty' }" :aria-pressed="metric === 'qty'" @click="setUnit('qty')">{{ tt('уп.') }}</button>
-        </span>
-      </template>
-    </div>
+    <TdSeg :model-value="mainMetric" :options="metricOptions" :aria-label="tt('Показатель')" @update:model-value="(v) => pick(v as BreakdownMetric)" />
+    <TdSeg v-if="hasQty && isActive('turnover')" :model-value="metric" :options="unitOptions" :aria-label="tt('Единица оборота')" @update:model-value="(v) => setUnit(v as 'turnover' | 'qty')" />
     <div class="spacer" />
-    <template v-if="hasSkus">
-      <span class="note">{{ tt('Уровень') }}</span>
-      <TdSelect :model-value="allOpen ? 'SKU' : 'BRAND'" :options="levelOptions" :aria-label="tt('Уровень')" @update:model-value="(v: unknown) => setAll(v === 'SKU')" />
-    </template>
-    <span class="note">{{ tt('Сравнить с') }}</span>
-    <TdSelect v-model="cmp" :options="cmpOptions" :aria-label="tt('Сравнить с')" />
+    <!-- Часть брендов раскрыта вручную — ни «Бренды», ни «SKU» не выбраны; клик раскрывает или сворачивает все. -->
+    <TdSeg v-if="hasSkus" :model-value="level" :options="levelOptions" :aria-label="tt('Уровень')" @update:model-value="(v) => setAll(v === 'SKU')" />
+    <TdSeg v-model="cmp" :options="cmpOptions" :aria-label="tt('Сравнить с')" />
   </div>
   <!-- Широкая таблица прокручивается вбок: «Бренд» закреплён, тень у правого края — признак, что справа есть ещё столбцы. -->
   <div class="bdOuter">
@@ -142,7 +130,7 @@ import type { Money, Period, PositionMoney, PriorSkuView, PriorView, Version, Ve
 import { HIGHLIGHT, deltaPct, explainHighlights, fmtDelta, fmtRoi, fmtThousands, plural, roiOfMoney } from '../format';
 import { money } from '../store';
 import Icon from './Icon.vue';
-import TdSelect from './TdSelect.vue';
+import TdSeg from './TdSeg.vue';
 import WarnPill from './WarnPill.vue';
 
 export type BreakdownMetric = 'investment' | 'turnover' | 'roi' | 'qty';
@@ -154,6 +142,9 @@ watch(() => props.hasQty, (q) => { volUnit.value = q ? 'qty' : 'turnover'; });
 const isActive = (k: BreakdownMetric) => props.metric === k || (k === 'turnover' && props.metric === 'qty');
 function pick(k: BreakdownMetric) { emit('update:metric', k === 'turnover' && props.hasQty ? volUnit.value : k); }
 function setUnit(u: 'turnover' | 'qty') { volUnit.value = u; emit('update:metric', u); }
+const mainMetric = computed(() => (props.metric === 'qty' ? 'turnover' : props.metric));
+const metricOptions = computed(() => props.metrics.map((m) => ({ value: m.key, label: m.label })));
+const unitOptions = computed(() => [{ value: 'turnover' as BreakdownMetric, label: props.sign }, { value: 'qty' as BreakdownMetric, label: tt('уп.') }]);
 const nfMoney = new Intl.NumberFormat(intlLocale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nfInt = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 });
 const nfPct = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
@@ -170,12 +161,13 @@ const isOpen = (b: VersionBrand) => !!b.skus?.length && open.has(keyOf(b));
 function toggle(b: VersionBrand) { if (!b.skus?.length) return; const k = keyOf(b); if (open.has(k)) open.delete(k); else open.add(k); }
 const allOpen = computed(() => hasSkus.value && props.version.brands.filter((b) => b.skus?.length).every((b) => open.has(keyOf(b))));
 function setAll(v: boolean) { open.clear(); if (v) for (const b of props.version.brands) if (b.skus?.length) open.add(keyOf(b)); }
+const level = computed<'BRAND' | 'SKU' | null>(() => (allOpen.value ? 'SKU' : open.size === 0 ? 'BRAND' : null));
 
 // Сравнение: факт прошлого периода (по умолчанию — на нём держатся предупреждения), прошлая версия или ничего.
 // «Версия N-1» не здесь: для сравнения версий есть вкладка «Сравнение версий» (ревью 15.12.2026).
 const cmp = ref<'prior' | 'none'>('prior');
-const levelOptions = [{ value: 'BRAND', label: tt('Бренды') }, { value: 'SKU', label: 'SKU' }];
-const cmpOptions = computed(() => [{ value: 'prior', label: priorTitle.value }, { value: 'none', label: tt('Не сравнивать') }]);
+const levelOptions: { value: 'BRAND' | 'SKU' | null; label: string }[] = [{ value: 'BRAND', label: tt('Бренды') }, { value: 'SKU', label: 'SKU' }];
+const cmpOptions = computed(() => [{ value: 'prior' as const, label: priorTitle.value }, { value: 'none' as const, label: tt('Без сравнения') }]);
 /** Единица — в заголовке «Итого» (copy.md): деньги в тысячах валюты кампании, упаковки — штуки, ROI — без единицы. */
 const unit = computed(() => (props.metric === 'qty' ? tt('уп.') : props.metric === 'roi' ? '' : tt('тыс. {sign}', { sign: props.sign })));
 const showPct = computed(() => props.version.profile?.invest === 'PCT');
@@ -298,13 +290,8 @@ function detailOf(b: { total: Money; prior: PriorView | null; compare?: Money | 
 </script>
 
 <style scoped>
-.bdTools { margin: 0 0 8px; }
+.bdTools { margin: 0 0 8px; gap: 8px; flex-wrap: wrap; }
 .bdTools .spacer { flex: 1; }
-.bdTools .unitSeg { display: inline-flex; align-items: center; margin: 0 6px 0 2px; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; height: 24px; }
-.bdTools .unitSeg button { border: 0; background: #fff; color: var(--muted); font: inherit; font-size: 12px; padding: 0 8px; height: 100%; cursor: pointer; }
-.bdTools .unitSeg button + button { border-left: 1px solid var(--line); }
-.bdTools .unitSeg button.on { background: var(--hover); color: var(--ink); font-weight: 500; }
-.bdTools .unitSeg button:focus-visible { outline: none; background: var(--hover); }
 .bdOuter { position: relative; }
 .breakdown { overflow-x: auto; }
 .edgeShadow { position: absolute; top: 1px; right: 1px; bottom: 1px; width: 24px; pointer-events: none; border-radius: 0 8px 8px 0;

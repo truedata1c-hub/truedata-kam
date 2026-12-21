@@ -37,6 +37,9 @@ test('единые элементы: без браузерных списков,
     [/<input(?![^>]*(visuallyHidden|\bhidden\b))[^>]*type="file"/, 'видимое браузерное поле файла — кнопка «Выбрать файл» со скрытым полем'],
     [/outline:\s*\d+px/, 'рамка фокуса — фокус показывается фоном'],
     [/class="tabs"/, 'свои вкладки — .tdTabs или .subTabs'],
+    // Выбор из вариантов — TdSeg (решение Сергея 21.12.2026); вкладки .tdTabs — только смена содержимого.
+    [/class="tdTabs[^"]*"[^>]*role="(radiogroup|group)"/, 'выбор варианта вкладками — TdSeg'],
+    [/class="(unitSeg|curSeg|seg)"/, 'свой переключатель вариантов — TdSeg'],
   ], moduleFiles.filter((f) => !f.endsWith('TdSelect.vue'))), []);
 });
 
