@@ -41,7 +41,7 @@
               <div class="fieldHint">{{ tt('Как код компании в платформе {company}, например DEMO_KZ. Хранится заглавными буквами, после создания не меняется.', { company: state.brand.company }) }}</div></div>
             <div><label class="fieldLabel" for="co-name">{{ tt('Название') }}<span class="req">*</span></label>
               <q-input for="co-name" v-model="creating.name" outlined dense maxlength="250" :aria-label="tt('Название')" hide-bottom-space :error="err.field === 'name'" /></div>
-            <CompanyFields :form="creating" :sellers="sellers" :err="err" />
+            <CompanyFields :form="creating" :sellers="sellers" :err="err" creating />
             <div class="full sectionLabel">{{ tt('Первый администратор компании') }}</div>
             <div><label class="fieldLabel" for="co-ae">{{ tt('Почта') }}<span class="req">*</span></label>
               <q-input for="co-ae" v-model="creating.admin_email" type="email" outlined dense :aria-label="tt('Почта администратора')" hide-bottom-space :error="err.field === 'email'" /></div>
@@ -69,6 +69,13 @@
           <button v-for="t in cardTabs" :key="t.key" role="tab" :class="{ active: tab === t.key }" :aria-selected="tab === t.key" @click="tab = t.key">{{ t.label }}</button>
         </div>
         <div class="dlgBody" style="padding-top: 14px">
+          <!-- Почему компании нет в списке справа вверху — по сохранённым данным (22.12.2026). -->
+          <div v-if="hiddenWhy(card).length" class="banner warn" style="margin-bottom: 12px">
+            <Icon id="alert-triangle" :size="15" />
+            <div style="flex: 1"><b>{{ tt('Компании нет в вашем списке справа вверху') }}</b>
+              <div v-for="w in hiddenWhy(card)" :key="w">{{ w }}</div></div>
+            <button v-if="!card.me_member" class="tdBtn compact" :disabled="busy" @click="joinMe">{{ tt('Подключить меня') }}</button>
+          </div>
 
           <form v-if="tab === 'main'" @submit.prevent="saveCard">
             <div class="formGrid">
@@ -220,7 +227,7 @@ import { tt } from '../i18n';
 import { computed, defineComponent, h, onMounted, reactive, ref, watch, type PropType } from 'vue';
 import { useQuasar } from 'quasar';
 import { api } from '../api';
-import { announceTitle, state } from '../store';
+import { announceTitle, refreshMe, state } from '../store';
 import { useCommand } from '../command';
 import { fmtDate, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
@@ -274,7 +281,7 @@ const EVENT_LABEL: Record<string, string> = {
 // Общие поля карточки и формы создания: страна, валюта, бренд, юрлицо-продавец, способ входа, демо.
 const CompanyFields = defineComponent({
   props: { form: { type: Object as PropType<Form>, required: true }, sellers: { type: Array as PropType<{ brand: BrandCode; seller_entity: string }[]>, required: true },
-    err: { type: Object as PropType<{ field: string | null }>, required: true }, lockedCurrency: Boolean },
+    err: { type: Object as PropType<{ field: string | null }>, required: true }, lockedCurrency: Boolean, creating: Boolean },
   setup(props) {
     const field = (label: string, control: unknown, hint?: string, req = false) => h('div', [
       h('label', { class: 'fieldLabel' }, [label, req ? h('span', { class: 'req' }, '*') : null]), control as never, hint ? h('div', { class: 'fieldHint' }, hint) : null]);
@@ -315,14 +322,27 @@ const CompanyFields = defineComponent({
           'onInputValue': (v: string) => { f.seller_entity = v; },
           'onUpdate:modelValue': (v: unknown) => { f.seller_entity = String(v ?? ''); },
         }), tt('Юрлицо {company}, от имени которого продаём.', { company: state.brand.company }), true),
-        field(tt('Способ входа'), sel('login_mode', [{ value: 'PLATFORM', label: LOGIN_LABEL.PLATFORM }, { value: 'PLATFORM_AND_PASSWORD', label: LOGIN_LABEL.PLATFORM_AND_PASSWORD }], tt('Способ входа')),
-          f.login_mode === 'PLATFORM' ? tt('Пароль модуля не открывает компанию; временные пароли не выдаются.') : tt('Для демо, внутренних проверок и клиентов без платформы.')),
         field(tt('Язык модуля'), sel('locale', [{ value: 'ru', label: 'Русский' }, { value: 'en', label: 'English' }], tt('Язык модуля')),
           tt('Интерфейс, письма и файлы Excel. Администратор компании может сменить язык в настройках.')),
         field(tt('Демо'), h('label', { class: ['choice', { on: f.demo }] }, [
-          h('input', { type: 'checkbox', checked: f.demo, onChange: (e: Event) => { f.demo = (e.target as HTMLInputElement).checked; } }),
+          h('input', { type: 'checkbox', checked: f.demo, onChange: (e: Event) => {
+            f.demo = (e.target as HTMLInputElement).checked;
+            // Новая демо-компания без входа по паролю бесполезна: на показ заходят по почте и паролю.
+            if (props.creating) f.login_mode = f.demo ? 'PLATFORM_AND_PASSWORD' : 'PLATFORM';
+          } }),
           h('span', [h('b', tt('Демонстрационная компания')), h('small', tt('Доступны наполнение и сброс демо-данных.'))]),
         ])),
+        // Способ входа — двумя вариантами с пояснением, а не списком (решение Сергея 22.12.2026): из одних названий разница не видна.
+        h('div', { class: 'full', role: 'radiogroup', 'aria-label': tt('Способ входа') }, [
+          h('label', { class: 'fieldLabel' }, [tt('Способ входа'), h('span', { class: 'req' }, '*')]),
+          h('div', { class: 'choiceGrid' }, ([
+            ['PLATFORM_AND_PASSWORD', tt('Сотрудники входят по почте и паролю на странице модуля или переходят из платформы {product}. Для демо, проверок и клиентов без платформы.', { product: state.brand.product })],
+            ['PLATFORM', tt('Сотрудники открывают модуль только из меню платформы {product}, пароля у модуля нет. Кто вошёл по почте и паролю, этой компании не увидит.', { product: state.brand.product })],
+          ] as [LoginMode, string][]).map(([value, hint]) => h('label', { class: ['choice', { on: f.login_mode === value }], key: value }, [
+            h('input', { type: 'radio', name: props.creating ? 'login-new' : 'login-card', value, checked: f.login_mode === value, onChange: () => { f.login_mode = value; } }),
+            h('span', [h('b', LOGIN_LABEL[value]), h('small', hint)]),
+          ]))),
+        ]),
         // Структура условий — сразу при создании (решение Сергея 14.12.2026): демо-данные и первые кампании идут в ней.
         h('div', { class: 'full sectionLabel' }, tt('Структура условий')),
         // Названия — решение Сергея 16.12.2026: «Детализация предложения»; «Оборот считаем в» — деньгах или упаковках.
@@ -350,18 +370,29 @@ const columns = [
   { name: 'size', label: tt('Состав'), field: 'campaigns', align: 'right' as const },
 ];
 
+/** Почему компания не открывается у вошедшего — те же условия, что при проверке сессии на сервере (auth.principalFromToken). */
+function hiddenWhy(c: CompanyRow): string[] {
+  const out: string[] = [];
+  if (c.disabled) out.push(tt('Компания отключена — снимите отметку на вкладке «Карточка».'));
+  if (c.brand !== state.brand.code) out.push(tt('Бренд публикации — {p0}: компания открывается только по адресу этого бренда.', { p0: BRAND_LABEL[c.brand] }));
+  if (c.login_mode === 'PLATFORM' && state.me?.via === 'PASSWORD') out.push(tt('Способ входа — «Только через платформу», а вы вошли по почте и паролю. Выберите «Платформа и пароль» на вкладке «Карточка».'));
+  if (!c.me_member) out.push(tt('Вы не подключены к компании.'));
+  return out;
+}
 async function load() {
   const r = await api.get<{ items: CompanyRow[]; sellers: { brand: BrandCode; seller_entity: string }[] }>('/platform/companies');
   rows.value = r.items;
   sellers.value = r.sellers;
   if (card.value) card.value = r.items.find((c) => c.id === card.value!.id) ?? null;
 }
+/** После изменений список компаний справа вверху обновляется сразу, без перезагрузки страницы. */
+async function reloadAll() { await load(); await refreshMe(); }
 
 // Создание
 const creating = ref<(Form & { code: string; admin_email: string; admin_name: string; temporary_password: boolean }) | null>(null);
 function openNew() {
   resetErr();
-  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', time_zone: 'Europe/Moscow', seller_entity: '', brand: 'TRUEDATA', demo: false, login_mode: 'PLATFORM', locale: 'ru', offer_rows: 'BRAND', offer_volume: 'MONEY', offer_invest: 'MONEY', admin_email: '', admin_name: '', temporary_password: false };
+  creating.value = { code: '', name: '', country: 'RU', currency: 'RUB', time_zone: 'Europe/Moscow', seller_entity: '', brand: state.brand.code, demo: false, login_mode: 'PLATFORM', locale: 'ru', offer_rows: 'BRAND', offer_volume: 'MONEY', offer_invest: 'MONEY', admin_email: '', admin_name: '', temporary_password: false };
 }
 const shownPassword = ref<{ email: string; password: string } | null>(null);
 async function create() {
@@ -371,7 +402,10 @@ async function create() {
   creating.value = null;
   $q.notify({ type: 'positive', message: tt('Компания создана') });
   if (r.data.admin.temporary_password) shownPassword.value = { email: r.data.admin.email, password: r.data.admin.temporary_password };
-  await load();
+  await reloadAll();
+  const made = rows.value.find((x) => x.id === r.data.id);
+  // Компания создана, но вошедшему не видна: сразу открывается карточка с причиной (если не показан временный пароль).
+  if (made && hiddenWhy(made).length && !shownPassword.value) await openCard(made);
 }
 
 // Карточка
@@ -403,7 +437,7 @@ async function openCard(c: CompanyRow) {
 }
 async function after(message: string, type: 'positive' | 'warning' = 'positive') {
   $q.notify({ type, message });
-  await load();
+  await reloadAll();
   if (card.value) events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: card.value.id })).items;
 }
 async function saveCard() {
@@ -411,6 +445,10 @@ async function saveCard() {
   const changed = Object.fromEntries(Object.entries(form).filter(([k, v]) => (c as unknown as Record<string, unknown>)[k] !== v && !(k === 'seller_entity' && !v && !c.seller_entity)));
   if (!Object.keys(changed).length) return;
   if (await run(() => api.patch(`/platform/companies/${c.id}`, changed))) await after(tt('Сохранено'));
+}
+async function joinMe() {
+  const r = await run(() => api.post(`/platform/companies/${card.value!.id}/members`, { email: state.me!.email, admin: true }));
+  if (r) await after(tt('Вы подключены как администратор компании'));
 }
 async function addMember() {
   const c = card.value!;
