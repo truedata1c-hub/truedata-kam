@@ -34,7 +34,7 @@ test('сценарий 2: новая роль в конструкторе сра
   env.tokens.dir = login.json().token;
   const me = (await call('/api/kam/v1/me', { as: 'dir' })).json;
   assert.deepEqual(me.companies[0].permissions, ['ANALYTICS', 'APPROVE']);
-  assert.equal((await call(`${C(env)}/campaigns`, { as: 'dir' })).json.items.length, 78, 'область «все сети»');
+  assert.equal((await call(`${C(env)}/campaigns`, { as: 'dir' })).json.items.length, 72, 'область «все сети»');
   const blocked = await call(`${C(env)}/campaigns`, { as: 'dir', body: {} });
   assert.equal(blocked.json.error.code, 'PASSWORD_CHANGE_REQUIRED');
 });

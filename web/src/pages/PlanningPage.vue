@@ -25,11 +25,14 @@
       <q-table class="tdTable planTable" flat row-key="network_id" :rows="rows" :columns="columns" :pagination="{ rowsPerPage: 0 }" hide-pagination :no-data-label="tt('Сетей по этому отбору нет')" @row-click="(_: unknown, r: PlanItem) => (open = r)">
         <template #body-cell-name="p"><q-td :props="p"><span style="font-weight: 500">{{ p.row.name }}</span><div class="cellSub">{{ sub(p.row) }}</div></q-td></template>
         <template #body-cell-turnover="p"><q-td :props="p">{{ p.row.turnover ? fmtShort(p.row.turnover, d.base_year) : '—' }}<div v-if="p.row.growth_pct !== null" class="cellSub">{{ signed(p.row.growth_pct) }}</div></q-td></template>
+        <template #body-cell-market_share_pct="p"><q-td :props="p">{{ pctText(p.row.market_share_pct) }}<div v-if="p.row.pharmacies !== null" class="cellSub">{{ tt('{p0} апт.', { p0: fmtInt(p.row.pharmacies) }) }}</div></q-td></template>
         <template #body-cell-share_turnover_pct="p"><q-td :props="p">
           <div v-if="p.row.turnover" class="shares"><div class="shareRow"><div class="shareTrack"><div class="shareBar" :style="{ width: w(p.row.share_turnover_pct) }" /></div><span>{{ pctText(p.row.share_turnover_pct) }}</span></div>
             <div class="shareRow"><div class="shareTrack"><div class="shareBar inv" :style="{ width: w(p.row.share_investment_pct) }" /></div><span>{{ pctText(p.row.share_investment_pct) }}</span></div></div><span v-else class="muted">—</span></q-td></template>
+        <template #body-cell-roi="p"><q-td :props="p">{{ fmtRoi(p.row.roi) }}<div v-if="p.row.execution_pct !== null" class="cellSub" :class="{ warnTone: d.execution_pct !== null && p.row.execution_pct < d.execution_pct }">{{ tt('план {p0}', { p0: pctText(p.row.execution_pct) }) }}</div></q-td></template>
         <template #body-cell-signals="p"><q-td :props="p">
           <div class="chips"><span v-for="s in (p.row as PlanItem).signals.slice(0, 2)" :key="s" class="pill" :class="SIGNAL[s]?.tone">{{ SIGNAL[s]?.label ?? s }}</span></div>
+          <div v-if="p.row.strong.length" class="cellSub">{{ tt('Сильна: {p0}', { p0: p.row.strong.join(', ') }) }}</div>
           <div v-if="p.row.gaps.length" class="cellSub">{{ tt('Не продаются: {p0}', { p0: p.row.gaps.join(', ') }) }}</div></q-td></template>
         <template #body-cell-campaigns="p"><q-td :props="p" @click.stop>
           <div v-for="c in (p.row as PlanItem).campaigns.slice(0, 2)" :key="c.id"><button type="button" class="campLink" @click="go('campaign', c.id)"><span class="pill" :class="STAGE_TONE[c.stage]">{{ STAGE_SHORT[c.stage] }}</span><span class="campTitle">{{ c.title }}</span></button></div>
@@ -37,14 +40,16 @@
           <button v-if="!p.row.campaigns.length && canCreate(p.row)" type="button" class="tdBtn compact" @click="create(p.row)"><Icon id="plus" :size="14" />{{ tt('Создать кампанию') }}</button>
           <span v-else-if="!p.row.campaigns.length" class="muted">—</span></q-td></template>
       </q-table>
-      <div class="note" style="margin-top: 8px"><span class="key"><span class="swatch" />{{ tt('доля в обороте') }}</span><span class="key"><span class="swatch inv" />{{ tt('доля в инвестициях') }}</span>{{ tt('Доли — среди сетей, которые вы видите. Подсказка появляется, если доли расходятся на {p0} % и больше.', { p0: d.imbalance_pct }) }}</div>
+      <div class="note" style="margin-top: 8px"><span class="key"><span class="swatch" />{{ tt('доля в обороте') }}</span><span class="key"><span class="swatch inv" />{{ tt('доля в инвестициях') }}</span>{{ tt('Доли — среди сетей, которые вы видите. Подсказка появляется, если доли расходятся на {p0} % и больше.', { p0: d.imbalance_pct }) }}
+        <div v-if="d.market">{{ tt('«Потенциал роста» — доля сети в вашем обороте хотя бы на четверть меньше её доли на рынке, среди сетей, которые вы видите. Рынок {p0}, источник: {p1}', { p0: d.market.year, p1: d.market.source ?? '—' }) }}</div></div>
     </template>
 
     <q-dialog v-if="open" :model-value="true" @hide="open = null">
-      <div class="q-card tdDialog wide">
+      <div class="q-card tdDialog wide planDialog">
         <div class="dlgHead"><div><div class="dlgTitle">{{ open.name }}</div><div class="dlgSub">{{ sub(open) }}</div></div><div class="spacer" /><button v-close-popup class="iconBtn" :aria-label="tt('Закрыть')"><Icon id="x-close" :size="18" /></button></div>
         <div class="dlgBody" style="padding-top: 14px">
           <div class="chips" style="margin-bottom: 12px"><span v-for="s in open.signals" :key="s" class="pill" :class="SIGNAL[s]?.tone">{{ SIGNAL[s]?.label ?? s }}</span></div>
+          <div v-if="open.signals.includes('UNDERWEIGHT')" style="margin-bottom: 12px">{{ tt('Среди ваших сетей на неё приходится {p0} рынка, но только {p1} вашего оборота.', { p0: pctText(open.market_scope_pct), p1: pctText(open.turnover_scope_pct) }) }}</div>
           <NetworkProfile :url="`/networks/${open.network_id}/profile?year=${year}`" />
         </div>
         <div class="dlgFoot"><button v-close-popup class="tdBtn">{{ tt('Закрыть') }}</button><button v-if="canCreate(open)" class="tdBtn primary" @click="create(open)">{{ tt('Создать кампанию') }}</button></div>
@@ -61,7 +66,7 @@ import { tt } from '../i18n';
 import { api } from '../api';
 import { announceTitle, base, cur, go, state, useMoneyYear } from '../store';
 import { STAGE_SHORT, STAGE_TONE, fmtRoi, fmtShort, plural } from '../format';
-import { type PlanItem, type Planning, SIGNAL, incText, pctText, quartersText, signed, suggestedGoal } from '../planning';
+import { type PlanItem, type Planning, SIGNAL, fmtInt, incText, pctText, quartersText, signed, suggestedGoal } from '../planning';
 import Icon from '../components/Icon.vue';
 import NetworkProfile from '../components/NetworkProfile.vue';
 import NewCampaignDialog from '../components/NewCampaignDialog.vue';
@@ -93,9 +98,9 @@ const num = (a: number | null, b: number | null) => (a ?? -Infinity) - (b ?? -In
 const columns = computed(() => [
   { name: 'name', label: tt('Сеть'), field: 'name', align: 'left' as const, sortable: true },
   { name: 'turnover', label: tt('Оборот'), field: 'turnover', align: 'right' as const, classes: 'nw', sortable: true },
-  { name: 'share_turnover_pct', label: tt('Оборот и инвестиции, доля'), field: 'share_turnover_pct', align: 'left' as const, headerStyle: 'width: 170px' },
-  { name: 'roi', label: 'ROI', field: 'roi', align: 'right' as const, sortable: true, sort: num, format: (v: number | null) => fmtRoi(v) },
-  { name: 'execution_pct', label: tt('Вып. плана'), field: 'execution_pct', align: 'right' as const, sortable: true, sort: num, format: (v: number | null) => pctText(v) },
+  ...(d.value?.market ? [{ name: 'market_share_pct', label: tt('Доля рынка'), field: 'market_share_pct', align: 'right' as const, classes: 'nw', sortable: true, sort: num }] : []),
+  { name: 'share_turnover_pct', label: tt('Оборот и инвестиции, доля'), field: 'share_turnover_pct', align: 'left' as const, headerStyle: 'width: 150px' },
+  { name: 'roi', label: tt('ROI и план'), field: 'roi', align: 'right' as const, classes: 'nw', sortable: true, sort: num },
   { name: 'increment', label: tt('Отдача прироста, {sign}', { sign: cur.value.local }), field: 'increment', align: 'right' as const, sortable: true, sort: num, format: (v: number | null) => incText(v) },
   { name: 'signals', label: tt('На что смотреть'), field: 'signals', align: 'left' as const },
   { name: 'campaigns', label: tt('Кампании {p0}', { p0: year.value }), field: 'campaigns', align: 'left' as const },
@@ -120,7 +125,7 @@ onMounted(() => { announceTitle(tt('Планирование')); void load(); })
 
 <style scoped>
 .filters { gap: 8px; flex-wrap: wrap; }
-.shares { display: grid; gap: 2px; min-width: 140px; }
+.shares { display: grid; gap: 2px; min-width: 118px; }
 .shareRow { display: grid; grid-template-columns: 1fr 48px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 .shareRow span { text-align: right; }
 .shareTrack { height: 6px; }
@@ -129,9 +134,12 @@ onMounted(() => { announceTitle(tt('Планирование')); void load(); })
 .shareBar.inv, .swatch.inv { background: var(--faint); }
 .swatch { display: inline-block; width: 14px; height: 6px; margin-right: 6px; }
 .key { margin-right: 14px; white-space: nowrap; }
-.campLink { display: flex; align-items: center; gap: 6px; border: 0; background: none; padding: 2px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.campLink { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; border: 0; background: none; padding: 2px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .campLink:hover .campTitle { color: var(--ink); }
 .planTable :deep(tbody tr) { cursor: pointer; }
 .planTable :deep(td) { white-space: normal; }
 .planTable :deep(td.nw) { white-space: nowrap; }
+.planTable :deep(td), .planTable :deep(th) { padding-left: 10px; padding-right: 10px; }
+.planTable .warnTone { color: var(--red); }
+.planDialog { width: 760px; max-width: 94vw; }
 </style>

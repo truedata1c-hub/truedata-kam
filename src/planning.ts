@@ -6,6 +6,7 @@ import type { Tx } from './db.js';
 import { type Ctx, brandLimited, requirePlanning, visibleNetworkIds } from './access.js';
 import { isUuid } from './commands.js';
 import { notFound } from './errors.js';
+import { brandCategories, marketOf, strongCategories } from './market.js';
 import { roiOf } from './money.js';
 import { planningSettings, thresholds } from './settings.js';
 import { dbToday } from './time.js';
@@ -26,7 +27,7 @@ export function increment(inv: number, turn: number, invWas: number, turnWas: nu
   return Math.round(((turn - turnWas) / di) * 10) / 10;
 }
 
-export type Signal = 'NO_DATA' | 'EXECUTION' | 'OVERPAID' | 'NO_RETURN' | 'GAPS' | 'EFFICIENT' | 'BALANCED';
+export type Signal = 'NO_DATA' | 'EXECUTION' | 'OVERPAID' | 'NO_RETURN' | 'UNDERWEIGHT' | 'GAPS' | 'EFFICIENT' | 'BALANCED';
 export type Goal = 'GROW' | 'RETAIN' | 'NEW_BRAND' | 'RECOVER';
 export const GOALS: Goal[] = ['GROW', 'RETAIN', 'NEW_BRAND', 'RECOVER'];
 
@@ -60,6 +61,12 @@ async function networksOf(q: Q, clientId: string): Promise<Net[]> {
     `select n.id, n.name, n.group_id, g.name group_name, n.archived from kam.network n
        left join kam.network_group g on g.client_id = n.client_id and g.id = n.group_id where n.client_id=$1`, [clientId])).rows;
 }
+
+/**
+ * Во сколько раз наша доля в сети должна отставать от её доли рынка, чтобы это стало поводом («Потенциал роста»): на четверть.
+ * Меньшее расхождение обычно даёт сам способ оценки рынка.
+ */
+export const UNDERWEIGHT = 0.75;
 
 /** Меньше стольких сетей сравнение «у похожих» не показывается: по нему можно было бы угадать цифры чужой сети. */
 const PEERS_MIN = 5;
@@ -131,6 +138,10 @@ export async function planning(ctx: Ctx, query: { year?: string }) {
   const ownerOf = new Map(owners.map((o) => [o.network_id, { id: o.id, name: o.name }]));
   const own = new Set(ids), scope = base.filter((c) => own.has(c.network_id));
   const totalI = sum(scope, 'fi'), totalT = sum(scope, 'ft');
+  // Рынок сравнивается с оборотом среди видимых сетей с известной долей рынка — тоже чтобы не раскрыть общий оборот компании.
+  const market = await marketOf(ctx.db, ctx.clientId, baseYear);
+  const known = nets.filter((n) => market?.nets.get(n.id)?.share_pct);
+  const knownShare = known.reduce((a, n) => a + market!.nets.get(n.id)!.share_pct!, 0), knownTurn = sum(scope.filter((c) => known.some((n) => n.id === c.network_id)), 'ft');
 
   const items = nets.map((n) => {
     const all = cells.filter((c) => c.network_id === n.id), xs = all.filter((c) => c.year === baseYear);
@@ -139,12 +150,16 @@ export async function planning(ctx: Ctx, query: { year?: string }) {
     // Перекос — отношение долей, а не разница в пунктах: у небольшой сети разница в пунктах всегда мала.
     const ratio = ft > 0 && fi > 0 && totalT > 0 && totalI > 0 ? fi / totalI / (ft / totalT) : null;
     const { gaps } = gapsOf(n, allNets, base, brands);
+    const mk = market?.nets.get(n.id) ?? null;
+    const fair = mk?.share_pct && known.length > 1 ? mk.share_pct / knownShare : null, ours = knownTurn > 0 ? ft / knownTurn : null;
+    const underweight = fair !== null && ours !== null && ours <= fair * UNDERWEIGHT;
     const signals: Signal[] = [];
     if (!ft) signals.push('NO_DATA');
     else {
       if (t.execution_below_on && exec !== null && exec < t.execution_below_pct) signals.push('EXECUTION');
       if (ratio !== null && ratio >= 1 + s.imbalance_pct / 100) signals.push('OVERPAID');
       if (cmp.no_return) signals.push('NO_RETURN');
+      if (underweight) signals.push('UNDERWEIGHT');
       if (gaps.some((g) => g.kind === 'ABSENT')) signals.push('GAPS');
       // «Высокая отдача» — только если нет тревожных поводов: рядом с «оборот не вырос» она сбивала бы с толку.
       if (ratio !== null && ratio <= 1 - s.imbalance_pct / 100 && !signals.some((x) => x === 'EXECUTION' || x === 'NO_RETURN')) signals.push('EFFICIENT');
@@ -154,11 +169,13 @@ export async function planning(ctx: Ctx, query: { year?: string }) {
       network_id: n.id, name: n.name, group_name: n.group_name, owner: ownerOf.get(n.id) ?? null,
       investment: r2(fi), turnover: r2(ft), roi: roiOf(fi, ft), execution_pct: exec, share_turnover_pct: shareT, share_investment_pct: shareI,
       growth_pct: cmp.growth_pct, invest_growth_pct: cmp.invest_growth_pct, increment: cmp.increment,
+      market_share_pct: mk?.share_pct ?? null, pharmacies: mk?.pharmacies ?? null, strong: mk ? strongCategories(mk).slice(0, 2).map((c) => c.category) : [],
+      market_scope_pct: fair !== null ? Math.round(fair * 1000) / 10 : null, turnover_scope_pct: fair !== null && ours !== null ? Math.round(ours * 1000) / 10 : null,
       signals, gaps: gaps.filter((g) => g.kind === 'ABSENT').slice(0, 3).map((g) => g.brand),
       campaigns: camps.filter((c) => c.network_id === n.id).map(({ network_id: _n, ...c }) => c),
     };
   }).sort((a, b) => b.turnover - a.turnover || a.name.localeCompare(b.name));
-  return { year, base_year: baseYear, quarters: loaded, compare_quarters: common, imbalance_pct: s.imbalance_pct, execution_pct: t.execution_below_on ? t.execution_below_pct : null, items,
+  return { year, base_year: baseYear, quarters: loaded, compare_quarters: common, imbalance_pct: s.imbalance_pct, execution_pct: t.execution_below_on ? t.execution_below_pct : null, market: market ? { year: market.year, source: market.source } : null, items,
     totals: { networks: items.length, turnover: r2(totalT), investment: r2(totalI), roi: roiOf(totalI, totalT), without_campaign: items.filter((i) => !i.campaigns.length).length, attention: items.filter((i) => i.signals.some((x) => ['EXECUTION', 'OVERPAID', 'NO_RETURN'].includes(x))).length } };
 }
 
@@ -180,7 +197,13 @@ async function profile(ctx: Ctx, networkId: string, year: number) {
     brand_id: id, brand: names.get(id) ?? '—', investment: r2(sum(bs, 'fi')), turnover: r2(sum(bs, 'ft')), roi: roiOf(sum(bs, 'fi'), sum(bs, 'ft')), execution_pct: execution(bs),
     mix_pct: pct1(sum(bs, 'ft'), total), peer_mix_pct: peer_mix.has(id) ? Math.round(peer_mix.get(id)! * 1000) / 10 : null, low: gaps.some((g) => g.brand_id === id),
   })).sort((a, b) => b.turnover - a.turnover);
-  return { network: { id: net.id, name: net.name, group_name: net.group_name }, year, base_year: baseYear, years, portfolio, gaps, peers };
+  // Паспорт: рынок сети и наши бренды в каждой категории — по ним видно, где сеть сильна, а нас нет.
+  const mk = (await marketOf(ctx.db, ctx.clientId, baseYear))?.nets.get(networkId) ?? null;
+  const cats = mk ? await brandCategories(ctx.db, ctx.clientId) : [];
+  const market = mk ? { year: mk.year, source: mk.source, pharmacies: mk.pharmacies, share_pct: mk.share_pct, note: mk.note,
+    categories: mk.categories.map((c) => ({ ...c, strong: strongCategories(mk).some((x) => x.category === c.category),
+      brands: cats.filter((b) => b.category.toLowerCase() === c.category.toLowerCase()).map((b) => ({ brand_id: b.id, brand: b.name, mix_pct: portfolio.find((p) => p.brand_id === b.id && p.turnover > 0)?.mix_pct ?? null })) })) } : null;
+  return { market, network: { id: net.id, name: net.name, group_name: net.group_name }, year, base_year: baseYear, years, portfolio, gaps, peers };
 }
 
 export async function networkProfile(ctx: Ctx, networkId: string, query: { year?: string }) {

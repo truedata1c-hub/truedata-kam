@@ -19,6 +19,8 @@ onMounted(async () => { try { d.value = await api.get<Profile>(`${base()}/campai
 const text = computed(() => {
   const p = d.value, out: string[] = [];
   if (props.goal) out.push(tt('Цель: {p0}.', { p0: GOAL_LABEL[props.goal] ?? props.goal }));
+  const mk = p && !p.limited ? p.market : null;
+  if (mk && mk.share_pct !== null) out.push(tt('Доля сети на рынке {p0} ({p1} год).', { p0: pctText(mk.share_pct), p1: mk.year }));
   const y = p && !p.limited ? p.years.find((x) => x.year === p.base_year) : null;
   if (p && y) {
     out.push(tt('Сеть в {p0} году: оборот {p1}, инвестиции {p2}, ROI {p3}, план выполнен на {p4}.', { p0: y.year, p1: fmtShort(y.turnover, y.year), p2: fmtShort(y.investment, y.year), p3: fmtRoi(y.roi), p4: pctText(y.execution_pct) }));

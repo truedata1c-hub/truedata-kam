@@ -18,6 +18,7 @@ import { CURRENCY_SIGN, type Currency } from './money.js';
 import { BRANDS as PUBLISH_BRANDS, type BrandCode } from './brand.js';
 import { isDefaultProfile, offerProfile, writeSetting, type OfferProfile } from './settings.js';
 import ExcelJS from 'exceljs';
+import { saveMarket } from './market.js';
 import { computeRoute } from './routes.js';
 import { addWorkdays } from './approval.js';
 import { ROLES, ensureRoles, ensureTypes, type RoleKey } from './starter.js';
@@ -110,6 +111,13 @@ const BRAND_LABEL: Record<string, () => string> = {
   'Артросил': () => tt('Артросил'), 'Респивент': () => tt('Респивент'), 'Дермалайт': () => tt('Дермалайт'), 'Венотон': () => tt('Венотон'),
   'Аллергофри': () => tt('Аллергофри'), 'Пульмодил': () => tt('Пульмодил'),
 };
+/** Категории рынка демо-набора: по ним паспорт сети связывает сильные стороны сети с брендами. «Антибиотики» — без брендов компании. */
+const CATEGORIES: { name: () => string; brands: string[] }[] = [
+  { name: () => tt('Сердце и сосуды'), brands: ['Кардиовел', 'Венотон'] }, { name: () => tt('Простуда и грипп'), brands: ['Иммунорм', 'Респивент'] },
+  { name: () => tt('Пищеварение'), brands: ['Гастрофикс'] }, { name: () => tt('Нервная система'), brands: ['Нейроспан'] },
+  { name: () => tt('Суставы и мышцы'), brands: ['Артросил'] }, { name: () => tt('Кожа'), brands: ['Дермалайт'] },
+  { name: () => tt('Аллергия и астма'), brands: ['Аллергофри', 'Пульмодил'] }, { name: () => tt('Антибиотики'), brands: [] },
+];
 const brandLabel = (b: string) => BRAND_LABEL[b]?.() ?? b;
 
 const TYPES = [
@@ -177,6 +185,8 @@ export interface DemoMarket {
   promoCount: number;
   otherCount: number;
   scale: number;
+  /** Аптек в стране — порядок величины для вымышленного числа аптек сетей. */
+  pharmacies: number;
   /** Циклы по четыре месяца (Украина, решение Сергея 21.12.2026): основные условия — на цикл с помесячным планом,
    *  годовые — по циклам и только у двух сетей. */
   cycles?: boolean;
@@ -199,7 +209,7 @@ const RU_MARKET: DemoMarket = {
     ['Весенняя аллергия', '2027-03-01', '2027-04-30'],
     ['Выкладка на кассовой зоне', '2027-01-15', '2027-03-15'],
   ],
-  promoCount: 22, otherCount: 8, scale: 1,
+  promoCount: 22, otherCount: 8, scale: 1, pharmacies: 70000,
 };
 
 /**
@@ -250,7 +260,7 @@ const KZ_MARKET: DemoMarket = {
     ['Весенняя аллергия', '2027-04-01', '2027-05-31'],
     ['Выкладка на кассовой зоне', '2027-01-15', '2027-03-15'],
   ],
-  promoCount: 11, otherCount: 4, scale: 0.3, countryRoutes: true,
+  promoCount: 11, otherCount: 4, scale: 0.3, pharmacies: 9000, countryRoutes: true,
 };
 
 /**
@@ -315,7 +325,7 @@ const UA_MARKET: DemoMarket = {
     ['Весенняя аллергия', '2027-03-01', '2027-04-30'],
     ['Выкладка на кассовой зоне', '2027-01-15', '2027-03-15'],
   ],
-  promoCount: 20, otherCount: 8, scale: 0.35, cycles: true, countryRoutes: true,
+  promoCount: 20, otherCount: 8, scale: 0.35, pharmacies: 16000, cycles: true, countryRoutes: true,
 };
 
 export const DEMO_MARKETS: Record<Country, DemoMarket> = { RU: RU_MARKET, KZ: KZ_MARKET, UA: UA_MARKET };
@@ -532,9 +542,11 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
 
     // Годовые условия 2027: основной поток переговоров в ноябре.
     const annual2027 = ['FRESH', 'NEGOTIATION', 'NEGOTIATION', 'NEGOTIATION', 'APPROVAL', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'];
-    // Казахстан и Украина: четвёртая сеть каждого КАМа ещё без условий на 2027 год — с неё показывают «Планирование» (24.12.2026).
-    const perKam = new Map<string, number>(), free = new Set<string>();
-    if (m.countryRoutes) for (const n of nets) { const k = (perKam.get(n.kam) ?? 0) + 1; perKam.set(n.kam, k); if (k === 4) free.add(n.id); }
+    // У каждого КАМа одна сеть ещё без условий на 2027 год — с неё показывают «Планирование» (24.12.2026): в Украине четвёртая
+    // сеть КАМа, в России и Казахстане, где сетей на КАМа меньше, — последняя.
+    const perKam = new Map<string, string[]>();
+    for (const n of nets) perKam.set(n.kam, [...(perKam.get(n.kam) ?? []), n.id]);
+    const free = new Set([...perKam.values()].filter((x) => x.length > 1).map((x) => (m.cycles ? x[3] : x[x.length - 1])).filter((x): x is string => Boolean(x)));
     if (m.cycles) {
       // Украина: у двух сетей годовые условия по циклам (исключения 2027 года), у остальных — условия на цикл.
       // Переговоры по I циклу 2027 начинаются за полмесяца до цикла; 2026 год — три закрытых цикла.
@@ -606,6 +618,7 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
     await seedApprovals(tx, { clientId, made, today });
     await seedCommunications(tx, { clientId, made, nets, userIds, today, market: m, filesDir: opts.filesDir ?? filesDir() });
     await seedPriorSku(tx, clientId);
+    await seedMarket(tx, clientId, nets, brandIds, m.pharmacies);
     await writeSetting(tx, clientId, 'demo', { filled_on: today });
     return { users: m.users.length, campaigns };
   }
@@ -723,11 +736,43 @@ export async function seedPriorSku(tx: Tx, clientId: string): Promise<number> {
   return n;
 }
 
+/**
+ * Паспорт сети в демо (24.12.2026): доли рынка, категории и число аптек вымышлены — об этом говорит «Источник» рядом с цифрами.
+ * Доля рынка идёт за оборотом сети с разбросом; первая сеть каждого КАМа на рынке заметно крупнее, чем в наших продажах.
+ */
+async function seedMarket(tx: Tx, clientId: string, nets: { id: string; kam: string }[], brandIds: Record<string, string>, pharmacies: number) {
+  const r = rng(20261224);
+  for (const c of CATEGORIES) for (const b of c.brands) await tx.query('update kam.brand set category=$3 where client_id=$1 and id=$2', [clientId, brandIds[b], c.name()]);
+  const turn = new Map((await tx.query<{ network_id: string; t: number }>('select network_id, sum(fact_turnover)::float8 t from kam.prior_period where client_id=$1 and year=2026 group by 1', [clientId])).rows.map((x) => [x.network_id, x.t]));
+  const seen = new Set<string>();
+  const weight = nets.map((n) => { const first = !seen.has(n.kam); seen.add(n.kam); return (turn.get(n.id) ?? 0) * (first ? 1.9 + r() * 0.5 : 0.75 + r() * 0.4); });
+  const total = weight.reduce((a, x) => a + x, 0);
+  const notes = [tt('Дискаунтер: в переговорах решает цена, выкладка вторична.'), tt('Сильный госпитальный канал, часть закупок — через тендеры.'), tt('Развивает собственные марки, место на полке ограничено.'), tt('Делает ставку на интернет-заказ и программу лояльности.')];
+  const rows = nets.map((n, i) => {
+    const share = Math.max(0.1, Math.round((weight[i]! / total) * 620) / 10);
+    return { network_id: n.id, share_pct: share, pharmacies: Math.max(5, Math.round((share / 100) * pharmacies * (0.5 + r() * 0.5))), note: r() < 0.5 ? notes[Math.floor(r() * notes.length)]! : null };
+  });
+  // Первая сеть каждого КАМа сильна в категории, где у неё нет нашего бренда: с этого примера паспорт понятен сразу.
+  const sold = new Set((await tx.query<{ k: string }>("select distinct network_id || '|' || brand_id k from kam.prior_period where client_id=$1 and year=2026 and fact_turnover > 0", [clientId])).rows.map((x) => x.k));
+  const shown = new Set<string>();
+  const cats = rows.flatMap((n, i) => {
+    let strong = [...CATEGORIES.keys()].sort(() => r() - 0.5).slice(0, 2);
+    const kam = nets[i]!.kam;
+    if (!shown.has(kam)) {
+      shown.add(kam);
+      const gap = CATEGORIES.findIndex((c) => c.brands.length > 0 && c.brands.some((b) => !sold.has(`${n.network_id}|${brandIds[b]}`)));
+      if (gap >= 0) strong = [gap, strong.find((x) => x !== gap)!];
+    }
+    return CATEGORIES.map((c, i) => ({ network_id: n.network_id, category: c.name(), share_pct: Math.round(n.share_pct * (strong.includes(i) ? 1.35 + r() * 0.35 : 0.65 + r() * 0.45) * 10) / 10 }));
+  });
+  await saveMarket(tx, clientId, 2026, tt('Условные данные для демонстрации'), rows, cats, null);
+}
+
 async function purgeClient(tx: Tx, clientId: string) {
   await tx.query('alter table kam.audit_event disable trigger audit_event_no_update');
   await tx.query("select set_config('kam.purge', 'on', true)");
   await tx.query('update kam.campaign set confirmation_document_id=null, final_document_id=null, confirmed_version_id=null, final_version_id=null where client_id=$1', [clientId]);
-  for (const t of ['email_outbox', 'notification', 'notification_pref', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'route_rule', 'route_template', 'substitution', 'campaign_contract_cancel', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period_sku', 'prior_period', 'client_setting', 'campaign_event', 'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group',
+  for (const t of ['email_outbox', 'notification', 'notification_pref', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'route_rule', 'route_template', 'substitution', 'campaign_contract_cancel', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'network_market_category', 'network_market', 'prior_period_sku', 'prior_period', 'client_setting', 'campaign_event', 'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'network_group',
     'user_brand', 'price_list_item', 'price_list', 'sku', 'brand', 'user_manager', 'user_business_role', 'business_role', 'campaign_type', 'idempotency_request', 'audit_event', 'membership']) {
     await tx.query(`delete from kam.${t} where client_id = $1`, [clientId]);
   }
@@ -737,7 +782,7 @@ async function purgeClient(tx: Tx, clientId: string) {
 /** Таблицы демо-данных в порядке удаления (§13.5 «Сбросить демо-данные»): компания, роли, сотрудники, типы и маршруты остаются. */
 // Группы сетей, бренды и бренды сотрудников — настройки: правила маршрутов по группам и область «Свои бренды» сохраняются.
 const DATA_TABLES = ['email_outbox', 'notification', 'campaign_comment', 'activity', 'network_contact', 'approval_step', 'approval', 'substitution',
-  'campaign_contract_cancel', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'prior_period_sku', 'prior_period', 'campaign_event',
+  'campaign_contract_cancel', 'campaign_contract', 'offer_version_document', 'offer_version_brand_note', 'offer_version_cell', 'offer_version', 'document', 'network_market_category', 'network_market', 'prior_period_sku', 'prior_period', 'campaign_event',
   'campaign_legal_entity', 'campaign', 'campaign_counter', 'kam_assignment', 'legal_entity', 'network', 'idempotency_request'];
 
 /** Удаляет демо-данные компании и её файлы; сохраняет компанию, настройки, роли, сотрудников и привязки учётных записей. */

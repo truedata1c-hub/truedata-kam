@@ -28,6 +28,7 @@ import * as notifications from './notify.js';
 import * as network from './network.js';
 import { analytics } from './analytics.js';
 import * as planning from './planning.js';
+import * as market from './market.js';
 import { backupStatus } from './ops.js';
 import * as companies from './companies.js';
 import * as integration from './integration.js';
@@ -461,6 +462,15 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
     return reply.send(buf);
   });
   app.post(`${C}/prior-periods/import`, async (req, reply) => send(reply, await prior.importFile(await ctxOf(req), req)));
+  app.get(`${C}/network-market`, async (req) => market.summary(await ctxOf(req), (req.query as { year?: string }).year));
+  app.get(`${C}/network-market/template.xlsx`, async (req, reply) => {
+    const year = (req.query as { year?: string }).year;
+    const buf = await market.template(await ctxOf(req), year);
+    reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    reply.header('content-disposition', `attachment; filename="market.xlsx"; filename*=UTF-8''${encodeURIComponent(tt('Рынок сетей {year}.xlsx', { year: year }))}`);
+    return reply.send(buf);
+  });
+  app.post(`${C}/network-market/import`, async (req, reply) => send(reply, await market.importFile(await ctxOf(req), req)));
   app.get(`${C}/settings`, async (req) => settings.getSettings(await ctxOf(req)));
   app.put(`${C}/settings/thresholds`, command((tx, ctx, req) => settings.saveThresholds(tx, ctx, body(req))));
   app.put(`${C}/settings/planning`, command((tx, ctx, req) => settings.savePlanning(tx, ctx, body(req))));

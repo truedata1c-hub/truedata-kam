@@ -18,7 +18,7 @@ test('сценарий 1: КАМ видит только кампании сво
   const anna = (await call(`${C(env)}/campaigns`, { as: 'anna.smirnova' })).json.items;
   const elena = (await call(`${C(env)}/campaigns`, { as: 'elena.sokolova' })).json.items;
   const olga = (await call(`${C(env)}/campaigns`, { as: 'olga.morozova' })).json.items;
-  assert.equal(all, 78);
+  assert.equal(all, 72);
   assert.ok(anna.length > 0 && anna.every((c: any) => ['Ригла', 'АСНА', 'Мелодия здоровья'].includes(c.network_name)));
   assert.ok(elena.length > anna.length && elena.length < all);
   assert.equal(olga.length, all, 'национальный руководитель видит обе группы');

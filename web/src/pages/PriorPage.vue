@@ -6,6 +6,11 @@
         <div class="note">{{ tt('План и факт инвестиций и оборота по сети, бренду и кварталу. С ними сравниваются кампании следующего года: для кампаний {p0} года загрузите {thisYear} год. Согласующий видит отклонения. Позже данные будут приходить из {product} автоматически.', { p0: thisYear + 1, thisYear: thisYear, product: cur.product }) }}</div>
       </div>
     </div>
+    <div class="tdTabs" role="tablist" :aria-label="tt('Данные прошлого года')" style="margin-bottom: 14px">
+      <button v-for="t in TABS" :key="t.key" role="tab" :aria-selected="tab === t.key" :class="{ active: tab === t.key }" @click="tab = t.key">{{ t.label }}</button>
+    </div>
+    <MarketData v-if="tab === 'market'" />
+    <template v-else>
     <div class="toolbar" style="margin-bottom: 12px">
       <TdSelect v-model="year" :options="yearOptions" :aria-label="tt('Год')" style="width: 140px" />
       <a class="tdBtn" :href="templateUrl" download><Icon id="download-01" :size="15" /><span>{{ tt('Шаблон Excel {year}', { year: year }) }}</span></a>
@@ -116,6 +121,7 @@
         </tbody>
       </table>
     </div>
+    </template>
   </div>
 </template>
 
@@ -131,7 +137,11 @@ import { base, announceTitle, useLocalMoney } from '../store';
 useLocalMoney();
 import { fmtPct, fmtRoi, fmtShort, fmtTime } from '../format';
 import Icon from '../components/Icon.vue';
+import MarketData from '../components/MarketData.vue';
 import TdSelect from '../components/TdSelect.vue';
+
+const TABS = [{ key: 'fact', label: tt('План и факт') }, { key: 'market', label: tt('Рынок сетей') }] as const;
+const tab = ref<'fact' | 'market'>('fact');
 
 interface Sums { plan_investment: number | null; fact_investment: number | null; plan_turnover: number | null; fact_turnover: number | null }
 type Metric = keyof Sums;

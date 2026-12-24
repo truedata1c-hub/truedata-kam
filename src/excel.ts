@@ -391,6 +391,94 @@ export async function parsePrior(buf: Buffer, currency: Currency = 'RUB'): Promi
   return { rows, issues };
 }
 
+// Рынок сетей (24.12.2026) ---------------------------------------------------
+const MARKET_NETS = 'Сети и рынок', MARKET_CATS = 'Доли по категориям', MARKET_BRANDS = 'Категории брендов';
+export interface MarketNetRow { network: string; pharmacies: number | null; share_pct: number | null; note: string | null; row: number }
+export interface MarketCatRow { network: string; category: string; share_pct: number; row: number }
+export interface MarketBrandRow { brand: string; category: string | null; row: number }
+const marketNetColumns = () => [tt('Сеть'), tt('Аптек'), tt('Доля рынка, %'), tt('Особенности')];
+const marketCatColumns = () => [tt('Сеть'), tt('Категория'), tt('Доля сети в категории, %')];
+const marketBrandColumns = () => [tt('Бренд'), tt('Категория')];
+
+export async function marketTemplate(o: { year: number; nets: Omit<MarketNetRow, 'row'>[]; cats: Omit<MarketCatRow, 'row'>[]; brands: Omit<MarketBrandRow, 'row'>[] }): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook();
+  const sheet = (name: string, head: string[], widths: number[], rows: (string | number | null)[][]) => {
+    const ws = wb.addWorksheet(tt(name), { views: [{ state: 'frozen', ySplit: 1 }] });
+    ws.addRow(head);
+    ws.getRow(1).eachCell((c) => { c.font = HEAD.font; c.fill = HEAD.fill; });
+    widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    for (const r of rows) ws.addRow(r);
+  };
+  sheet(MARKET_NETS, marketNetColumns(), [30, 12, 16, 60], o.nets.map((n) => [n.network, n.pharmacies, n.share_pct, n.note]));
+  sheet(MARKET_CATS, marketCatColumns(), [30, 30, 26], o.cats.map((c) => [c.network, c.category, c.share_pct]));
+  sheet(MARKET_BRANDS, marketBrandColumns(), [30, 30], o.brands.map((b) => [b.brand, b.category]));
+  const info = wb.addWorksheet(tt('Как заполнять'));
+  info.getColumn(1).width = 110;
+  for (const line of [
+    tt('Рынок сетей, {year} год', { year: o.year }), '',
+    tt('«{p0}»: одна строка — одна сеть. Доля рынка — доля сети в продажах всех аптек страны.', { p0: tt(MARKET_NETS) }),
+    tt('«{p0}»: одна строка — сеть и категория. Доля — сколько процентов продаж категории в стране приходится на сеть.', { p0: tt(MARKET_CATS) }),
+    tt('«{p0}»: к какой категории относится ваш бренд. Название категории — такое же, как на листе «{p1}».', { p0: tt(MARKET_BRANDS), p1: tt(MARKET_CATS) }),
+    tt('Проценты — числом: 11,4 — это 11,4 %. Пустая ячейка — данных нет. Все доли считайте по одному источнику и в одних единицах.'),
+    tt('Загрузка заменяет данные рынка за выбранный год. Продажи, планы и кампании не меняются.'),
+  ]) info.addRow([line]);
+  info.getRow(1).font = { bold: true };
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
+export async function parseMarket(buf: Buffer): Promise<{ nets: MarketNetRow[]; cats: MarketCatRow[]; brands: MarketBrandRow[] | null; issues: ParseIssue[] }> {
+  const out = { nets: [] as MarketNetRow[], cats: [] as MarketCatRow[], brands: null as MarketBrandRow[] | null, issues: [] as ParseIssue[] };
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buf as unknown as ArrayBuffer); } catch { out.issues.push({ row: 0, column: '', message: tt('Файл не читается как Excel (.xlsx).') }); return out; }
+  const open = (name: string, keys: string[], columns: string[]) => {
+    const ws = sheetNames(name).map((n) => wb.getWorksheet(n)).find(Boolean);
+    if (!ws) return null;
+    const at = tt('Лист «{p0}»: ', { p0: tt(name) });
+    if (keys.some((k, i) => !headerIs(text(ws.getRow(1).getCell(i + 1).value).toLowerCase(), k))) { out.issues.push({ row: 1, column: '', message: at + tt('Первая строка должна содержать столбцы: ') + columns.join(', ') + '.' }); return null; }
+    return { ws, at };
+  };
+  // Процент: число 11,4 или ячейка Excel в формате «0 %», где хранится 0,114.
+  const pct = (c: ExcelJS.Cell, r: number, col: string, at: string): number | null => {
+    const raw = typeof c.value === 'string' ? c.value.replace('%', '') : c.value;
+    const v = num(raw);
+    if (v === 'formula') { out.issues.push({ row: r, column: col, message: at + formulaMessage() }); return null; }
+    const x = typeof v === 'number' && typeof c.value !== 'string' && /%/.test(c.numFmt ?? '') ? v * 100 : v;
+    if (x === 'bad' || (x !== null && (x < 0 || x > 100))) { out.issues.push({ row: r, column: col, message: at + tt('Доля — число от 0 до 100.') }); return null; }
+    return x === null ? null : Math.round(x * 100) / 100;
+  };
+  const nets = open(MARKET_NETS, ['Сеть', 'Аптек', 'Доля рынка, %'], marketNetColumns());
+  if (!nets) { if (!out.issues.length) out.issues.push({ row: 0, column: '', message: tt('В файле нет листа «{PRIOR_SHEET}».', { PRIOR_SHEET: tt(MARKET_NETS) }) }); return out; }
+  nets.ws.eachRow((row, r) => {
+    if (r < 2) return;
+    const network = text(row.getCell(1).value), ph = num(row.getCell(2).value), share = pct(row.getCell(3), r, 'C', nets.at), note = text(row.getCell(4).value) || null;
+    if (!network) { if (ph !== null || share !== null || note) out.issues.push({ row: r, column: 'A', message: nets.at + tt('Не указана сеть.') }); return; }
+    if (ph !== null && (typeof ph !== 'number' || !Number.isInteger(ph) || ph < 0 || ph > 1e6)) out.issues.push({ row: r, column: 'B', message: nets.at + (ph === 'formula' ? formulaMessage() : tt('Число аптек — целое число.')) });
+    if (note && note.length > 500) out.issues.push({ row: r, column: 'D', message: nets.at + tt('Особенности — не длиннее 500 знаков.') });
+    out.nets.push({ network, pharmacies: typeof ph === 'number' ? ph : null, share_pct: share, note, row: r });
+  });
+  const cats = open(MARKET_CATS, ['Сеть', 'Категория', 'Доля сети в категории, %'], marketCatColumns());
+  cats?.ws.eachRow((row, r) => {
+    if (r < 2) return;
+    const network = text(row.getCell(1).value), category = text(row.getCell(2).value), share = pct(row.getCell(3), r, 'C', cats.at);
+    if (!network && !category) return;
+    if (!network) out.issues.push({ row: r, column: 'A', message: cats.at + tt('Не указана сеть.') });
+    if (!category || category.length > 120) out.issues.push({ row: r, column: 'B', message: cats.at + tt('Укажите категорию — до 120 знаков.') });
+    if (share !== null) out.cats.push({ network, category, share_pct: share, row: r });
+  });
+  const brands = open(MARKET_BRANDS, ['Бренд', 'Категория'], marketBrandColumns());
+  if (brands) {
+    out.brands = [];
+    brands.ws.eachRow((row, r) => {
+      if (r < 2) return;
+      const brand = text(row.getCell(1).value), category = text(row.getCell(2).value) || null;
+      if (!brand) return;
+      if (category && category.length > 120) out.issues.push({ row: r, column: 'B', message: brands.at + tt('Укажите категорию — до 120 знаков.') });
+      out.brands!.push({ brand, category, row: r });
+    });
+  }
+  return out;
+}
+
 // Прошлый год по SKU (ТЗ v0.3) ------------------------------------------------
 export const PRIOR_SKU_SHEET = 'Прошлый год по SKU';
 export const priorSkuColumns = (sign = '₽') => [tt('Сеть'), tt('Бренд'), 'SKU', tt('Код'), tt('Год'), tt('Квартал'), tt('План, уп.'), tt('Факт, уп.'),
