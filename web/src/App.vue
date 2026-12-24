@@ -103,6 +103,9 @@
           <template v-else-if="state.page === 'campaign'">
             <button class="crumbMid" @click="go('portfolio')">{{ tt('Переговоры') }}</button><span class="sep crumbMid">›</span><strong>{{ crumbTitle || tt('Кампания') }}</strong>
           </template>
+          <template v-else-if="sectionTitle">
+            <button class="crumbMid" @click="go('portfolio')">{{ tt('Переговоры') }}</button><span class="sep crumbMid">›</span><strong>{{ sectionTitle }}</strong>
+          </template>
           <strong v-else>{{ tt('Переговоры') }}</strong>
         </div>
         <div class="row items-center no-wrap" style="gap: 10px">
@@ -196,6 +199,9 @@ const adminNav: { page: Page; label: string; icon: string }[] = [
 ];
 const adminPage = computed(() => adminNav.some((a) => a.page === state.page));
 const adminTitle = computed(() => adminNav.find((a) => a.page === state.page)?.label ?? '');
+// Подразделы «Переговоров»: в крошках то же название, что в меню (замечание Сергея 24.12.2026).
+const SECTIONS: Partial<Record<Page, string>> = { planning: tt('Планирование'), decisions: tt('Согласование'), analytics: tt('Аналитика') };
+const sectionTitle = computed(() => SECTIONS[state.page] ?? '');
 const embedTabs = computed(() => [
   { page: 'portfolio' as Page, label: tt('Кампании'), active: state.page === 'portfolio' || state.page === 'campaign', disabled: false, hint: '' },
   ...(state.ref?.planning ? [{ page: 'planning' as Page, label: tt('Планирование'), active: state.page === 'planning', disabled: false, hint: '' }] : []),

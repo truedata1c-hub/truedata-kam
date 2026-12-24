@@ -3,7 +3,7 @@
     <div class="pageHead">
       <div style="flex: 1">
         <div class="pageTitle">{{ tt('Планирование') }}</div>
-        <div class="note">{{ tt('Куда идти и с чем: ваши сети по факту {p0} года. Кампанию можно создать прямо отсюда или, как раньше, в «Переговорах».', { p0: Number(year) - 1 }) }}{{ quartersNote }}</div>
+        <div class="note">{{ tt('Куда идти и с чем: ваши сети по факту {p0} года.', { p0: Number(year) - 1 }) }}{{ quartersNote }}</div>
       </div>
     </div>
     <div class="toolbar filters">
