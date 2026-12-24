@@ -13,6 +13,8 @@ export interface Campaign {
   legal_entities: { id: string; inn: string; name: string; active: boolean; selected: boolean }[];
   events: { id: string; kind: string; from_stage: string | null; to_stage: string | null; comment: string | null; payload: any; at: string; actor_name: string | null }[];
   actions: string[];
+  /** Цель переговоров (24.12.2026), необязательная. */
+  goal?: string | null;
   /** ТЗ v0.3: профиль предложения, с которым создана кампания, и справочник цен (не основной — пометка согласующему). */
   offer_profile?: OfferProfile;
   price_list?: PriceListRef | null;

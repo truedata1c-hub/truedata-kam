@@ -47,6 +47,18 @@
       <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
       <div class="toolbar" style="margin-top: 14px"><button class="tdBtn primary" :disabled="busy" @click="saveRates">{{ tt('Сохранить') }}</button></div>
     </div>
+    <div v-else-if="tab === 'planning' && plan" class="panel settingsPanel">
+      <div class="panelTitle">{{ tt('Планирование') }}</div>
+      <div class="note" style="margin: 4px 0 12px">{{ tt('Страница, где КАМ до переговоров сравнивает свои сети: оборот, инвестиции, отдача, пробелы в портфеле. Это не этап: кампанию по-прежнему можно создать сразу. При выключении данные сохраняются, пункт меню скрывается.') }}</div>
+      <div class="ruleList">
+        <div class="ruleRow"><input id="plan-on" v-model="plan.enabled" type="checkbox" /><label for="plan-on">{{ tt('Показывать «Планирование» в меню') }}</label></div>
+        <div class="ruleRow" :class="{ off: !plan.enabled }"><span>{{ tt('Подсказывать, если доля сети в инвестициях и её доля в обороте расходятся на') }}</span>
+          <NumInput v-model="plan.imbalance_pct" :decimals="1" suffix="%" :disable="!plan.enabled" :aria-label="tt('Порог расхождения, %')" :error="err.field === 'imbalance_pct'" style="width: 110px" /></div>
+      </div>
+      <div class="note" style="margin-top: 8px">{{ tt('Порог невыполнения плана — тот же, что во вкладке «Сравнение с прошлым годом».') }}</div>
+      <div v-if="err.message" class="formError" role="alert">{{ err.message }}</div>
+      <div class="toolbar" style="margin-top: 14px"><button class="tdBtn primary" :disabled="busy" @click="savePlan">{{ tt('Сохранить') }}</button></div>
+    </div>
     <div v-else-if="tab === 'language'" class="panel settingsPanel">
       <div class="panelTitle">{{ tt('Язык модуля') }}</div>
       <div class="note" style="margin: 4px 0 12px">{{ tt('Язык интерфейса, писем и файлов Excel для всех сотрудников компании. Названия сетей, брендов и комментарии не переводятся.') }}</div>
@@ -79,7 +91,7 @@ import OfferProfileSettings from '../components/OfferProfileSettings.vue';
 
 // ТЗ v0.3: модель предложения, SKU и справочники цен — настройки компании для администратора, без переписывания ядра.
 // «Настройки» — только поведение модуля; SKU и справочники цен — данные, они в меню рядом с брендами (решение Сергея 11.12.2026).
-const ALL_TABS = [{ key: 'highlights', label: tt('Сравнение с прошлым годом') }, { key: 'offer', label: tt('Структура условий') }, { key: 'eur', label: tt('Курс евро') }, { key: 'mail', label: tt('Почта') }, { key: 'backup', label: tt('Резервные копии') }, { key: 'language', label: tt('Язык') }] as const;
+const ALL_TABS = [{ key: 'highlights', label: tt('Сравнение с прошлым годом') }, { key: 'offer', label: tt('Структура условий') }, { key: 'planning', label: tt('Планирование') }, { key: 'eur', label: tt('Курс евро') }, { key: 'mail', label: tt('Почта') }, { key: 'backup', label: tt('Резервные копии') }, { key: 'language', label: tt('Язык') }] as const;
 // Курс евро — только у компаний, которые ведут суммы не в евро (v0.10.0).
 const TABS = computed(() => ALL_TABS.filter((t) => t.key !== 'eur' || company.value?.currency !== 'EUR'));
 // Язык — по названию на самом языке, чтобы его нашёл тот, кто не читает текущий.
@@ -113,6 +125,12 @@ const { err, busy, run } = useCommand();
 async function save() {
   if (await run(() => api.put(`${base()}/settings/thresholds`, form.value))) $q.notify({ type: 'positive', message: tt('Сохранено') });
 }
+const plan = ref<{ enabled: boolean; imbalance_pct: number | null } | null>(null);
+async function savePlan() {
+  if (!(await run(() => api.put(`${base()}/settings/planning`, plan.value)))) return;
+  $q.notify({ type: 'positive', message: tt('Сохранено') });
+  await loadRef(); // пункт меню появляется и исчезает сразу
+}
 async function saveLang() {
   if (!(await run(() => api.put(`${base()}/settings/locale`, { locale: lang.value })))) return;
   savedLang.value = lang.value;
@@ -121,8 +139,9 @@ async function saveLang() {
 }
 onMounted(async () => {
   announceTitle(tt('Настройки'));
-  const r = await api.get<{ thresholds: T; locale: 'ru' | 'en'; eur_rates?: Record<string, number> }>(`${base()}/settings`);
+  const r = await api.get<{ thresholds: T; locale: 'ru' | 'en'; eur_rates?: Record<string, number>; planning: { enabled: boolean; imbalance_pct: number } }>(`${base()}/settings`);
   form.value = r.thresholds;
+  plan.value = r.planning;
   rates.value = Object.entries(r.eur_rates ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([y, v]) => ({ year: Number(y), rate: v }));
   lang.value = savedLang.value = r.locale ?? 'ru';
 });

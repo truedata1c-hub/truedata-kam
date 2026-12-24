@@ -55,6 +55,7 @@
               <div class="barTrack"><div class="bar" :class="{ muted: f.stage === 'CANCELLED' }" :style="{ width: pct(f.count, maxFunnel) }"><q-tooltip>{{ tt('{p0}: {count} {p1}, {p2} инвестиций', { p0: STAGE_LABEL[f.stage], count: f.count, p1: plural(f.count, 'кампания', 'кампании', 'кампаний'), p2: fmtShort(f.investment) }) }}</q-tooltip></div></div>
               <div class="barVal"><b>{{ f.count }}</b><span class="cellSub">{{ f.investment ? fmtShort(f.investment) : '—' }}</span></div>
             </div>
+            <div class="note" style="margin-top: 6px">{{ tt('Цель указана у {p0} из {p1} кампаний.', { p0: d.kpi.with_goal, p1: d.kpi.campaigns - d.kpi.cancelled }) }}</div>
           </div>
         </div>
         <div class="panel">
@@ -145,14 +146,14 @@
         <div class="panelBody">
           <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
             <table class="miniTable">
-              <thead><tr><th>{{ tt('КАМ') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('Согласовано') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
+              <thead><tr><th>{{ tt('КАМ') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('Согласовано') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Доля: инвестиции / оборот') }}</th><th class="num">{{ tt('Отдача прироста') }}<q-tooltip max-width="320px">{{ incHint }}</q-tooltip></th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
               <tbody>
                 <tr v-for="o in d.by_owner" :key="o.owner_id ?? 'none'" :class="{ clickRow: o.owner_id }" @click="o.owner_id && openOwner(o.owner_id)">
                   <td style="font-weight: 500">{{ o.name }}</td><td class="num">{{ o.campaigns }}</td><td class="num">{{ o.approved }}</td>
                   <td class="num">{{ fmtShort(o.investment) }}</td><td class="num">{{ fmtShort(o.prior_fact_investment, Number(prev)) }}</td>
                   <td class="num" :class="tone(o.growth_pct, 15)">{{ o.growth_pct === null ? '—' : `${sign(o.growth_pct)} %` }}</td>
                   <td class="num" :class="{ warnText: o.roi !== null && o.prior_roi !== null && o.roi < o.prior_roi }">{{ fmtRoi(o.roi) }}</td>
-                  <td class="num">{{ fmtRoi(o.prior_roi) }}</td><td class="num" :class="{ redText: o.overdue }">{{ o.overdue || '—' }}</td>
+                  <td class="num">{{ fmtRoi(o.prior_roi) }}</td><td class="num nowrap">{{ pctText(o.share_investment_pct) }} / {{ pctText(o.share_turnover_pct) }}</td><td class="num" :class="{ warnText: o.increment !== null && o.increment <= 0 }">{{ o.increment === null ? '—' : ru(o.increment) }}</td><td class="num" :class="{ redText: o.overdue }">{{ o.overdue || '—' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -165,14 +166,14 @@
         <div class="panelBody">
           <div class="miniWrap" style="max-height: 420px; overflow-y: auto">
             <table class="miniTable">
-              <thead><tr><th>{{ tt('Сеть') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
+              <thead><tr><th>{{ tt('Сеть') }}</th><th class="num">{{ tt('Кампаний') }}</th><th class="num">{{ tt('План инвестиций') }}</th><th class="num">{{ tt('Факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('ROI факт {prev}', { prev: prev }) }}</th><th class="num">{{ tt('Доля: инвестиции / оборот') }}</th><th class="num">{{ tt('Отдача прироста') }}<q-tooltip max-width="320px">{{ incHint }}</q-tooltip></th><th class="num">{{ tt('Просрочено') }}</th></tr></thead>
               <tbody>
                 <tr v-for="n in d.by_network" :key="n.network_id" class="clickRow" @click="openNetwork(n.network_id)">
                   <td style="font-weight: 500">{{ n.name }}</td><td class="num">{{ n.campaigns }}</td>
                   <td class="num">{{ fmtShort(n.investment) }}</td><td class="num">{{ fmtShort(n.prior_fact_investment, Number(prev)) }}</td>
                   <td class="num" :class="tone(n.growth_pct, 15)">{{ n.growth_pct === null ? '—' : `${sign(n.growth_pct)} %` }}</td>
                   <td class="num" :class="{ warnText: n.roi !== null && n.prior_roi !== null && n.roi < n.prior_roi }">{{ fmtRoi(n.roi) }}</td>
-                  <td class="num">{{ fmtRoi(n.prior_roi) }}</td><td class="num" :class="{ redText: n.overdue }">{{ n.overdue || '—' }}</td>
+                  <td class="num">{{ fmtRoi(n.prior_roi) }}</td><td class="num nowrap">{{ pctText(n.share_investment_pct) }} / {{ pctText(n.share_turnover_pct) }}</td><td class="num" :class="{ warnText: n.increment !== null && n.increment <= 0 }">{{ n.increment === null ? '—' : ru(n.increment) }}</td><td class="num" :class="{ redText: n.overdue }">{{ n.overdue || '—' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -240,7 +241,7 @@ import { intlLocale, tt } from '../i18n';
 import { computed, defineComponent, h, onMounted, ref, watch } from 'vue';
 import { QTooltip } from 'quasar';
 import { api } from '../api';
-import { base, go, state, announceTitle, useMoneyYear } from '../store';
+import { base, cur, go, state, announceTitle, useMoneyYear } from '../store';
 import { STAGE_LABEL, fmtRoi, fmtShort, fmtTime, plural } from '../format';
 import Icon from '../components/Icon.vue';
 import TdSeg from '../components/TdSeg.vue';
@@ -254,6 +255,7 @@ const consQty = computed(() => consRows.value.some((r) => r.first_qty !== null))
 const nfPctA = new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 1 });
 const pctText = (v: number | null) => (v === null ? '—' : `${nfPctA.format(v)} %`);
 const intText = (v: number) => new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: 0 }).format(v);
+const incHint = computed(() => tt('Сколько дополнительного оборота ожидается на каждый дополнительный 1 {sign} инвестиций к факту {prev} года за те же месяцы. Прочерк — инвестиции не растут или нет факта.', { sign: cur.value.sign, prev: prev.value }));
 const loading = ref(false);
 const thisYear = new Date().getFullYear();
 const year = ref(String(thisYear + 1));

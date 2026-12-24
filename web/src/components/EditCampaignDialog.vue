@@ -24,6 +24,11 @@
             <TdDate for="ec-control" v-model="form.control_date" :aria-label="tt('Контрольная дата')" :error="err.field === 'control_date'" />
             <div class="fieldHint">{{ tt('К этой дате условия должны быть согласованы, иначе кампания попадёт в «Просрочены».') }}</div>
           </div>
+          <div>
+            <label class="fieldLabel">{{ tt('Цель кампании') }}</label>
+            <TdSelect v-model="form.goal" :options="GOAL_OPTIONS" clearable :placeholder="tt('Не указана')" style="width: 100%" :aria-label="tt('Цель кампании')" />
+            <div class="fieldHint">{{ tt('Зачем идём в сеть: согласующий увидит цель рядом с цифрами.') }}</div>
+          </div>
           <div class="full">
             <label class="fieldLabel">{{ tt('Юрлица сети ({tax})', { tax: cur.tax }) }}<span class="req">*</span></label>
             <div class="checkList">
@@ -55,17 +60,19 @@ import { useCommand } from '../command';
 import type { Campaign } from '../types';
 import Icon from './Icon.vue';
 import TdDate from './TdDate.vue';
+import TdSelect from './TdSelect.vue';
+import { GOAL_OPTIONS } from '../format';
 
 const props = defineProps<{ campaign: Campaign; etag: string }>();
 const emit = defineEmits<{ close: []; saved: [warnings: { message: string }[]] }>();
 const { err, busy, run } = useCommand();
 const c = props.campaign;
-const form = reactive({ title: c.title, period_from: c.period_from, period_to: c.period_to, control_date: c.control_date });
+const form = reactive({ title: c.title, period_from: c.period_from, period_to: c.period_to, control_date: c.control_date, goal: (c.goal ?? null) as string | null });
 const activeEntities = computed(() => c.legal_entities.filter((e) => e.active));
 const selected = ref(c.legal_entities.filter((e) => e.selected && e.active).map((e) => e.id));
 
 async function save() {
-  const r = await run(() => api.patch<{ warnings: { message: string }[] }>(`${base()}/campaigns/${c.id}`, { ...form, legal_entity_ids: selected.value }, props.etag));
+  const r = await run(() => api.patch<{ warnings: { message: string }[] }>(`${base()}/campaigns/${c.id}`, { ...form, goal: form.goal || null, legal_entity_ids: selected.value }, props.etag));
   if (r) emit('saved', r.data.warnings ?? []);
 }
 </script>

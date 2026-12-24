@@ -13,6 +13,9 @@ export const STAGE_SHORT: Record<string, string> = {
 export const STAGE_TONE: Record<string, string> = {
   PREPARATION: 'gray', NEGOTIATION: 'purple', APPROVAL: 'amber', APPROVED: 'green', CONFIRMED: 'green', FINAL: 'green', CANCELLED: 'red', CLOSED: '',
 };
+/** Цель кампании (24.12.2026): зачем идём в сеть. */
+export const GOAL_LABEL: Record<string, string> = { GROW: tt('Вырасти'), RETAIN: tt('Удержать объём'), NEW_BRAND: tt('Ввести бренд'), RECOVER: tt('Исправить невыполнение') };
+export const GOAL_OPTIONS = Object.entries(GOAL_LABEL).map(([value, label]) => ({ value, label }));
 export const SPLIT_LABEL: Record<string, string> = { MONTH: tt('По месяцам'), QUARTER: tt('По кварталам'), FOUR_MONTHS: tt('По четыре месяца'), HALF_YEAR: tt('По полугодиям'), WHOLE: tt('Весь период') };
 export const PERMISSION_LABEL: Record<string, string> = {
   CAMPAIGN_EDIT: tt('Вести кампании'), CAMPAIGN_EDIT_SUBORDINATES: tt('Вести кампании подчинённых'), APPROVE: tt('Согласовывать'), ANALYTICS: tt('Смотреть аналитику'), ADMIN: tt('Администрировать'),

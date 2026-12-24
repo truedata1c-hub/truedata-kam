@@ -1,9 +1,9 @@
 // Справочные данные для фильтров и форм в области видимости пользователя.
 
-import { type Ctx, seesAll, visibleNetworkIds } from './access.js';
+import { type Ctx, mayPlan, seesAll, visibleNetworkIds } from './access.js';
 import { notFound } from './errors.js';
 import { zoneOf } from './db.js';
-import { eurRates } from './settings.js';
+import { eurRates, planningSettings } from './settings.js';
 import { isUuid } from './commands.js';
 import { companyRegions } from './regions.js';
 
@@ -38,7 +38,9 @@ export async function reference(ctx: Ctx) {
   // По алфавиту без типа города: «г.» (Россия, Казахстан) и «м.» (Украина).
   const bare = (x: string) => x.replace(/^[гм]\.\s?/, '');
   const regions = (await companyRegions(ctx.db, ctx.clientId)).map((r) => r.name).sort((a, b) => bare(a).localeCompare(bare(b), 'ru'));
-  return { networks, groups, types, brands, owners, assignable, regions, time_zone: zoneOf(ctx.db), eur_rates: await eurRates(ctx.db, ctx.clientId) };
+  return { networks, groups, types, brands, owners, assignable, regions, time_zone: zoneOf(ctx.db), eur_rates: await eurRates(ctx.db, ctx.clientId),
+    // Пункт «Планирование» в меню: включено в компании и доступно роли.
+    planning: (await planningSettings(ctx.db, ctx.clientId)).enabled && mayPlan(ctx) };
 }
 
 /** Юрлица сети для формы кампании — только для сетей в области видимости. */

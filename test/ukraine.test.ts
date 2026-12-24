@@ -164,7 +164,7 @@ for (const country of ['UA', 'KZ'] as const) {
                 (select array_agg(p->>'key') from kam.offer_version v, jsonb_array_elements(v.periods) p where v.client_id=c.client_id and v.campaign_id=c.id and v.number=1) periods
            from kam.campaign c join kam.campaign_type t on t.client_id=c.client_id and t.id=c.type_id where c.client_id=$1`, [r.json.id])).rows;
       const cyc27 = camps.filter((x) => x.type === 'Cycle terms' && x.from === '2027-01-01');
-      assert.equal(cyc27.length, 22);
+      assert.equal(cyc27.length, 17, 'четвёртая сеть каждого КАМа ещё без условий на 2027 год (v0.11.0)');
       assert.ok(cyc27.every((x) => x.to === '2027-04-30' && x.title === 'Cycle I 2027'));
       assert.ok(cyc27.filter((x) => x.periods).every((x) => x.periods!.join() === '2027-M01,2027-M02,2027-M03,2027-M04'));
       assert.equal(camps.filter((x) => x.type === 'Cycle terms' && x.from.startsWith('2026')).length, 66, 'три цикла 2026 года у 22 сетей');

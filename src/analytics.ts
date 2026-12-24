@@ -6,9 +6,10 @@ import { tt } from './i18n.js';
 import { roiOf } from './money.js';
 import { dbToday } from './time.js';
 import type { Tx } from './db.js';
-import { type Ctx, campaignVisibility, requirePermission } from './access.js';
+import { type Ctx, brandLimited, campaignVisibility, requirePermission } from './access.js';
 import { isUuid } from './commands.js';
 import { STAGES } from './campaigns.js';
+import { increment } from './planning.js';
 
 type Q = Pick<Tx, 'query'>;
 
@@ -66,9 +67,7 @@ function spanOf(key: string, from: string, to: string): number {
 }
 
 async function brandScope(q: Q, ctx: Ctx): Promise<Set<string> | null> {
-  const s = ctx.access.scopes;
-  const p = ctx.access.permissions;
-  if (!s.has('BRANDS') || s.has('ALL') || s.has('SUBORDINATES') || p.has('CAMPAIGN_EDIT') || p.has('CAMPAIGN_EDIT_SUBORDINATES')) return null;
+  if (!brandLimited(ctx)) return null;
   const { rows } = await q.query<{ brand_id: string }>('select brand_id from kam.user_brand where client_id=$1 and user_id=$2', [ctx.clientId, ctx.principal.userId]);
   return new Set(rows.map((r) => r.brand_id));
 }
@@ -90,12 +89,12 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
   const { rows: camps } = await ctx.db.query<{
     id: string; stage: string; network_id: string; network: string; owner_id: string | null; owner: string; period_from: string; period_to: string;
     overdue: boolean; version_id: string | null; investment: number; turnover: number; stage_changed_at: string;
-    link_mode: string; base_campaign_id: string | null; revise_from: string | null;
+    link_mode: string; base_campaign_id: string | null; revise_from: string | null; goal: string | null;
   }>(
     `select c.id, c.stage, c.network_id, n.name network, c.owner_id, coalesce(u.display_name, 'КАМ не назначен') owner, c.period_from::text period_from, c.period_to::text period_to,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
             v.id version_id, coalesce(v.total_investment, 0)::float8 investment, coalesce(v.total_turnover, 0)::float8 turnover, c.stage_changed_at,
-            ct.link_mode, cc.base_campaign_id, cc.revise_from::text revise_from
+            ct.link_mode, cc.base_campaign_id, cc.revise_from::text revise_from, cc.goal
        from kam.campaign_with_owner c join kam.network n on n.client_id = c.client_id and n.id = c.network_id left join kam.employee_profile u on u.client_id = c.client_id and u.id = c.owner_id
        join kam.campaign cc on cc.client_id = c.client_id and cc.id = c.id join kam.campaign_type ct on ct.client_id = c.client_id and ct.id = c.type_id
        left join lateral (select id, total_investment, total_turnover from kam.offer_version ov where ov.client_id = c.client_id and ov.campaign_id = c.id
@@ -243,9 +242,15 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     if (['APPROVED', 'CONFIRMED', 'FINAL', 'CLOSED'].includes(c.stage)) o.approved += 1;
     owners.set(c.owner_id, o);
   }
+  // Доли в плане и отдача прироста (решение Сергея 24.12.2026): куда идут деньги против того, откуда ждём оборот.
+  const planI = [...nets.values()].reduce((a, n) => a + n.investment, 0), planT = [...nets.values()].reduce((a, n) => a + n.turnover, 0);
+  const shares = (x: { investment: number; turnover: number }, p: { fi: number; ft: number }) => ({
+    share_investment_pct: planI > 0 ? Math.round((x.investment / planI) * 1000) / 10 : null, share_turnover_pct: planT > 0 ? Math.round((x.turnover / planT) * 1000) / 10 : null,
+    increment: increment(x.investment, x.turnover, p.fi, p.ft),
+  });
   const byNetwork = [...nets.values()].map((n) => {
     const p = priorByNet.get(n.network_id) ?? { fi: 0, ft: 0 };
-    return { ...n, investment: r2(n.investment), turnover: r2(n.turnover), roi: roi(n.investment, n.turnover), prior_fact_investment: r2(p.fi), prior_roi: roi(p.fi, p.ft), growth_pct: growth(n.investment, p.fi) };
+    return { ...n, ...shares(n, p), investment: r2(n.investment), turnover: r2(n.turnover), roi: roi(n.investment, n.turnover), prior_fact_investment: r2(p.fi), prior_roi: roi(p.fi, p.ft), growth_pct: growth(n.investment, p.fi) };
   }).sort((a, b) => b.investment - a.investment);
   // Факт прошлого года по КАМу — по сетям, закреплённым за ним сейчас (решение Сергея 11.12.2026): база, которую он
   // унаследовал; при передаче сети её факт уходит вместе с ней. Ответственный кампании — текущий КАМ сети, поэтому
@@ -258,7 +263,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
   }
   const byOwner = [...owners.values()].map((o) => {
     const p = priorByOwner.get(o.owner_id) ?? { fi: 0, ft: 0 };
-    return { ...o, investment: r2(o.investment), turnover: r2(o.turnover), roi: roi(o.investment, o.turnover), prior_fact_investment: r2(p.fi), prior_roi: roi(p.fi, p.ft), growth_pct: growth(o.investment, p.fi) };
+    return { ...o, ...shares(o, p), investment: r2(o.investment), turnover: r2(o.turnover), roi: roi(o.investment, o.turnover), prior_fact_investment: r2(p.fi), prior_roi: roi(p.fi, p.ft), growth_pct: growth(o.investment, p.fi) };
   }).sort((a, b) => b.investment - a.investment);
 
   // Сроки этапов: от входа в этап до выхода (для текущего — до сегодня) ------------------------
@@ -359,6 +364,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
       investment: r2(inv), turnover: r2(turn), roi: roi(inv, turn),
       prior_fact_investment: r2(pfi), prior_fact_turnover: r2(pft), prior_roi: roi(pfi, pft), growth_pct: growth(inv, pfi),
       overdue_control: camps.filter((c) => c.overdue).length, overdue_steps: steps.reduce((a, s) => a + s.overdue, 0),
+      with_goal: camps.filter((c) => c.stage !== 'CANCELLED' && c.goal).length,
       first_pass_pct: rr.campaigns ? Math.round((rr.first_pass / rr.campaigns) * 100) : null, rounds: rr.rounds, rejected_rounds: rr.rejected,
     },
     funnel, timing,

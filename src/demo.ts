@@ -532,12 +532,16 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
 
     // Годовые условия 2027: основной поток переговоров в ноябре.
     const annual2027 = ['FRESH', 'NEGOTIATION', 'NEGOTIATION', 'NEGOTIATION', 'APPROVAL', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL'];
+    // Казахстан и Украина: четвёртая сеть каждого КАМа ещё без условий на 2027 год — с неё показывают «Планирование» (24.12.2026).
+    const perKam = new Map<string, number>(), free = new Set<string>();
+    if (m.countryRoutes) for (const n of nets) { const k = (perKam.get(n.kam) ?? 0) + 1; perKam.set(n.kam, k); if (k === 4) free.add(n.id); }
     if (m.cycles) {
       // Украина: у двух сетей годовые условия по циклам (исключения 2027 года), у остальных — условия на цикл.
       // Переговоры по I циклу 2027 начинаются за полмесяца до цикла; 2026 год — три закрытых цикла.
       const yearly = new Set(nets.slice(0, 2).map((n) => n.id));
       const CYC = [['I', '01-01', '04-30'], ['II', '05-01', '08-31'], ['III', '09-01', '12-31']] as const;
       for (const net of nets) {
+        if (free.has(net.id)) continue;
         const stage = pick(annual2027);
         const control = r() < 0.18 ? day(-Math.floor(3 + r() * 10)) : '2026-12-16';
         if (yearly.has(net.id)) await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2027'), from: '2027-01-01', to: '2027-12-31', control, stage, created: day(-Math.floor(20 + r() * 45)) });
@@ -557,6 +561,7 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
       }
     }
     for (const net of m.cycles ? [] : nets) {
+      if (free.has(net.id)) continue;
       const stage = pick(annual2027);
       // Контрольная дата: у идущих переговоров её пересчитывает liveControl от дня наполнения (v0.9.4) — через 1–3 недели,
       // примерно у каждой шестой уже прошла. Раньше у всех стояло 01.12.2026, и демо, наполненное в середине декабря,
@@ -568,19 +573,20 @@ async function fillDemoIn(tx: Tx, clientId: string, opts: FillOptions): Promise<
     for (const net of m.cycles ? [] : nets) {
       await insertCampaign({ net, type: 'annual', title: tt('Годовые условия 2026'), from: '2026-01-01', to: '2026-12-31', control: '2025-12-01', stage: r() < 0.85 ? 'CLOSED' : 'FINAL', created: '2025-10-' + String(5 + Math.floor(r() * 20)).padStart(2, '0') });
     }
-    // Разовые акции и пересмотры.
+    // Разовые акции и пересмотры. Сеть без условий на 2027 год пропускается — акция уходит следующей сети.
+    const busy = (i: number, from: string) => { let k = i % nets.length; while (from >= '2027' && free.has(nets[k]!.id)) k = (k + 1) % nets.length; return nets[k]!; };
     const promos = m.promos;
     const promoStages = ['FRESH', 'NEGOTIATION', 'APPROVAL', 'APPROVED', 'CONFIRMED', 'FINAL', 'CANCELLED'];
     for (let i = 0; i < m.promoCount; i++) {
-      const net = nets[(i * 7) % nets.length]!;
       const [title, from, to] = promos[i % promos.length]!;
+      const net = busy(i * 7, from);
       const stage = pick(promoStages);
       await insertCampaign({ net, type: 'promo', title: tr(title), from, to, control: day(Math.floor(-5 + r() * 40)) < from ? day(Math.floor(-5 + r() * 40)) : from, stage,
         created: day(-Math.floor(5 + r() * 30)), cancel: stage === 'CANCELLED' ? tt('Сеть отказалась от участия в акции.') : undefined });
     }
     for (let i = 0; i < m.otherCount; i++) {
-      const net = nets[(i * 5 + 3) % nets.length]!;
       const isAssort = i % 2 === 1;
+      const net = busy(i * 5 + 3, isAssort ? '2027' : '2026');
       await insertCampaign({ net, type: isAssort ? 'assort' : 'review', title: isAssort ? tt('Расширение ассортимента 2027') : tt('Пересмотр условий IV кв. 2026'),
         from: isAssort ? '2027-01-01' : '2026-10-01', to: isAssort ? '2027-06-30' : '2026-12-31', control: isAssort ? '2026-12-10' : '2026-09-20',
         stage: isAssort ? pick(['FRESH', 'NEGOTIATION', 'APPROVAL']) : pick(['FINAL', 'CONFIRMED', 'CLOSED']), created: day(-Math.floor(10 + r() * 70)) });
@@ -878,6 +884,28 @@ async function seedVersions(tx: Tx, o: {
            values ($1,$2,$3,2026,$4,$5,$6,$7,$8,'DEMO')`, [o.clientId, n.id, o.brandIds[row.brand], i + 1, q.planInv, q.factInv, q.planTurn, q.factTurn]);
       }
     }
+  }
+  // 2025 год — для динамики в «Планировании» и «О сети» (24.12.2026). Свой счётчик случайных чисел: остальной набор не меняется.
+  // У части сетей инвестиции росли без роста оборота — есть на чём показать «Отдачу прироста».
+  const h = rng(20251231);
+  const seen = new Map<string, number>();
+  for (const n of o.nets) {
+    // Третья сеть каждого КАМа — та самая «вложили больше, оборот не вырос»: пример есть в списке любого КАМа.
+    const k = (seen.get(n.kam) ?? 0) + 1; seen.set(n.kam, k);
+    const flat = k === 3, gi = flat ? 1.08 + h() * 0.1 : 0.92 + h() * 0.3, gt = flat ? 0.93 + h() * 0.05 : gi * (0.95 + h() * 0.17);
+    for (const row of portfolio.get(n.id) ?? []) {
+      const e = 0.84 + h() * 0.2;
+      for (const [i, q] of row.q.entries()) {
+        const fi = round(q.factInv / gi), ft = round(q.factTurn / gt);
+        await tx.query(
+          `insert into kam.prior_period(client_id, network_id, brand_id, year, quarter, plan_investment, fact_investment, plan_turnover, fact_turnover, source)
+           values ($1,$2,$3,2025,$4,$5,$6,$7,$8,'DEMO')`, [o.clientId, n.id, o.brandIds[row.brand], i + 1, round(fi * 1.03), fi, round(ft / e), ft]);
+      }
+    }
+    // Цель следует из фактов сети; примерно у пятой части кампаний 2027 года не указана, как и бывает.
+    const qs = (portfolio.get(n.id) ?? []).flatMap((x) => x.q), done = qs.reduce((a, q) => a + q.factTurn, 0) / Math.max(1, qs.reduce((a, q) => a + q.planTurn, 0));
+    const goal = h() < 0.2 ? null : done < 0.9 ? 'RECOVER' : flat ? 'RETAIN' : (portfolio.get(n.id)?.length ?? 0) <= 5 && h() < 0.5 ? 'NEW_BRAND' : 'GROW';
+    if (goal) await tx.query("update kam.campaign set goal=$3 where client_id=$1 and network_id=$2 and period_from >= '2027-01-01'", [o.clientId, n.id, goal]);
   }
 
   const brandList = brandNames.map((name) => ({ id: o.brandIds[name]!, name: brandLabel(name) }));

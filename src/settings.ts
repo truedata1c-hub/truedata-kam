@@ -89,7 +89,27 @@ export async function localeOf(q: Q, clientId: string): Promise<Locale> {
 
 export async function getSettings(ctx: Ctx) {
   requirePermission(ctx, 'ADMIN');
-  return { thresholds: await thresholds(ctx.db, ctx.clientId), locale: await localeOf(ctx.db, ctx.clientId), eur_rates: await eurRates(ctx.db, ctx.clientId) };
+  return { thresholds: await thresholds(ctx.db, ctx.clientId), locale: await localeOf(ctx.db, ctx.clientId), eur_rates: await eurRates(ctx.db, ctx.clientId), planning: await planningSettings(ctx.db, ctx.clientId) };
+}
+
+/**
+ * Планирование (решение Сергея 24.12.2026): страница выбора сетей до переговоров. По умолчанию выключена — модуль работает как раньше;
+ * выключение ничего не удаляет. Перекос — на сколько процентов доля сети в инвестициях может отличаться от её доли в обороте.
+ */
+export interface PlanningSettings { enabled: boolean; imbalance_pct: number }
+export const DEFAULT_PLANNING: PlanningSettings = { enabled: false, imbalance_pct: 10 };
+export async function planningSettings(q: Q, clientId: string): Promise<PlanningSettings> {
+  return { ...DEFAULT_PLANNING, ...((await readSettings(q, clientId)).planning ?? {}) };
+}
+export async function savePlanning(tx: Tx, ctx: Ctx, b: Record<string, unknown>): Promise<CommandResult> {
+  requirePermission(ctx, 'ADMIN');
+  if (typeof b.enabled !== 'boolean') throw invalid('enabled', tt('Укажите, включено ли планирование.'));
+  const pct = b.imbalance_pct === undefined ? DEFAULT_PLANNING.imbalance_pct : b.imbalance_pct === null || b.imbalance_pct === '' ? NaN : Number(b.imbalance_pct);
+  if (!Number.isFinite(pct) || pct < 1 || pct > 90) throw invalid('imbalance_pct', tt('Укажите число от 1 до 90.'));
+  const before = await planningSettings(tx, ctx.clientId), planning: PlanningSettings = { enabled: b.enabled, imbalance_pct: Math.round(pct * 10) / 10 };
+  await writeSetting(tx, ctx.clientId, 'planning', planning);
+  await audit(tx, ctx, { entityType: 'settings', action: 'UPDATE', before: { planning: before }, after: { planning } });
+  return { status: 200, body: { planning } };
 }
 
 /** Язык меняет администратор компании; сотрудники видят его после обновления страницы. */

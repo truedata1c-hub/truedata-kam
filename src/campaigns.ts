@@ -1,6 +1,7 @@
 // Кампании и портфель (ТЗ §4). Шаг 1: создание, правка реквизитов, юрлица, переход в переговоры, отмена, история.
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
+import { GOALS, type Goal } from './planning.js';
 import { trMap, tt } from './i18n.js';
 import { normalizeOfferProfile, offerProfile } from './settings.js';
 import { campaignPriceList } from './offer.js';
@@ -198,7 +199,7 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue,
             ${NOT_STARTED_SQL} not_started,
             cc.offer_profile, cc.price_list_id, pl.name price_list_name, pl.is_main price_list_main,
-            cc.base_campaign_id, cc.revise_from::text revise_from, t.link_mode
+            cc.base_campaign_id, cc.revise_from::text revise_from, t.link_mode, cc.goal
        from kam.campaign_with_owner c
        join kam.campaign cc on cc.client_id = c.client_id and cc.id = c.id
        left join kam.price_list pl on pl.client_id = cc.client_id and pl.id = cc.price_list_id
@@ -209,6 +210,19 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
       where c.client_id = $1 and c.id = $2 and ${vis.sql}`, [ctx.clientId, id, ...vis.params]);
   if (!rows[0]) throw notFound();
   return rows[0] as Record<string, any> & { id: string; stage: Stage; owner_id: string | null; last_owner_id: string | null; network_id: string; revision: number };
+}
+
+/** Сеть и период кампании, если пользователь её видит (блок «О сети»). */
+export async function visibleCampaign(ctx: Ctx, id: string) {
+  const c = await loadVisible(ctx, id);
+  return { network_id: c.network_id, period_from: String(c.period_from) };
+}
+
+/** Цель переговоров — необязательная (решение Сергея 24.12.2026). */
+function goalField(v: unknown): Goal | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (!GOALS.includes(v as Goal)) throw invalid('goal', tt('Выберите цель из списка.'));
+  return v as Goal;
 }
 
 function actionsFor(ctx: Ctx, c: { stage: Stage; owner_id: string | null; last_owner_id: string | null }) {
@@ -257,7 +271,7 @@ export async function getCampaign(ctx: Ctx, id: string) {
       id: c.id, number: c.number, title: c.title, stage: c.stage, stage_changed_at: c.stage_changed_at, cancel_reason: c.cancel_reason,
       period_from: c.period_from, period_to: c.period_to, control_date: c.control_date, overdue, not_started: c.not_started,
       network: { id: c.network_id, name: c.network_name, regions: c.network_regions },
-      type: { id: c.type_id, name: c.type_name, period_split: c.period_split },
+      type: { id: c.type_id, name: c.type_name, period_split: c.period_split }, goal: c.goal ?? null,
       // ТЗ v0.3: профиль предложения кампании и справочник цен (не основной — виден согласующему).
       offer_profile: normalizeOfferProfile(c.offer_profile),
       price_list: c.price_list_id ? { id: c.price_list_id, name: c.price_list_name, is_main: Boolean(c.price_list_main) } : null,
@@ -371,20 +385,21 @@ export async function createCampaign(tx: Tx, ctx: Ctx, b: Record<string, unknown
     `insert into kam.campaign_counter(client_id, last_no) values ($1, 1)
      on conflict (client_id) do update set last_no = kam.campaign_counter.last_no + 1 returning last_no`, [ctx.clientId]);
   const last_no = counter.rows[0]!.last_no;
+  const goal = goalField(b.goal);
   const profile = await offerProfile(tx, ctx.clientId);
   const priceListId = await campaignPriceList(tx, ctx.clientId, profile, b.price_list_id);
   await tx.query(
-    `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by, offer_profile, price_list_id, base_campaign_id, revise_from)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11,$12,$13,$14,$15)`,
+    `insert into kam.campaign(client_id, id, number, network_id, type_id, title, period_from, period_to, control_date, owner_id, stage, created_by, offer_profile, price_list_id, base_campaign_id, revise_from, goal)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'NEGOTIATION',$11,$12,$13,$14,$15,$16)`,
     // Профиль предложения компании на момент создания (ТЗ v0.3): смена профиля потом не меняет эту кампанию.
     // В упаковках — справочник цен: выбранный или основной.
-    [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId, JSON.stringify(profile), priceListId, link.base, link.reviseFrom]);
+    [ctx.clientId, id, last_no, b.network_id, b.type_id, title, from, to, control, ownerId, ctx.principal.userId, JSON.stringify(profile), priceListId, link.base, link.reviseFrom, goal]);
   for (const e of entities) {
     await tx.query('insert into kam.campaign_legal_entity(client_id, campaign_id, legal_entity_id) values ($1,$2,$3)', [ctx.clientId, id, e]);
   }
   // Этапа «Подготовка» нет (08.12.2026): созданная кампания сразу на «Переговорах с сетью».
   await campaignEvent(tx, ctx, id, 'CREATED', { to: 'NEGOTIATION', payload: link.base ? { base_campaign_id: link.base, mode: type.link_mode, revise_from: link.reviseFrom } : undefined });
-  await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'CREATE', after: { title, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to, control_date: control, owner_id: ownerId, legal_entity_ids: entities } });
+  await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'CREATE', after: { title, network_id: b.network_id, type_id: b.type_id, period_from: from, period_to: to, control_date: control, owner_id: ownerId, legal_entity_ids: entities, goal } });
   return { status: 201, body: { id, number: last_no, warnings }, etag: campaignEtag(id, 1, ownerId) };
 }
 
@@ -399,15 +414,16 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
     period_from: b.period_from === undefined ? before.period_from : dateField(b.period_from, 'period_from')!,
     period_to: b.period_to === undefined ? before.period_to : dateField(b.period_to, 'period_to')!,
     control_date: b.control_date === undefined ? before.control_date : dateField(b.control_date, 'control_date')!,
+    goal: b.goal === undefined ? (before.goal as Goal | null) : goalField(b.goal),
   };
   if (next.period_to < next.period_from) throw invalid('period_to', tt('Дата окончания периода раньше даты начала.'));
   if (next.control_date > next.period_to) throw invalid('control_date', tt('Контрольная дата должна быть не позже окончания периода.'));
   await tx.query(
     // Перенос контрольной даты снова включает уведомление о её просрочке.
-    `update kam.campaign set title=$3, period_from=$4, period_to=$5, control_date=$6,
+    `update kam.campaign set title=$3, period_from=$4, period_to=$5, control_date=$6, goal=$7,
             control_overdue_notified_at = case when control_date is distinct from $6::date then null else control_overdue_notified_at end
       where client_id=$1 and id=$2`,
-    [ctx.clientId, id, next.title, next.period_from, next.period_to, next.control_date]);
+    [ctx.clientId, id, next.title, next.period_from, next.period_to, next.control_date, next.goal]);
   let entities: string[] | undefined;
   if (b.legal_entity_ids !== undefined) {
     entities = await checkEntities(tx, ctx, locked.network_id, b.legal_entity_ids);
@@ -419,10 +435,11 @@ export async function updateCampaign(tx: Tx, ctx: Ctx, id: string, ifMatch: stri
   if (next.title !== before.title) changes.push(tt('название'));
   if (next.period_from !== before.period_from || next.period_to !== before.period_to) changes.push(tt('период'));
   if (next.control_date !== before.control_date) changes.push(tt('контрольная дата'));
+  if (next.goal !== before.goal) changes.push(tt('цель'));
   if (entities) changes.push(tt('юрлица'));
   if (changes.length) await campaignEvent(tx, ctx, id, 'UPDATED', { payload: { changes } });
   await audit(tx, ctx, { entityType: 'campaign', entityId: id, action: 'UPDATE',
-    before: { title: before.title, period_from: before.period_from, period_to: before.period_to, control_date: before.control_date },
+    before: { title: before.title, period_from: before.period_from, period_to: before.period_to, control_date: before.control_date, goal: before.goal },
     after: { ...next, ...(entities ? { legal_entity_ids: entities } : {}) } });
   await forbidDuplicate(tx, ctx, { id, network_id: locked.network_id, type_id: before.type_id, period_from: next.period_from, period_to: next.period_to });
   const warnings = await overlaps(tx, ctx, { id, network_id: locked.network_id, type_id: before.type_id, period_from: next.period_from, period_to: next.period_to });

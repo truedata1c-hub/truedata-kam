@@ -37,6 +37,11 @@
             <TdDate for="nc-control" v-model="form.control_date" :aria-label="tt('Контрольная дата')" :error="err.field === 'control_date'" />
             <div class="fieldHint">{{ tt('К этой дате условия должны быть согласованы. {controlHint}', { controlHint: controlHint }) }}</div>
           </div>
+          <div>
+            <label class="fieldLabel">{{ tt('Цель кампании') }}</label>
+            <TdSelect v-model="form.goal" :options="GOAL_OPTIONS" clearable :placeholder="tt('Не указана')" style="width: 100%" :aria-label="tt('Цель кампании')" />
+            <div class="fieldHint">{{ tt('Зачем идём в сеть: согласующий увидит цель рядом с цифрами.') }}</div>
+          </div>
           <!-- ТЗ v0.3, этап 4: дополнение и пересмотр — к согласованной кампании той же сети -->
           <div v-if="linkMode !== 'STANDALONE'" class="full">
             <label class="fieldLabel">{{ linkMode === 'ADDS' ? tt('Дополняет кампанию') : tt('Пересматривает кампанию') }}<span class="req">*</span></label>
@@ -89,11 +94,13 @@ import type { OfferProfile, PriceListRef } from '../types';
 import { api } from '../api';
 import { base, go, state } from '../store';
 import { useCommand } from '../command';
-import { campaignNo, fmtDate } from '../format';
+import { campaignNo, fmtDate, GOAL_OPTIONS } from '../format';
 import Icon from './Icon.vue';
 import TdDate from './TdDate.vue';
 import TdSelect from './TdSelect.vue';
 
+/** Из «Планирования»: сеть и предложенная цель уже выбраны, обе можно поменять. */
+const props = defineProps<{ networkId?: string | null; goal?: string | null }>();
 const emit = defineEmits<{ close: []; created: [r: { id: string; warnings: { message: string }[] }] }>();
 const { err, busy, run } = useCommand();
 const dupId = computed(() => (err.details as { campaign?: { id: string } }).campaign?.id ?? null);
@@ -110,6 +117,7 @@ const form = reactive({
   price_list_id: null as string | null,
   base_campaign_id: null as string | null,
   revise_from: null as string | null,
+  goal: (props.goal ?? null) as string | null,
 });
 const setup = ref<{ profile: OfferProfile; price_lists: PriceListRef[] } | null>(null);
 const priceListOptions = computed(() => (setup.value?.price_lists ?? []).map((l) => ({ label: l.is_main ? tt('{name} (основной)', { name: l.name }) : l.name, value: l.id })));
@@ -119,6 +127,7 @@ const priceListHint = computed(() => {
   return l && !l.is_main ? tt('Не основной справочник: согласующий увидит пометку. Сменить справочник можно будет только новой версией.') : tt('Оборот = упаковки × цена справочника; цена фиксируется в каждой версии.');
 });
 onMounted(async () => {
+  if (props.networkId) form.network_id = props.networkId;
   setup.value = await api.get(`${base()}/offer-setup`);
   form.price_list_id = setup.value?.price_lists.find((l) => l.is_main)?.id ?? null;
 });
@@ -190,6 +199,7 @@ async function save() {
   const r = await run(() => api.post<{ id: string; warnings: { message: string }[] }>(`${base()}/campaigns`, {
     owner_id: owner.value?.id, network_id: form.network_id, type_id: form.type_id, title: form.title,
     period_from: form.period_from, period_to: form.period_to, control_date: form.control_date || null, legal_entity_ids: selected.value,
+    goal: form.goal || null,
     price_list_id: setup.value?.profile.volume === 'QTY' ? form.price_list_id : undefined,
     base_campaign_id: linkMode.value !== 'STANDALONE' ? form.base_campaign_id : undefined,
     revise_from: linkMode.value === 'REVISES' ? form.revise_from : undefined,

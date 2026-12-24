@@ -24,6 +24,7 @@
       <div class="metaTags">
         <span class="metaTag">{{ campaignNo(c.number) }}</span>
         <span class="metaTag">{{ c.type.name }}</span>
+        <span v-if="c.goal" class="metaTag purple"><Icon id="check-circle" :size="12" />{{ tt('Цель: {p0}', { p0: GOAL_LABEL[c.goal] ?? c.goal }) }}</span>
         <!-- ТЗ v0.3: справочник цен кампании; не основной — заметно (видят КАМ и согласующие) -->
         <span v-if="c.price_list" class="metaTag" :class="{ amber: !c.price_list.is_main }"><Icon id="tag-01" :size="12" />{{ c.price_list.name }}{{ c.price_list.is_main ? '' : tt(' · не основной') }}</span>
         <span class="metaTag"><Icon id="calendar" :size="12" />{{ fmtPeriod(c.period_from, c.period_to) }}</span>
@@ -145,6 +146,9 @@
           </div>
         </div>
 
+        <!-- «О сети» (24.12.2026): динамика и пробелы портфеля — на чём строится предложение. Нет истории — нет блока. -->
+        <NetworkProfile :url="`/campaigns/${c.id}/network-profile`" panel />
+
         <!-- Документы — сразу за версиями: это бумажная сторона тех же цифр; встречи и контакты — ниже (решение 08.12.2026). -->
         <DocumentsPanel :campaign-id="c.id" :documents="documents" :can-upload="has('UPLOAD')" @changed="onDocsChanged" />
 
@@ -207,8 +211,8 @@
     </div>
 
     <!-- ТЗ v0.3: «бренд в деньгах» — прежний редактор; другой профиль кампании — редактор позиций -->
-    <VersionEditor v-if="editorOpen && isDefaultProfile(c.offer_profile)" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" @close="editorOpen = false" @saved="afterVersion" />
-    <PositionEditor v-if="editorOpen && !isDefaultProfile(c.offer_profile)" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" @close="editorOpen = false" @saved="afterVersion" />
+    <VersionEditor v-if="editorOpen && isDefaultProfile(c.offer_profile)" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" :goal="c.goal ?? null" @close="editorOpen = false" @saved="afterVersion" />
+    <PositionEditor v-if="editorOpen && !isDefaultProfile(c.offer_profile)" :campaign-id="c.id" :etag="etag" :title="`${c.network.name} — ${c.title}`" :documents="documents" :goal="c.goal ?? null" @close="editorOpen = false" @saved="afterVersion" />
     <StageDocDialog v-if="stageDoc" :action="stageDoc" :campaign-id="c.id" :etag="etag" :documents="documents" :version="versions[0] ?? null" :approved-number="approval?.rounds.find((r) => r.status === 'APPROVED')?.version ?? null" @close="stageDoc = null" @uploaded="loadDocs" @done="afterStageDoc" />
     <EditCampaignDialog v-if="editDlg" :campaign="c" :etag="etag" @close="editDlg = false" @saved="afterSave" />
     <q-dialog v-if="cancelDlg" :model-value="true" persistent @hide="cancelDlg = false">
@@ -239,7 +243,7 @@ import { useQuasar } from 'quasar';
 import { api, ApiError } from '../api';
 import { base, coveredBy, coveringOf, go, announceTitle, refreshPending, openInPlatform, state, useMoneyYear } from '../store';
 import { useCommand } from '../command';
-import { HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
+import { GOAL_LABEL, HIGHLIGHT, STAGES, STAGE_LABEL, campaignNo, deltaPct, fmtDate, fmtDelta, fmtPeriod, fmtRoi, fmtShort, fmtTime, plural, roiOfMoney } from '../format';
 import Icon from '../components/Icon.vue';
 import EditCampaignDialog from '../components/EditCampaignDialog.vue';
 import type { ApprovalView, Campaign, Doc, Version, VersionSummary } from '../types';
@@ -251,6 +255,7 @@ import VersionCompare from '../components/VersionCompare.vue';
 import DocumentsPanel from '../components/DocumentsPanel.vue';
 import ApprovalPanel from '../components/ApprovalPanel.vue';
 import CommentsPanel from '../components/CommentsPanel.vue';
+import NetworkProfile from '../components/NetworkProfile.vue';
 import NetworkWorkPanel from '../components/NetworkWorkPanel.vue';
 import StageDocDialog from '../components/StageDocDialog.vue';
 

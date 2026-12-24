@@ -27,6 +27,7 @@ import * as approval from './approval.js';
 import * as notifications from './notify.js';
 import * as network from './network.js';
 import { analytics } from './analytics.js';
+import * as planning from './planning.js';
 import { backupStatus } from './ops.js';
 import * as companies from './companies.js';
 import * as integration from './integration.js';
@@ -412,6 +413,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/route-templates/preview`, async (req) => routeTemplates.previewTemplate(await ctxOf(req), body(req)));
 
   app.get(`${C}/backups`, async (req) => backupStatus(await ctxOf(req)));
+  app.get(`${C}/planning`, async (req) => planning.planning(await ctxOf(req), req.query as Record<string, string>));
+  app.get(`${C}/networks/:networkId/profile`, async (req) => planning.networkProfile(await ctxOf(req), (req.params as { networkId: string }).networkId, req.query as Record<string, string>));
+  app.get(`${C}/campaigns/:id/network-profile`, async (req) => { const ctx = await ctxOf(req); return planning.campaignNetworkProfile(ctx, await campaigns.visibleCampaign(ctx, (req.params as { id: string }).id)); });
   app.get(`${C}/analytics`, async (req) => analytics(await ctxOf(req), req.query as Record<string, string>));
 
   // Работа с сетью и переписка
@@ -459,6 +463,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.post(`${C}/prior-periods/import`, async (req, reply) => send(reply, await prior.importFile(await ctxOf(req), req)));
   app.get(`${C}/settings`, async (req) => settings.getSettings(await ctxOf(req)));
   app.put(`${C}/settings/thresholds`, command((tx, ctx, req) => settings.saveThresholds(tx, ctx, body(req))));
+  app.put(`${C}/settings/planning`, command((tx, ctx, req) => settings.savePlanning(tx, ctx, body(req))));
   app.put(`${C}/settings/locale`, command((tx, ctx, req) => settings.saveLocale(tx, ctx, body(req))));
   app.put(`${C}/settings/eur-rates`, command((tx, ctx, req) => settings.saveEurRates(tx, ctx, body(req))));
   // ТЗ v0.3: модель предложения — профиль, SKU, справочники цен.

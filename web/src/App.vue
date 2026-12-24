@@ -51,6 +51,10 @@
           <Icon id="layers-three-01" :size="15" /><span>{{ tt('Переговоры') }}</span>
           <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ tt('Переговоры') }}</q-tooltip>
         </button>
+        <button v-if="state.ref?.planning" class="navItem sub" :class="{ active: state.page === 'planning' }" :aria-current="state.page === 'planning' ? 'page' : undefined" @click="go('planning')">
+          <Icon id="calendar" :size="15" /><span>{{ tt('Планирование') }}</span>
+          <q-tooltip v-if="collapsed" anchor="center right" self="center left">{{ tt('Планирование') }}</q-tooltip>
+        </button>
         <button class="navItem sub" :class="{ active: state.page === 'decisions' }" :aria-current="state.page === 'decisions' ? 'page' : undefined" @click="go('decisions')">
           <Icon id="inbox-01" :size="15" /><span>{{ tt('Согласование') }}</span>
           <span v-if="state.pendingDecisions && !collapsed" class="navBadge">{{ state.pendingDecisions }}</span>
@@ -163,6 +167,7 @@ import Icon from './components/Icon.vue';
 import TdSelect from './components/TdSelect.vue';
 import NotificationBell from './components/NotificationBell.vue';
 import CurrencyToggle from './components/CurrencyToggle.vue';
+import PlanningPage from './pages/PlanningPage.vue';
 
 const $q = useQuasar();
 const booting = ref(true);
@@ -193,6 +198,7 @@ const adminPage = computed(() => adminNav.some((a) => a.page === state.page));
 const adminTitle = computed(() => adminNav.find((a) => a.page === state.page)?.label ?? '');
 const embedTabs = computed(() => [
   { page: 'portfolio' as Page, label: tt('Кампании'), active: state.page === 'portfolio' || state.page === 'campaign', disabled: false, hint: '' },
+  ...(state.ref?.planning ? [{ page: 'planning' as Page, label: tt('Планирование'), active: state.page === 'planning', disabled: false, hint: '' }] : []),
   { page: 'decisions' as Page, label: state.pendingDecisions ? tt('Согласование · {pendingDecisions}', { pendingDecisions: state.pendingDecisions }) : tt('Согласование'), active: state.page === 'decisions', disabled: false, hint: '' },
   ...(can('ANALYTICS') ? [{ page: 'analytics' as Page, label: tt('Аналитика'), active: state.page === 'analytics', disabled: false, hint: '' }] : []),
   ...(isAdmin.value ? [{ page: 'users' as Page, label: tt('Настройки'), active: adminPage.value, disabled: false, hint: '' }] : []),
@@ -209,7 +215,7 @@ const PageBody = defineComponent({
       if (!company.value && state.me?.platform_admin) return h(CompaniesPage, { key: 'companies' });
       if (!company.value) return h('div', { class: 'panel emptyState' }, tt('У вашей учётной записи нет доступа ни к одной компании. Обратитесь к администратору.'));
       const key = `${state.companyId}:${state.page}:${state.campaignId ?? ''}`;
-      const map: Partial<Record<Page, unknown>> = { portfolio: PortfolioPage, campaign: CampaignPage, users: UsersPage, roles: RolesPage, networks: NetworksPage, brands: BrandsPage, types: TypesPage, routes: RoutesPage, substitutions: SubstitutionsPage, decisions: MyDecisionsPage, analytics: AnalyticsPage, prior: PriorPage, prices: PriceListsPage, settings: SettingsPage, audit: AuditPage };
+      const map: Partial<Record<Page, unknown>> = { portfolio: PortfolioPage, campaign: CampaignPage, users: UsersPage, roles: RolesPage, networks: NetworksPage, brands: BrandsPage, types: TypesPage, routes: RoutesPage, substitutions: SubstitutionsPage, decisions: MyDecisionsPage, analytics: AnalyticsPage, ...(state.ref?.planning ? { planning: PlanningPage } : {}), prior: PriorPage, prices: PriceListsPage, settings: SettingsPage, audit: AuditPage };
       const comp = map[state.page] ?? PortfolioPage;
       if (adminPage.value && !isAdmin.value) return h('div', { class: 'panel emptyState' }, tt('Раздел доступен администратору.'));
       return h(comp as any, { key, ...(state.page === 'campaign' ? { id: state.campaignId } : {}) });

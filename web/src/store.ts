@@ -25,13 +25,15 @@ export interface Reference {
   time_zone: string;
   /** Бюджетный курс евро по годам: единиц валюты компании за 1 € (v0.10.0). */
   eur_rates?: Record<string, number>;
+  /** «Планирование» включено в компании и доступно роли (24.12.2026). */
+  planning?: boolean;
   networks: RefNetwork[]; groups: { id: string; name: string }[];
   types: { id: string; name: string; period_split: string; control_days: number; link_mode?: string }[];
   brands: { id: string; name: string }[]; owners: { id: string; name: string }[];
   assignable: { id: string; name: string; network_ids: string[] }[];
 }
 
-export type Page = 'companies' | 'portfolio' | 'campaign' | 'decisions' | 'analytics' | 'users' | 'roles' | 'networks' | 'brands' | 'types' | 'routes' | 'substitutions' | 'prior' | 'prices' | 'settings' | 'audit';
+export type Page = 'companies' | 'portfolio' | 'campaign' | 'planning' | 'decisions' | 'analytics' | 'users' | 'roles' | 'networks' | 'brands' | 'types' | 'routes' | 'substitutions' | 'prior' | 'prices' | 'settings' | 'audit';
 const ADMIN_PAGES = ['users', 'roles', 'networks', 'brands', 'types', 'routes', 'substitutions', 'prior', 'prices', 'settings', 'audit'];
 
 const params = new URLSearchParams(location.search);
@@ -166,7 +168,7 @@ export function readRoute() {
   const [a, b] = h.split('/');
   if (a === 'campaign' && b) { state.page = 'campaign'; state.campaignId = b; return; }
   if (a === 'admin' && b && ADMIN_PAGES.includes(b)) { state.page = b as Page; return; }
-  if (a === 'decisions' || a === 'analytics') { state.page = a; return; }
+  if (a === 'decisions' || a === 'analytics' || a === 'planning') { state.page = a; return; }
   if (a === 'truedata' && b === 'companies') { state.page = 'companies'; return; }
   state.page = 'portfolio';
 }

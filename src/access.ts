@@ -62,6 +62,15 @@ export function requirePermission(ctx: Ctx, ...any: Permission[]): void {
   if (!any.some((p) => ctx.access.permissions.has(p))) throw forbidden();
 }
 
+/** Бренд-менеджер: подробно видит только свои бренды, остальные — одной строкой. Сводки по сети целиком ему не показываются. */
+export function brandLimited(ctx: Ctx): boolean {
+  const s = ctx.access.scopes, p = ctx.access.permissions;
+  return s.has('BRANDS') && !s.has('ALL') && !s.has('SUBORDINATES') && !p.has('CAMPAIGN_EDIT') && !p.has('CAMPAIGN_EDIT_SUBORDINATES');
+}
+/** Планирование — тем, кто ведёт кампании, и руководителям с аналитикой; бренд-менеджеру — нет. */
+export const mayPlan = (ctx: Ctx) => !brandLimited(ctx) && (['CAMPAIGN_EDIT', 'CAMPAIGN_EDIT_SUBORDINATES', 'ANALYTICS'] as const).some((p) => ctx.access.permissions.has(p));
+export function requirePlanning(ctx: Ctx): void { if (!mayPlan(ctx)) throw forbidden(); }
+
 export const seesAll = (a: Access) => a.scopes.has('ALL') || a.scopes.has('BRANDS');
 
 /**

@@ -844,4 +844,8 @@ export const EN: Record<string, string> = {
   "Кантри-менеджер": "Country manager",
   "Национальный КАМ → кантри-менеджер при инвестициях от {p0}.": "National KAM → country manager for investments from {p0}.",
   "Для типов без отдельного правила: согласует национальный КАМ.": "For types without a separate rule: approved by the national KAM.",
+  "Выберите цель из списка.": "Choose a goal from the list.",
+  "цель": "goal",
+  "Укажите, включено ли планирование.": "Specify whether planning is on.",
+  "Укажите число от 1 до 90.": "Enter a number from 1 to 90.",
 };

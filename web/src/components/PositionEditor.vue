@@ -148,6 +148,7 @@
             <label class="fieldLabel" for="pe-just">{{ tt('Обоснование') }}<span class="req" aria-hidden="true">*</span></label>
             <q-input for="pe-just" v-model="justification" type="textarea" autogrow outlined dense maxlength="5000" :aria-label="tt('Обоснование')" aria-required="true" hide-bottom-space
                      :error="err.field === 'justification'" :placeholder="tt('Почему такие условия и как они соотносятся с результатами прошлого периода')" />
+            <JustFacts :campaign-id="campaignId" :goal="goal" @insert="(t) => (justification = justification.trim() ? `${justification.trim()}\n${t}` : t)" />
             <div v-if="draft?.base_number && draft.justification" class="prevJust">
               <span class="prevJustLabel">{{ tt('Обоснование версии {base_number}:', { base_number: draft.base_number }) }}</span> {{ draft.justification }}
             </div>
@@ -203,13 +204,14 @@ import { base, cur, state } from '../store';
 import { useCommand } from '../command';
 import { DOC_KIND, explainHighlights, fmtRoi, fmtRub, fmtShort, groupNumberText, moneyText, parseNumberText, plural, regroupInput, roiOfMoney, tidyMoneyText } from '../format';
 import type { Doc, Draft, Money, PriorView } from '../types';
+import JustFacts from './JustFacts.vue';
 import Icon from './Icon.vue';
 import TdSelect from './TdSelect.vue';
 import { useLocalMoney } from '../store';
 // Ввод сумм — в валюте компании, даже если суммы показываются в евро (v0.10.0).
 useLocalMoney();
 
-const props = defineProps<{ campaignId: string; etag: string; title: string; documents: Doc[] }>();
+const props = defineProps<{ campaignId: string; etag: string; title: string; documents: Doc[]; goal?: string | null }>();
 const emit = defineEmits<{ close: []; saved: [number: number, info: { stage: string; tolerance: { within: boolean; reason: string } | null }] }>();
 useBackToClose(ref(true), () => emit('close'));
 const { err, busy, run } = useCommand();
