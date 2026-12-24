@@ -723,3 +723,25 @@ test('демо: контрольные даты идущих переговор�
   assert.ok(x.live > 5);
   assert.ok(x.overdue / x.live < 0.4, `просрочено ${x.overdue} из ${x.live}`);
 });
+
+test('почты демо: подставляются по коду, после наполнения и сброса — те же, бывшего администратора не предлагают', async () => {
+  const make = async (code: string, admin: string) => (await call(`${P}/companies`, { as: ROOT, body: { code, name: code, ...RU, demo: true, login_mode: 'PLATFORM_AND_PASSWORD', admin_email: admin, admin_name: 'Админ' } })).json.id as string;
+  const row = async (id: string) => (await call(`${P}/companies`, { as: ROOT })).json.items.find((c: { id: string }) => c.id === id);
+  const id = await make('MAILS_UA', 'first.admin@truedata.test');
+  assert.deepEqual((await row(id)).demo_accounts, { kam: 'kam@mails-ua.demo', head: 'head@mails-ua.demo', cfo: 'cfo@mails-ua.demo', brand: 'brand@mails-ua.demo', admin: 'first.admin@truedata.test' });
+  // Подставленного достаточно, чтобы наполнить; изменённая почта запоминается.
+  const keys = { ...(await row(id)).demo_accounts, kam: 'my.kam@truedata.test' };
+  const fill = await call(`${P}/companies/${id}/demo/fill`, { as: ROOT, body: { key_emails: keys } });
+  assert.equal(fill.status, 200, fill.body);
+  assert.deepEqual((await row(id)).demo_accounts, keys);
+  await call(`${P}/companies/${id}/demo/reset`, { as: ROOT, body: { confirm_code: 'MAILS_UA' } });
+  assert.deepEqual((await row(id)).demo_accounts, keys, 'после сброса — почты прошлого наполнения');
+  // Отключённый администратор не подставляется: наполнение вернуло бы ему права.
+  await env.db.query("update kam.membership m set active=false from kam.app_user u where u.id=m.user_id and m.client_id=$1 and u.email='first.admin@truedata.test'", [id]);
+  assert.equal((await row(id)).demo_accounts.admin, '');
+  // Коды, которые дают один адрес, различаются; обычной компании почты не предлагаются.
+  const twin = await make('MAILS-UA', 'second.admin@truedata.test');
+  assert.equal((await row(twin)).demo_accounts.kam, `kam@mails-ua-${twin.slice(0, 6)}.demo`);
+  await env.db.query('update kam.client set demo=false where id=$1', [twin]);
+  assert.equal((await row(twin)).demo_accounts, null);
+});

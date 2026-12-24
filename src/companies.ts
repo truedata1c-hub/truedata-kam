@@ -208,6 +208,34 @@ export async function runPlatformCommand(db: Db, p: Principal | null, req: { met
 
 const COLS = `c.id, c.code, c.name, c.country, c.currency, c.seller_entity, c.brand, c.demo, c.login_mode, c.locale, c.time_zone, c.disabled, c.created_at, c.mdm_url, c.mdm_key_prefix, c.mdm_status`;
 
+const DEMO_ACCOUNT_KEYS = ['kam', 'head', 'cfo', 'brand'] as const;
+/**
+ * Почты ключевых ролей демо (решение Сергея 24.12.2026): подставляются в форму наполнения и видны после него — их не нужно искать.
+ * Прошлое наполнение важнее: после сброса показ продолжается под теми же учётными записями. Иначе — тестовые адреса по коду компании;
+ * домена .demo не существует, письма по ним никуда не уйдут. Администратор — действующий: подключённый к компании первым.
+ */
+async function demoAccounts(db: Db, companies: { id: string; code: string; demo: boolean }[]): Promise<Map<string, Record<KeyRole, string>>> {
+  const { rows: fills } = await db.query<{ client_id: string; key_emails: Partial<Record<KeyRole, string>> | null }>(
+    "select distinct on (client_id) client_id, after->'key_emails' key_emails from kam.platform_event where action='demo.fill' order by client_id, recorded_at desc");
+  const { rows: admins } = await db.query<{ client_id: string; email: string }>(
+    `select ur.client_id, u.email from kam.user_business_role ur join kam.business_role r on r.client_id=ur.client_id and r.id=ur.role_id
+       join kam.membership m on m.client_id=ur.client_id and m.user_id=ur.user_id and m.active join kam.app_user u on u.id=ur.user_id
+      where not r.archived and 'ADMIN' = any(r.permissions) order by m.created_at, u.email`);
+  const slug = (code: string) => code.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'company';
+  const out = new Map<string, Record<KeyRole, string>>();
+  for (const c of companies) {
+    if (!c.demo) continue;
+    const last = fills.find((f) => f.client_id === c.id)?.key_emails ?? {}, own = admins.filter((a) => a.client_id === c.id).map((a) => a.email);
+    // Коды SHOW_1 и SHOW-1 дают один адрес — такие компании различает начало идентификатора.
+    const same = companies.some((x) => x.id !== c.id && slug(x.code) === slug(c.code));
+    const domain = `${slug(c.code)}${same ? `-${c.id.slice(0, 6)}` : ''}.demo`;
+    const keys = Object.fromEntries(DEMO_ACCOUNT_KEYS.map((k) => [k, last[k] || `${k}@${domain}`]));
+    // Бывшего администратора не предлагаем: наполнение вернуло бы ему права.
+    out.set(c.id, { ...keys, admin: last.admin && own.includes(last.admin) ? last.admin : own[0] ?? '' } as Record<KeyRole, string>);
+  }
+  return out;
+}
+
 export async function listCompanies(db: Db, p: Principal | null) {
   requirePlatformAdmin(p);
   const { rows } = await db.query(
@@ -224,10 +252,11 @@ export async function listCompanies(db: Db, p: Principal | null) {
                   where ur.client_id = c.id and not r.archived and 'ADMIN' = any(r.permissions))), '[]') admins,
             exists (select 1 from kam.membership m where m.client_id = c.id and m.user_id = $1 and m.active) me_member
        from kam.client c order by c.demo desc, c.name`, [p.userId]);
+  const accounts = await demoAccounts(db, rows as { id: string; code: string; demo: boolean }[]);
   // Подсказки юрлиц-продавцов по брендам: бренд связан с юрлицом-продавцом.
   const sellers = (await db.query<{ brand: BrandCode; seller_entity: string }>(
     'select distinct brand, seller_entity from kam.client where seller_entity is not null order by seller_entity')).rows;
-  const items = rows.map(({ offer_profile, ...r }) => ({ ...r, ...offerFlat(normalizeOfferProfile(offer_profile)) }));
+  const items = rows.map(({ offer_profile, ...r }) => ({ ...r, demo_accounts: accounts.get((r as unknown as { id: string }).id) ?? null, ...offerFlat(normalizeOfferProfile(offer_profile)) }));
   return { items, sellers, key_roles: Object.keys(KEY_ROLES) };
 }
 

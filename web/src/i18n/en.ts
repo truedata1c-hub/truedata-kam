@@ -94,7 +94,7 @@ export const EN: Record<string, string> = {
   "{p0} · итог в «Работе с сетью»": "{p0} · outcome in “Working with the chain”",
   "{p0} КБ": "{p0} KB",
   "{p0} МБ": "{p0} MB",
-  "{p0} Суммы и пороги маршрутов — в валюте компании ({currency}). Укажите почты учётных записей платформы для всех пяти ключевых ролей — под ними пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.": "{p0} Amounts and route thresholds are in the company currency ({currency}). Enter the platform account emails for all five key roles — the demo is run under them. Demo routes: KAM → Head of KAM → CFO. The other fictional employees cannot sign in.",
+  "{p0} Суммы и пороги маршрутов — в валюте компании ({currency}). Под пятью ключевыми ролями пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.": "{p0} Amounts and route thresholds are in the company currency ({currency}). The demo is run under the five key roles. Demo routes: KAM → Head of KAM → CFO. The other fictional employees cannot sign in.",
   "{p0} в версии {base_number} — в новой версии {p1} не будет.": "{p0} in version {base_number} — {p1} will not be in the new version.",
   "{p0} из 4 кв.": "{p0} of 4 quarters",
   "{p0} к факту {p1}{p2}": "{p0} vs actual {p1}{p2}",
@@ -1650,4 +1650,8 @@ export const EN: Record<string, string> = {
   "Рынок сетей": "Chain market",
   "ROI и план": "ROI and plan",
   "план {p0}": "plan {p0}",
+  "Почты уже подставлены, их можно изменить. Под тестовыми почтами из платформы не войти: открывайте роли кнопкой «Войти как сотрудник» или укажите почты учётных записей платформы.": "The emails are already filled in and can be changed. Test emails cannot sign in from the platform: open the roles with “Sign in as employee” or enter platform account emails.",
+  "Почты уже подставлены, их можно изменить. Роли на показе открываются кнопкой «Войти как сотрудник» в «Пользователях».": "The emails are already filled in and can be changed. During the demo, open the roles with “Sign in as employee” in Users.",
+  "Учётные записи показа": "Demo accounts",
+  "Открыть модуль под ролью: «Пользователи» → сотрудник → «Войти как сотрудник». После сброса эти почты подставятся снова.": "To open the module under a role: Users → employee → “Sign in as employee”. After a reset these emails are filled in again.",
 };

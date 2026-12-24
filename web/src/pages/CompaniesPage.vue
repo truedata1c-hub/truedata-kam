@@ -172,10 +172,13 @@
             <div v-if="card.demo_data" class="banner" style="margin-bottom: 12px">{{ tt('Демо-данные наполнены {p0}{p1}.', { p0: fmtDate(card.demo_data.filled_on), p1: card.demo_data.shifted_days ? tt(', даты сдвинуты на {shifted_days} дн.', { shifted_days: card.demo_data.shifted_days }) : '' }) }}</div>
             <template v-if="!card.campaigns">
               <div class="sectionLabel">{{ tt('Наполнить демо-данными') }}</div>
-              <div class="note" style="margin-bottom: 8px">{{ tt('{p0} Суммы и пороги маршрутов — в валюте компании ({currency}). Укажите почты учётных записей платформы для всех пяти ключевых ролей — под ними пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.', { p0: card.country === 'KZ'
+              <div class="note" style="margin-bottom: 8px">{{ tt('{p0} Суммы и пороги маршрутов — в валюте компании ({currency}). Под пятью ключевыми ролями пройдёт показ. Маршруты показа: КАМ → руководитель КАМ → финансовый директор. Остальные вымышленные сотрудники входа не имеют.', { p0: card.country === 'KZ'
                 ? tt('Казахстанский набор: 12 сетей с БИН по регионам РК, факт прошлого года и около 40 кампаний на всех этапах.')
                 : card.country === 'UA' ? tt('Украинский набор: 24 сети с ЄДРПОУ по регионам Украины, факт прошлого года и около 80 кампаний на всех этапах. Тексты — на языке компании.')
                 : tt('Российский набор: 24 сети с ИНН, факт прошлого года и около 80 кампаний на всех этапах.'), currency: card.currency }) }}</div>
+              <div class="note" style="margin-bottom: 8px">{{ form.login_mode === 'PLATFORM'
+                ? tt('Почты уже подставлены, их можно изменить. Под тестовыми почтами из платформы не войти: открывайте роли кнопкой «Войти как сотрудник» или укажите почты учётных записей платформы.')
+                : tt('Почты уже подставлены, их можно изменить. Роли на показе открываются кнопкой «Войти как сотрудник» в «Пользователях».') }}</div>
               <div class="formGrid">
                 <div v-for="k in KEY_ROLES" :key="k.key"><label class="fieldLabel" :for="`kr-${k.key}`">{{ k.label }}<span class="req">*</span></label>
                   <q-input :for="`kr-${k.key}`" v-model="keyEmails[k.key]" type="email" outlined dense :aria-label="k.label" hide-bottom-space :placeholder="tt('почта в платформе')" :error="err.field === `key_emails.${k.key}`" /></div>
@@ -184,6 +187,13 @@
               <div class="row justify-end" style="margin-top: 12px"><button class="tdBtn primary" :disabled="busy || KEY_ROLES.some((k) => !keyEmails[k.key]?.trim())" @click="fill">{{ tt('Наполнить демо-данными') }}</button></div>
             </template>
             <template v-else>
+              <template v-if="card.demo_data && card.demo_accounts">
+                <div class="sectionLabel">{{ tt('Учётные записи показа') }}</div>
+                <div class="miniWrap" style="margin-bottom: 6px"><table class="miniTable"><tbody>
+                  <tr v-for="k in KEY_ROLES" :key="k.key"><td class="muted" style="width: 200px">{{ k.label }}</td><td style="font-weight: 500">{{ card.demo_accounts[k.key] || '—' }}</td></tr>
+                </tbody></table></div>
+                <div class="note" style="margin-bottom: 18px">{{ tt('Открыть модуль под ролью: «Пользователи» → сотрудник → «Войти как сотрудник». После сброса эти почты подставятся снова.') }}</div>
+              </template>
               <div class="sectionLabel">{{ tt('Сдвинуть даты к сегодняшнему дню') }}</div>
               <div class="note" style="margin-bottom: 8px">{{ tt('События, сроки шагов, контрольные даты и встречи сдвигаются на одинаковый интервал, чтобы показ не выглядел просроченным. Периоды условий и прошлый год не меняются.') }}</div>
               <div class="row justify-end" style="margin-bottom: 18px"><button class="tdBtn" :disabled="busy" @click="shift">{{ tt('Сдвинуть даты') }}</button></div>
@@ -240,7 +250,7 @@ type LoginMode = 'PLATFORM' | 'PLATFORM_AND_PASSWORD';
 interface CompanyRow {
   id: string; code: string; name: string; country: Country; currency: Currency; seller_entity: string | null; brand: BrandCode;
   demo: boolean; login_mode: LoginMode; locale: 'ru' | 'en'; time_zone: string; disabled: boolean; offer_rows: OfferRows; offer_volume: OfferVolume; offer_invest: OfferInvest; members: number; campaigns: number; has_prior: boolean; me_member: boolean;
-  demo_data: { filled_on: string; shifted_days?: number } | null; admins: { id: string; email: string; display_name: string }[];
+  demo_data: { filled_on: string; shifted_days?: number } | null; demo_accounts: Record<string, string> | null; admins: { id: string; email: string; display_name: string }[];
   mdm_url: string | null; mdm_key_prefix: string | null; mdm_status: MdmStatus | null;
 }
 interface MdmStatus { ok: boolean; at: string; error?: string; client?: { code: string; name: string }; catalog?: { state: string; number?: number }; regions?: number;
@@ -422,6 +432,7 @@ const confirmCode = ref('');
 const mdmForm = reactive({ url: '', key: '' });
 const mdmEditing = ref(false);
 const events = ref<PlatformEvent[]>([]);
+const presetKeys = () => { for (const k of KEY_ROLES) keyEmails[k.key] = card.value?.demo_accounts?.[k.key] ?? ''; };
 async function openCard(c: CompanyRow) {
   resetErr();
   card.value = c;
@@ -429,7 +440,7 @@ async function openCard(c: CompanyRow) {
   Object.assign(form, { name: c.name, country: c.country, currency: c.currency, time_zone: c.time_zone ?? DEFAULT_ZONE[c.country], seller_entity: c.seller_entity ?? '', brand: c.brand, demo: c.demo, login_mode: c.login_mode, locale: c.locale ?? 'ru', disabled: c.disabled,
     offer_rows: c.offer_rows ?? 'BRAND', offer_volume: c.offer_volume ?? 'MONEY', offer_invest: c.offer_invest ?? 'MONEY' });
   Object.assign(member, { email: '', display_name: '', admin: true, temporary_password: false });
-  for (const k of KEY_ROLES) keyEmails[k.key] = '';
+  presetKeys();
   confirmCode.value = '';
   Object.assign(mdmForm, { url: c.mdm_url ?? 'https://mdm-app.demo.truedata.tech', key: '' });
   mdmEditing.value = false;
@@ -438,6 +449,7 @@ async function openCard(c: CompanyRow) {
 async function after(message: string, type: 'positive' | 'warning' = 'positive') {
   $q.notify({ type, message });
   await reloadAll();
+  presetKeys();
   if (card.value) events.value = (await api.get<{ items: PlatformEvent[] }>('/platform/events', { company: card.value.id })).items;
 }
 async function saveCard() {
