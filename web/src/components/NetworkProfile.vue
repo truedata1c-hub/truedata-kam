@@ -37,12 +37,12 @@
         </div>
         <div class="miniWrap">
           <table class="miniTable">
-            <thead><tr><th>{{ tt('Год') }}</th><th class="num">{{ tt('Оборот') }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">{{ tt('Инвестиции') }}</th><th class="num">{{ tt('Изменение') }}</th><th class="num">ROI</th><th class="num">{{ tt('Вып. плана') }}</th>
+            <thead><tr><th>{{ tt('Год') }}</th><th class="num">{{ tt('Оборот') }}</th><th class="num">{{ tt('Инвестиции') }}</th><th class="num">ROI</th><th class="num">{{ tt('Вып. плана') }}</th>
               <th class="num">{{ tt('Отдача прироста') }}<q-tooltip max-width="320px">{{ incHint }}</q-tooltip></th></tr></thead>
             <tbody><tr v-for="y in yearsDesc" :key="y.year">
               <td style="font-weight: 500">{{ y.year }}<div v-if="quartersText(y.quarters)" class="cellSub">{{ quartersText(y.quarters) }}</div></td>
-              <td class="num">{{ fmtShort(y.turnover, y.year) }}</td><td class="num" :class="{ warnTone: (y.growth_pct ?? 0) < 0 }">{{ signed(y.growth_pct) }}</td>
-              <td class="num">{{ fmtShort(y.investment, y.year) }}</td><td class="num">{{ signed(y.invest_growth_pct) }}</td>
+              <td class="num">{{ fmtShort(y.turnover, y.year) }}<div v-if="y.growth_pct !== null" class="cellSub" :class="{ warnTone: y.growth_pct < 0 }">{{ signed(y.growth_pct) }}</div></td>
+              <td class="num">{{ fmtShort(y.investment, y.year) }}<div v-if="y.invest_growth_pct !== null" class="cellSub">{{ signed(y.invest_growth_pct) }}</div></td>
               <td class="num">{{ fmtRoi(y.roi) }}</td><td class="num">{{ pctText(y.execution_pct) }}</td><td class="num" :class="{ warnTone: y.increment !== null && y.increment <= 0 }">{{ incText(y.increment) }}</td>
             </tr></tbody>
           </table>

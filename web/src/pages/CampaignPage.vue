@@ -123,7 +123,7 @@
           <div class="panelBody">
             <div class="miniWrap">
               <table class="miniTable">
-                <thead><tr><th style="width: 92px">{{ tt('Версия') }}</th><th>{{ tt('Автор и дата') }}</th><th class="num">{{ tt('Инвестиции') }}</th><th class="num">{{ tt('Оборот') }}</th><th class="num">ROI</th><th>{{ tt('Что изменилось') }}</th></tr></thead>
+                <thead><tr><th style="width: 76px">{{ tt('Версия') }}</th><th>{{ tt('Автор и дата') }}</th><th class="num">{{ tt('Инвестиции') }}</th><th class="num">{{ tt('Оборот') }}</th><th class="num">ROI</th><th>{{ tt('Что изменилось') }}</th></tr></thead>
                 <tbody>
                   <!-- Версия открывается кликом по строке (как документ); показанная — подсвечена. -->
                   <tr v-for="v in versions" :key="v.number" class="verRow" :class="{ current: version?.number === v.number }"
@@ -131,7 +131,7 @@
                       :title="version?.number === v.number ? tt('Эта версия показана выше') : tt('Показать версию {number}', { number: v.number })"
                       @click="version?.number !== v.number && openVersion(v.number)" @keydown.enter="version?.number !== v.number && openVersion(v.number)">
                     <td><b>v{{ v.number }}</b><div v-if="v.side === 'NETWORK'" class="cellSub sideNet nowrap">{{ tt('ответ сети') }}</div><div v-if="v.number === versions[0]!.number" class="cellSub verCurrent">{{ tt('текущая') }}</div></td>
-                    <td class="nowrap">{{ v.author }}<div class="cellSub">{{ fmtTime(v.created_at) }}</div></td>
+                    <td>{{ v.author }}<div class="cellSub">{{ fmtTime(v.created_at) }}</div></td>
                     <td class="num nowrap">{{ fmtShort(v.investment) }}</td>
                     <td class="num nowrap">{{ v.turnover ? fmtShort(v.turnover) : '—' }}</td>
                     <td class="num nowrap">{{ fmtRoi(roiOfMoney(v.investment, v.turnover)) }}</td>

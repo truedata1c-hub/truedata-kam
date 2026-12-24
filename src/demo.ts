@@ -738,28 +738,27 @@ export async function seedPriorSku(tx: Tx, clientId: string): Promise<number> {
 
 /**
  * Паспорт сети в демо (24.12.2026): доли рынка, категории и число аптек вымышлены — об этом говорит «Источник» рядом с цифрами.
- * Доля рынка идёт за оборотом сети с разбросом; первая сеть каждого КАМа на рынке заметно крупнее, чем в наших продажах.
+ * Доля рынка идёт за оборотом сети с разбросом; вторая сеть каждого КАМа на рынке заметно крупнее, чем в наших продажах
+ * (первая обычно самая большая у КАМа — её доля среди его сетей и так близка к целому, расхождение не видно).
  */
 async function seedMarket(tx: Tx, clientId: string, nets: { id: string; kam: string }[], brandIds: Record<string, string>, pharmacies: number) {
   const r = rng(20261224);
   for (const c of CATEGORIES) for (const b of c.brands) await tx.query('update kam.brand set category=$3 where client_id=$1 and id=$2', [clientId, brandIds[b], c.name()]);
   const turn = new Map((await tx.query<{ network_id: string; t: number }>('select network_id, sum(fact_turnover)::float8 t from kam.prior_period where client_id=$1 and year=2026 group by 1', [clientId])).rows.map((x) => [x.network_id, x.t]));
-  const seen = new Set<string>();
-  const weight = nets.map((n) => { const first = !seen.has(n.kam); seen.add(n.kam); return (turn.get(n.id) ?? 0) * (first ? 1.9 + r() * 0.5 : 0.75 + r() * 0.4); });
+  const seen = new Map<string, number>(), second = new Set<string>();
+  for (const n of nets) { const k = (seen.get(n.kam) ?? 0) + 1; seen.set(n.kam, k); if (k === 2) second.add(n.id); }
+  const weight = nets.map((n) => (turn.get(n.id) ?? 0) * (second.has(n.id) ? 2.2 + r() * 0.5 : 0.75 + r() * 0.4));
   const total = weight.reduce((a, x) => a + x, 0);
   const notes = [tt('Дискаунтер: в переговорах решает цена, выкладка вторична.'), tt('Сильный госпитальный канал, часть закупок — через тендеры.'), tt('Развивает собственные марки, место на полке ограничено.'), tt('Делает ставку на интернет-заказ и программу лояльности.')];
   const rows = nets.map((n, i) => {
     const share = Math.max(0.1, Math.round((weight[i]! / total) * 620) / 10);
     return { network_id: n.id, share_pct: share, pharmacies: Math.max(5, Math.round((share / 100) * pharmacies * (0.5 + r() * 0.5))), note: r() < 0.5 ? notes[Math.floor(r() * notes.length)]! : null };
   });
-  // Первая сеть каждого КАМа сильна в категории, где у неё нет нашего бренда: с этого примера паспорт понятен сразу.
+  // Та же вторая сеть каждого КАМа сильна в категории, где у неё нет нашего бренда: с этого примера паспорт понятен сразу.
   const sold = new Set((await tx.query<{ k: string }>("select distinct network_id || '|' || brand_id k from kam.prior_period where client_id=$1 and year=2026 and fact_turnover > 0", [clientId])).rows.map((x) => x.k));
-  const shown = new Set<string>();
   const cats = rows.flatMap((n, i) => {
     let strong = [...CATEGORIES.keys()].sort(() => r() - 0.5).slice(0, 2);
-    const kam = nets[i]!.kam;
-    if (!shown.has(kam)) {
-      shown.add(kam);
+    if (second.has(nets[i]!.id)) {
       const gap = CATEGORIES.findIndex((c) => c.brands.length > 0 && c.brands.some((b) => !sold.has(`${n.network_id}|${brandIds[b]}`)));
       if (gap >= 0) strong = [gap, strong.find((x) => x !== gap)!];
     }

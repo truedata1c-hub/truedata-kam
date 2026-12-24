@@ -31,7 +31,7 @@
             <div class="shareRow"><div class="shareTrack"><div class="shareBar inv" :style="{ width: w(p.row.share_investment_pct) }" /></div><span>{{ pctText(p.row.share_investment_pct) }}</span></div></div><span v-else class="muted">—</span></q-td></template>
         <template #body-cell-roi="p"><q-td :props="p">{{ fmtRoi(p.row.roi) }}<div v-if="p.row.execution_pct !== null" class="cellSub" :class="{ warnTone: d.execution_pct !== null && p.row.execution_pct < d.execution_pct }">{{ tt('план {p0}', { p0: pctText(p.row.execution_pct) }) }}</div></q-td></template>
         <template #body-cell-signals="p"><q-td :props="p">
-          <div class="chips"><span v-for="s in (p.row as PlanItem).signals.slice(0, 2)" :key="s" class="pill" :class="SIGNAL[s]?.tone">{{ SIGNAL[s]?.label ?? s }}</span></div>
+          <div class="chips"><span v-for="s in (p.row as PlanItem).signals" :key="s" class="pill" :class="SIGNAL[s]?.tone">{{ SIGNAL[s]?.label ?? s }}</span></div>
           <div v-if="p.row.strong.length" class="cellSub">{{ tt('Сильна: {p0}', { p0: p.row.strong.join(', ') }) }}</div>
           <div v-if="p.row.gaps.length" class="cellSub">{{ tt('Не продаются: {p0}', { p0: p.row.gaps.join(', ') }) }}</div></q-td></template>
         <template #body-cell-campaigns="p"><q-td :props="p" @click.stop>
@@ -99,7 +99,7 @@ const columns = computed(() => [
   { name: 'name', label: tt('Сеть'), field: 'name', align: 'left' as const, sortable: true },
   { name: 'turnover', label: tt('Оборот'), field: 'turnover', align: 'right' as const, classes: 'nw', sortable: true },
   ...(d.value?.market ? [{ name: 'market_share_pct', label: tt('Доля рынка'), field: 'market_share_pct', align: 'right' as const, classes: 'nw', sortable: true, sort: num }] : []),
-  { name: 'share_turnover_pct', label: tt('Оборот и инвестиции, доля'), field: 'share_turnover_pct', align: 'left' as const, headerStyle: 'width: 150px' },
+  { name: 'share_turnover_pct', label: tt('Оборот и инвестиции, доля'), field: 'share_turnover_pct', align: 'left' as const, headerStyle: 'width: 130px' },
   { name: 'roi', label: tt('ROI и план'), field: 'roi', align: 'right' as const, classes: 'nw', sortable: true, sort: num },
   { name: 'increment', label: tt('Отдача прироста, {sign}', { sign: cur.value.local }), field: 'increment', align: 'right' as const, sortable: true, sort: num, format: (v: number | null) => incText(v) },
   { name: 'signals', label: tt('На что смотреть'), field: 'signals', align: 'left' as const },
@@ -125,7 +125,7 @@ onMounted(() => { announceTitle(tt('Планирование')); void load(); })
 
 <style scoped>
 .filters { gap: 8px; flex-wrap: wrap; }
-.shares { display: grid; gap: 2px; min-width: 118px; }
+.shares { display: grid; gap: 2px; min-width: 100px; }
 .shareRow { display: grid; grid-template-columns: 1fr 48px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
 .shareRow span { text-align: right; }
 .shareTrack { height: 6px; }
@@ -140,6 +140,7 @@ onMounted(() => { announceTitle(tt('Планирование')); void load(); })
 .planTable :deep(td) { white-space: normal; }
 .planTable :deep(td.nw) { white-space: nowrap; }
 .planTable :deep(td), .planTable :deep(th) { padding-left: 10px; padding-right: 10px; }
+.planTable .chips .pill { white-space: normal; height: auto; line-height: 15px; padding-top: 2px; padding-bottom: 2px; }
 .planTable .warnTone { color: var(--red); }
 .planDialog { width: 760px; max-width: 94vw; }
 </style>

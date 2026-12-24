@@ -53,7 +53,7 @@ test('«Потенциал роста»: доля в обороте отстаё
 });
 
 test('«О сети»: категории связаны с нашими брендами; без рынка блок работает как раньше', async () => {
-  const p = (await call(`${C(env)}/planning?year=2027`, { as: KAM })).json, id = p.items[0].network_id, url = `${C(env)}/networks/${id}/profile?year=2027`;
+  const p = (await call(`${C(env)}/planning?year=2027`, { as: KAM })).json, id = p.items.find((i: Any) => i.signals.includes('UNDERWEIGHT')).network_id, url = `${C(env)}/networks/${id}/profile?year=2027`;
   const pr = (await call(url, { as: KAM })).json;
   for (const c of pr.market.categories) {
     assert.equal(c.strong, c.share_pct >= pr.market.share_pct * 1.2);
@@ -104,6 +104,11 @@ test('демо в любой стране, языке и валюте: план�
     assert.equal(p.status, 200, `${name} ${p.body}`);
     for (const s of ['UNDERWEIGHT', 'NO_RETURN']) assert.ok(p.json.items.some((i: Any) => i.signals.includes(s)), `${name}: ${s}`);
     assert.ok(p.json.totals.without_campaign > 0, `${name}: есть сеть без кампании`);
+    for (const o of new Set(p.json.items.map((i: Any) => i.owner.id))) {
+      // Пример «Потенциала роста» есть у каждого КАМа, а не только в списке по всей компании: доли считаются среди его сетей.
+      const own = p.json.items.filter((i: Any) => i.owner.id === o), t = own.reduce((a: number, i: Any) => a + i.turnover, 0), m = own.reduce((a: number, i: Any) => a + i.market_share_pct, 0);
+      assert.ok(own.length < 2 || own.some((i: Any) => i.turnover / t <= (i.market_share_pct / m) * UNDERWEIGHT), `${name}: КАМ ${own[0].owner.name}`);
+    }
     const pr = (await call(`${C(env, id)}/networks/${p.json.items[0].network_id}/profile?year=2027`, { as: cfo })).json;
     assert.ok(pr.market.categories.length === 8 && pr.years.length === 2 && pr.years.every((y: Any) => y.turnover > 0), name);
     if (locale === 'en') assert.equal(JSON.stringify([p.json, pr]).match(/[^"]*[А-Яа-яЁё][^"]*/)?.[0], undefined, name);
