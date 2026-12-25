@@ -1,6 +1,6 @@
 // Валюта компании (ТЗ §13.3): знак в суммах, шаблонах Excel и подписях маршрутов. Суммы хранятся без валюты.
 
-import { trMap, tt } from './i18n.js';
+import { currentLocale, trMap, tt } from './i18n.js';
 import type { Tx } from './db.js';
 
 export type Currency = 'RUB' | 'KZT' | 'UAH' | 'EUR' | 'USD';
@@ -17,7 +17,7 @@ export async function currencyOf(q: Pick<Tx, 'query'>, clientId: string): Promis
 }
 
 export function fmtMoney(v: number, sign = '₽'): string {
-  const f = (x: number, d: number) => x.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const f = (x: number, d: number) => x.toLocaleString(currentLocale() === 'en' ? 'en-GB' : 'ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
   if (Math.abs(v) >= 1e9) return tt('{p0} млрд {sign}', { p0: f(v / 1e9, 1), sign: sign });
   if (Math.abs(v) >= 1e6) return tt('{p0} млн {sign}', { p0: f(v / 1e6, 1), sign: sign });
   if (Math.abs(v) >= 1e3) return tt('{p0} тыс. {sign}', { p0: f(v / 1e3, 0), sign: sign });

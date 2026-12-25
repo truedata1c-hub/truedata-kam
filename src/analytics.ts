@@ -2,7 +2,7 @@
 // кварталам и КАМ с прошлым периодом, «пульс переговоров». Всё — в пределах видимости пользователя;
 // бренд-менеджер видит детально только свои бренды, остальные — одной строкой «Прочие бренды».
 
-import { tt } from './i18n.js';
+import { sqlText, tt } from './i18n.js';
 import { roiOf } from './money.js';
 import { dbToday } from './time.js';
 import type { Tx } from './db.js';
@@ -91,7 +91,7 @@ export async function analytics(ctx: Ctx, q: AnalyticsQuery) {
     overdue: boolean; version_id: string | null; investment: number; turnover: number; stage_changed_at: string;
     link_mode: string; base_campaign_id: string | null; revise_from: string | null; goal: string | null;
   }>(
-    `select c.id, c.stage, c.network_id, n.name network, c.owner_id, coalesce(u.display_name, 'КАМ не назначен') owner, c.period_from::text period_from, c.period_to::text period_to,
+    `select c.id, c.stage, c.network_id, n.name network, c.owner_id, coalesce(u.display_name, ${sqlText(tt('КАМ не назначен'))}) owner, c.period_from::text period_from, c.period_to::text period_to,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) overdue,
             v.id version_id, coalesce(v.total_investment, 0)::float8 investment, coalesce(v.total_turnover, 0)::float8 turnover, c.stage_changed_at,
             ct.link_mode, cc.base_campaign_id, cc.revise_from::text revise_from, cc.goal

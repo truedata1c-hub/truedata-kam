@@ -58,3 +58,6 @@ export function plural(n: number, one: string, few: string, many: string): strin
   const m10 = n % 10, m100 = n % 100;
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 }
+
+/** Перевод как строковый литерал SQL — для подписей, которые запрос склеивает сам. Русский текст прямо в SQL не переводится. */
+export const sqlText = (text: string) => `'${text.replace(/'/g, "''")}'`;

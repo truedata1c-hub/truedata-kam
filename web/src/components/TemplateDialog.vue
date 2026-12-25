@@ -114,7 +114,7 @@
 </template>
 
 <script setup lang="ts">
-import { tt } from '../i18n';
+import { intlLocale, tt } from '../i18n';
 import { cur } from '../store';
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError } from '../api';
@@ -147,7 +147,7 @@ const routeSummary = computed(() => form.steps.map((st) => {
 }).join(' → '));
 function condShort(c: Condition & Record<string, any>): string {
   if (c.kind === 'INVESTMENT_GTE') return c.amount ? tt('инвестиции от {p0}', { p0: fmtShort(Number(c.amount)) }) : '';
-  if (c.kind === 'GROWTH_GTE') return c.pct ? tt('рост инвестиций от {p0} %', { p0: String(c.pct).replace('.', ',') }) : '';
+  if (c.kind === 'GROWTH_GTE') return c.pct ? tt('рост инвестиций от {p0} %', { p0: c.pct.toLocaleString(intlLocale()) }) : '';
   if (c.kind === 'ROI_BELOW_PRIOR') return tt('ROI ниже прошлого года');
   const n = Array.isArray(c.ids) ? c.ids.length : 0;
   return n ? tt('{p0}: выбрано {n}', { p0: COND_LABEL[c.kind as CondKind].toLowerCase(), n: n }) : '';

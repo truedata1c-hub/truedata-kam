@@ -948,4 +948,8 @@ export const EN: Record<string, string> = {
   "Сафонова": "Safonova",
   "Тихонов": "Tikhonov",
   "Фомина": "Fomina",
+  "КАМ не назначен": "KAM not assigned",
+  " (вошёл ": " (signed in as ",
+  " за ": " on behalf of ",
+  "Согласовано при отправке": "Approved on submission",
 };

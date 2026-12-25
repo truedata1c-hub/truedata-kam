@@ -1,7 +1,7 @@
 // Маршруты согласования (ТЗ §5): конструктор шаблонов, правила выбора, вычисление исполнителей и предпросмотр.
 // Вычисление общее для предпросмотра и отправки: что показал предпросмотр, то и заморозится при отправке.
 
-import { tt } from './i18n.js';
+import { currentLocale, tt } from './i18n.js';
 import { CURRENCY_SIGN, currencyOf, fmtMoney as money } from './money.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
@@ -186,11 +186,11 @@ function evaluate(c: Condition, m: VersionMetrics | null, camp: RouteCampaign, d
     case 'GROWTH_GTE': {
       if (!m || !m.prior_fact_investment) return null;
       const g = Math.round(((m.investment / m.prior_fact_investment) - 1) * 1000) / 10;
-      return g >= c.pct ? null : tt('Рост инвестиций к факту прошлого периода {p0} % меньше {pct} %.', { p0: g.toLocaleString('ru-RU'), pct: c.pct });
+      return g >= c.pct ? null : tt('Рост инвестиций к факту прошлого периода {p0} % меньше {pct} %.', { p0: g.toLocaleString(currentLocale() === 'en' ? 'en-GB' : 'ru-RU'), pct: c.pct });
     }
     case 'ROI_BELOW_PRIOR':
       if (!m || m.roi === null || m.prior_fact_roi === null) return null;
-      return m.roi < m.prior_fact_roi ? null : tt('ROI {p0}× не ниже факта прошлого периода {p1}×.', { p0: m.roi.toLocaleString('ru-RU'), p1: m.prior_fact_roi.toLocaleString('ru-RU') });
+      return m.roi < m.prior_fact_roi ? null : tt('ROI {p0}× не ниже факта прошлого периода {p1}×.', { p0: m.roi.toLocaleString(currentLocale() === 'en' ? 'en-GB' : 'ru-RU'), p1: m.prior_fact_roi.toLocaleString(currentLocale() === 'en' ? 'en-GB' : 'ru-RU') });
     case 'TYPE_IN': return c.ids.includes(camp.type_id) ? null : tt('Тип кампании не входит в условие ({p0}).', { p0: names(c.ids, d.types) });
     case 'NETWORK_IN': return c.ids.includes(camp.network_id) ? null : tt('Сеть не входит в условие ({p0}).', { p0: names(c.ids, d.networks) });
     case 'GROUP_IN': return camp.group_id && c.ids.includes(camp.group_id) ? null : tt('Группа сети не входит в условие ({p0}).', { p0: names(c.ids, d.groups) });

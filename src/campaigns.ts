@@ -2,7 +2,7 @@
 // Версии, согласование и подтверждение сетью добавляются на шагах 2–4.
 
 import { GOALS, type Goal } from './planning.js';
-import { trMap, tt } from './i18n.js';
+import { sqlText, trMap, tt } from './i18n.js';
 import { normalizeOfferProfile, offerProfile } from './settings.js';
 import { campaignPriceList } from './offer.js';
 import { checkBase, linkInfo, networkTotals, type LinkMode } from './linked.js';
@@ -129,7 +129,7 @@ export async function listCampaigns(ctx: Ctx, q: ListQuery) {
             ${NOT_STARTED_SQL} not_started,
             n.id network_id, n.name network_name, n.regions network_regions,
             t.id type_id, t.name type_name,
-            u.id owner_id, coalesce(u.display_name, 'КАМ не назначен') owner_name,
+            u.id owner_id, coalesce(u.display_name, ${sqlText(tt('КАМ не назначен'))}) owner_name,
             (select count(*)::int from kam.campaign_legal_entity e where e.client_id = c.client_id and e.campaign_id = c.id) legal_entities,
             v.number version, v.total_investment::float8 investment, v.total_turnover::float8 turnover
        from kam.campaign_with_owner c
@@ -195,7 +195,7 @@ async function loadVisible(ctx: Ctx, id: string, q: Pick<Tx, 'query'> = ctx.db) 
   const vis = campaignVisibility(ctx, 3);
   const { rows } = await q.query(
     `select c.*, n.name network_name, n.regions network_regions, t.name type_name, t.period_split, t.control_days,
-            coalesce(u.display_name, 'КАМ не назначен') owner_name, u.email owner_email, cb.display_name created_by_name,
+            coalesce(u.display_name, ${sqlText(tt('КАМ не назначен'))}) owner_name, u.email owner_email, cb.display_name created_by_name,
             (c.control_date < current_date and c.stage = any(array['NEGOTIATION','APPROVAL'])) is_overdue,
             ${NOT_STARTED_SQL} not_started,
             cc.offer_profile, cc.price_list_id, pl.name price_list_name, pl.is_main price_list_main,
@@ -260,7 +260,7 @@ export async function getCampaign(ctx: Ctx, id: string) {
       order by le.name`, [ctx.clientId, c.network_id, c.id]);
   const { rows: events } = await ctx.db.query(
     `select e.id, e.kind, e.from_stage, e.to_stage, e.comment, e.payload, e.at,
-            u.display_name || coalesce(' за ' || ob.display_name, '') || coalesce(' (вошёл ' || i.display_name || ')', '') actor_name
+            u.display_name || coalesce(${sqlText(tt(' за '))} || ob.display_name, '') || coalesce(${sqlText(tt(' (вошёл '))} || i.display_name || ')', '') actor_name
        from kam.campaign_event e left join kam.employee_profile u on u.client_id = e.client_id and u.id = e.actor
        left join kam.employee_profile i on i.client_id = e.client_id and i.id = e.impersonator
        left join kam.employee_profile ob on ob.client_id = e.client_id and ob.id = e.on_behalf_of

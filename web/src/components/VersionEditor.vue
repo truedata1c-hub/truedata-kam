@@ -254,7 +254,7 @@ function priorSub(m: Metric) {
   const base = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
   if (!base) return tt('нет факта прошлого периода');
   const d = ((totals.value[m] - base) / base) * 100;
-  return tt('{p0}{p1} % к факту {prior_label}', { p0: d > 0 ? '+' : '', p1: d.toFixed(1).replace('.', ','), prior_label: draft.value?.prior_label });
+  return tt('{p0}{p1} % к факту {prior_label}', { p0: d > 0 ? '+' : '', p1: d.toLocaleString(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }), prior_label: draft.value?.prior_label });
 }
 // Те же правила, что у согласующего, — чтобы КАМ видел их до отправки; цифры — в подсказке.
 const highlightsOf = (b: string) => explainHighlights(rowTotal(b), prior(b), draft.value!.thresholds, draft.value?.prior_label ?? '');

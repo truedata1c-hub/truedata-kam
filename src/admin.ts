@@ -1,7 +1,7 @@
 // Администрирование клиента (ТЗ §3, §8): конструктор ролей, пользователи и оргструктура, сети и юрлица,
 // бренды, типы кампаний, журнал. Все команды — с журналом в той же транзакции.
 
-import { tt } from './i18n.js';
+import { sqlText, tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import { dbToday } from './time.js';
 import type { Tx } from './db.js';
@@ -499,7 +499,7 @@ export async function listAudit(ctx: Ctx, q: { entity_type?: string; before?: st
   if (q.before && !Number.isNaN(Date.parse(q.before))) { params.push(q.before); where += ` and a.recorded_at < $${params.length}`; }
   const { rows } = await ctx.db.query(
     `select a.id, a.entity_type, a.entity_id, a.action, a.before, a.after, a.reason, a.recorded_at,
-            u.display_name || coalesce(' (вошёл ' || i.display_name || ')', '') actor_name
+            u.display_name || coalesce(${sqlText(tt(' (вошёл '))} || i.display_name || ')', '') actor_name
        from kam.audit_event a join kam.employee_profile u on u.client_id = a.client_id and u.id = a.actor
        left join kam.employee_profile i on i.client_id = a.client_id and i.id = a.impersonator where ${where} order by a.recorded_at desc limit 200`, params);
   return { items: rows };

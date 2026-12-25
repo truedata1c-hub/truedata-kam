@@ -316,7 +316,7 @@ function priorSub(m: 'investment' | 'turnover') {
   const b = p ? (m === 'investment' ? p.fact_investment : p.fact_turnover) : null;
   if (!b) return tt('нет факта прошлого периода');
   const d = ((totals.value[m] - b) / b) * 100;
-  return tt('{p0}{p1} % к факту {prior_label}', { p0: d > 0 ? '+' : '', p1: d.toFixed(1).replace('.', ','), prior_label: draft.value?.prior_label });
+  return tt('{p0}{p1} % к факту {prior_label}', { p0: d > 0 ? '+' : '', p1: d.toLocaleString(intlLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }), prior_label: draft.value?.prior_label });
 }
 const highlightsOf = (b: string) => explainHighlights(brandTotal(b), prior(b), draft.value!.thresholds, draft.value?.prior_label ?? '');
 

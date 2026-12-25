@@ -1,6 +1,6 @@
 // Согласование кампании (ТЗ §4–5): отправка с заморозкой маршрута, отзыв, решения, «Согласование», замещения.
 
-import { tt } from './i18n.js';
+import { sqlText, tt } from './i18n.js';
 import { randomUUID } from 'node:crypto';
 import type { Tx } from './db.js';
 import { ApiError, forbidden, invalid, notFound, required, tooLong } from './errors.js';
@@ -177,7 +177,7 @@ export async function submit(tx: Tx, ctx: Ctx, campaignId: string, ifMatch: stri
       `insert into kam.approval_step(client_id, id, approval_id, campaign_id, position, title, assignee_rule, condition_text, status, skip_reason,
                                      candidates, assign_note, deadline_days, activated_at, due_date, at_submit, decided_by, decided_at, decision_comment)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, case when $9 in ('ACTIVE','APPROVED') then now() end, $14, $15,
-               case when $15 then $16::uuid end, case when $15 then now() end, case when $15 then 'Согласовано при отправке' end)`,
+               case when $15 then $16::uuid end, case when $15 then now() end, case when $15 then ${sqlText(tt('Согласовано при отправке'))} end)`,
       [ctx.clientId, randomUUID(), approvalId, campaignId, s.position, s.title, s.assignee_rule, s.condition_text, status, s.skip_reason,
         s.candidates.map((x) => x.id), s.assign_note, s.deadline_days, status === 'ACTIVE' ? addWorkdays(day, s.deadline_days) : null,
         s.at_submit, ctx.principal.userId]);
@@ -551,7 +551,7 @@ export async function myDecisions(ctx: Ctx, status: string | undefined) {
     `select s.id step_id, s.title step_title, s.position, s.status, s.activated_at, s.due_date::text due_date, s.decided_at, s.decision_comment,
             (s.status = 'ACTIVE' and s.due_date < current_date) overdue,
             (select count(*)::int from kam.approval_step x where x.client_id = s.client_id and x.approval_id = s.approval_id and x.status <> 'SKIPPED') steps_total,
-            c.id campaign_id, c.number, c.title, c.period_from, c.period_to, c.stage, n.name network, t.name type_name, coalesce(ow.display_name, 'КАМ не назначен') owner,
+            c.id campaign_id, c.number, c.title, c.period_from, c.period_to, c.stage, n.name network, t.name type_name, coalesce(ow.display_name, ${sqlText(tt('КАМ не назначен'))}) owner,
             a.round, a.total_investment::float8 investment, a.total_turnover::float8 turnover, v.number version, v.side version_side, sub.display_name submitted_by,
             df.display_name decided_for,
             (case when not (s.candidates @> array[$2::uuid]) then (select string_agg(u.display_name, ', ') from kam.substitution sb join kam.employee_profile u on u.client_id = sb.client_id and u.id = sb.user_id
@@ -602,7 +602,7 @@ export async function mySubmissions(ctx: Ctx, active: boolean) {
     assignees: string | null; deputies: string | null; decided_by: string | null; decided_for: string | null; decided_at: string | null; decision_comment: string | null; total: number }>(
     `select s.approval_id, s.title, s.position, s.status, s.due_date::text due_date, (s.status = 'ACTIVE' and s.due_date < current_date) overdue,
             (select string_agg(u.display_name, ', ' order by u.display_name) from kam.employee_profile u where u.client_id = s.client_id and u.id = any(s.candidates)) assignees,
-            (select string_agg(d.display_name || ' за ' || u.display_name, ', ') from kam.substitution sb
+            (select string_agg(d.display_name || ${sqlText(tt(' за '))} || u.display_name, ', ') from kam.substitution sb
                join kam.employee_profile d on d.client_id = sb.client_id and d.id = sb.deputy_id
                join kam.employee_profile u on u.client_id = sb.client_id and u.id = sb.user_id
               where sb.client_id = s.client_id and sb.user_id = any(s.candidates) and sb.valid @> current_date) deputies,

@@ -70,3 +70,17 @@ test('v0.9.0: администратор переключает язык; оши
   assert.equal(ru.rows.length, 1);
   await call(`${C(env)}/settings/locale`, { method: 'PUT', as: 'admin', body: { locale: 'ru' } });
 });
+
+test('в запросах к базе нет русских подписей: они не переводятся — sqlText(tt(…))', () => {
+  const dir = new URL('../src/', import.meta.url), bad: string[] = [];
+  for (const f of readdirSync(dir)) {
+    // demoPlatform — страница-заглушка платформы; «Администратор TrueData» — имя учётной записи, а не подпись.
+    if (!f.endsWith('.ts') || f === 'demoPlatform.ts') continue;
+    for (const m of readFileSync(new URL(f, dir), 'utf8').matchAll(/`[^`]*`/g)) {
+      const sql = m[0].replace(/--[^\n]*/g, '').replace(/\$\{sqlText\(tt\('[^']*'\)\)\}/g, '');
+      if (!/\b(select|insert into|update)\b/.test(sql)) continue;
+      for (const x of sql.match(/'[^'\n]*[А-Яа-яЁё][^'\n]*'/g) ?? []) if (x !== "'Администратор TrueData'") bad.push(`${f}: ${x}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
